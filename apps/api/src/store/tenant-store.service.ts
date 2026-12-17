@@ -14,6 +14,7 @@ import {
   type InvitationRecord,
   type MemberRecord,
   type MembershipRole,
+  type ModifierGroup,
   type OnboardingState,
   type OrganizationSummary,
   type SalesChannel,
@@ -23,6 +24,7 @@ import { createSeedDatabase, type PersistedTenantDatabase } from './seed-data';
 import {
   createInitialCategoriesByOrg,
   createInitialConfigByBranch,
+  createInitialModifierTemplatesByOrg,
   createInitialProductsByOrg,
 } from './catalog-seed';
 
@@ -54,6 +56,8 @@ export class TenantStoreService {
             ...(parsed as PersistedTenantDatabase),
             categoriesByOrg: parsed.categoriesByOrg ?? createInitialCategoriesByOrg(),
             productsByOrg: parsed.productsByOrg ?? createInitialProductsByOrg(),
+            modifierTemplatesByOrg:
+              parsed.modifierTemplatesByOrg ?? createInitialModifierTemplatesByOrg(),
             configByBranch: parsed.configByBranch ?? createInitialConfigByBranch(),
           };
         }
@@ -211,12 +215,84 @@ export class TenantStoreService {
   getBranchCatalog(organizationId: string, branchId: string) {
     const categories = this.db.categoriesByOrg[organizationId] ?? [];
     const products = this.db.productsByOrg[organizationId] ?? [];
+    const modifierTemplates = this.db.modifierTemplatesByOrg[organizationId] ?? [];
     const config = this.getBranchConfig(organizationId, branchId);
     return {
       categories,
       products,
+      modifierTemplates,
       prepAreas: config.prepAreas,
     };
+  }
+
+  saveModifierTemplate(
+    organizationId: string,
+    template: ModifierGroup,
+    actor: { userId: string; fullName: string },
+  ): { ok: boolean; error?: string; template?: ModifierGroup } {
+    const name = (template.name ?? '').trim();
+    if (name.length < 2) {
+      return { ok: false, error: 'Escribe un nombre válido para el grupo de extras.' };
+    }
+    const list = this.db.modifierTemplatesByOrg[organizationId] ?? [];
+    const existing = template.id ? list.find((t) => t.id === template.id) : null;
+    const saved: ModifierGroup = {
+      id: existing?.id ?? `tpl-${Date.now().toString(36)}`,
+      name,
+      required: Boolean(template.required),
+      minSelect: template.required ? Math.max(1, template.minSelect ?? 1) : 0,
+      maxSelect: Math.max(1, template.maxSelect || 1),
+      options: (template.options ?? []).map((opt, idx) => ({
+        id: opt.id || `tpl-opt-${Date.now().toString(36)}-${idx + 1}`,
+        name: opt.name.trim(),
+        priceCents: Math.max(0, Math.round(opt.priceCents || 0)),
+        available: opt.available ?? true,
+      })),
+    };
+
+    this.db.modifierTemplatesByOrg[organizationId] = existing
+      ? list.map((t) => (t.id === existing.id ? saved : t))
+      : [...list, saved];
+
+    this.appendAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'catalog.modifier_template_saved',
+      targetType: 'modifier_template',
+      targetId: saved.id,
+      reason: `Plantilla de extras guardada: ${saved.name} (${saved.options.length} opciones)`,
+    });
+    this.saveToDisk(this.db);
+    return { ok: true, template: saved };
+  }
+
+  deleteModifierTemplate(
+    organizationId: string,
+    templateId: string,
+    actor: { userId: string; fullName: string },
+  ): { ok: boolean; error?: string } {
+    const list = this.db.modifierTemplatesByOrg[organizationId] ?? [];
+    const target = list.find((t) => t.id === templateId);
+    if (!target) {
+      return { ok: false, error: 'Plantilla de extras no encontrada.' };
+    }
+    this.db.modifierTemplatesByOrg[organizationId] = list.filter(
+      (t) => t.id !== templateId,
+    );
+    this.appendAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'catalog.modifier_template_deleted',
+      targetType: 'modifier_template',
+      targetId: templateId,
+      reason: `Plantilla de extras eliminada: ${target.name}`,
+    });
+    this.saveToDisk(this.db);
+    return { ok: true };
   }
 
   createCategory(

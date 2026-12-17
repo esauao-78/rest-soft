@@ -12,6 +12,7 @@ import type {
   InvitationRecord,
   MemberRecord,
   MembershipRole,
+  ModifierGroup,
   OnboardingState,
   OrganizationSummary,
   PrepAreaConfig,
@@ -232,8 +233,23 @@ export const apiClient = {
       branchId: string;
       categories: CatalogCategory[];
       products: CatalogProduct[];
+      modifierTemplates: ModifierGroup[];
       prepAreas: PrepAreaConfig[];
     }>(`/branches/${encodeURIComponent(branchId)}/catalog`);
+  },
+
+  saveModifierTemplate(branchId: string, template: ModifierGroup) {
+    return apiFetch<{ requestId: string; template: ModifierGroup }>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/modifier-templates`,
+      { method: 'POST', body: JSON.stringify(template) },
+    );
+  },
+
+  deleteModifierTemplate(branchId: string, templateId: string) {
+    return apiFetch<{ requestId: string; ok: boolean }>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/modifier-templates/${encodeURIComponent(templateId)}`,
+      { method: 'DELETE' },
+    );
   },
 
   createCategory(branchId: string, name: string) {

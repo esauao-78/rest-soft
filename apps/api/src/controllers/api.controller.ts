@@ -21,6 +21,7 @@ import type {
   CatalogProduct,
   FloorState,
   MembershipRole,
+  ModifierGroup,
   OnboardingState,
   SalesChannel,
   SessionContext,
@@ -258,6 +259,46 @@ export class ApiController {
     );
     if (!res.ok) throw new NotFoundException(res.error);
     return { requestId: req.requestId ?? 'req-prod-delete', ok: true };
+  }
+
+  @Post('branches/:branchId/catalog/modifier-templates')
+  saveModifierTemplate(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: ModifierGroup,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    const res = this.store.saveModifierTemplate(
+      session.organization.id,
+      body,
+      this.toActor(session),
+    );
+    if (!res.ok) throw new BadRequestException(res.error);
+    return { requestId: req.requestId ?? 'req-tpl-save', template: res.template };
+  }
+
+  @Delete('branches/:branchId/catalog/modifier-templates/:templateId')
+  deleteModifierTemplate(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('templateId') templateId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    const res = this.store.deleteModifierTemplate(
+      session.organization.id,
+      templateId,
+      this.toActor(session),
+    );
+    if (!res.ok) throw new NotFoundException(res.error);
+    return { requestId: req.requestId ?? 'req-tpl-delete', ok: true };
   }
 
   @Post('branches/:branchId/catalog/import-csv/preview')

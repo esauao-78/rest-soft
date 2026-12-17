@@ -3,8 +3,10 @@
 import { useState } from 'react';
 import {
   ArrowLeft,
+  BookmarkPlus,
   ChefHat,
   Clock,
+  CopyPlus,
   ImagePlus,
   Layers,
   Plus,
@@ -30,9 +32,11 @@ interface ProductEditorViewProps {
   categories: readonly CatalogCategory[];
   prepAreas: readonly PrepAreaConfig[];
   allProducts: readonly CatalogProduct[];
+  modifierTemplates: readonly ModifierGroup[];
   saving: boolean;
   onBack: () => void;
   onSave: (payload: Partial<CatalogProduct>) => Promise<void>;
+  onSaveAsTemplate: (group: ModifierGroup) => Promise<void>;
   onDelete: (productId: string) => Promise<void>;
 }
 
@@ -44,9 +48,11 @@ export function ProductEditorView({
   categories,
   prepAreas,
   allProducts,
+  modifierTemplates,
   saving,
   onBack,
   onSave,
+  onSaveAsTemplate,
   onDelete,
 }: ProductEditorViewProps) {
   const initialPlatformCents = resolveProductBasePriceCents(
@@ -120,6 +126,23 @@ export function ProductEditorView({
   >({});
 
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [savedTemplateId, setSavedTemplateId] = useState<string | null>(null);
+
+  const handleCopyFromTemplate = (tpl: ModifierGroup) => {
+    const alreadyExists = modifierGroups.some(
+      (g) => g.name.trim().toLowerCase() === tpl.name.trim().toLowerCase(),
+    );
+    if (alreadyExists) return;
+    const cloned: ModifierGroup = {
+      ...tpl,
+      id: `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      options: tpl.options.map((opt, idx) => ({
+        ...opt,
+        id: `opt-${Date.now().toString(36)}-${idx + 1}`,
+      })),
+    };
+    setModifierGroups((prev) => [...prev, cloned]);
+  };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     setImageError(null);
@@ -743,8 +766,55 @@ export function ProductEditorView({
               </h2>
             </div>
             <p className="mt-1 text-xs text-[#48606A]">
-              Agrega extras obligatorios u opcionales (ej. «Queso crema extra +$15», «Término», «Salsas»).
+              Agrega extras obligatorios u opcionales o cópialos en 1 clic desde tu biblioteca reutilizable.
             </p>
+
+            {/* Copiar desde Biblioteca de grupos reutilizables */}
+            {modifierTemplates.length > 0 && (
+              <div className="mt-3 rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-3">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#134B9A]">
+                  <CopyPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Copiar desde biblioteca (sin volver a capturar)</span>
+                </div>
+                <div className="mt-2 space-y-1.5">
+                  {modifierTemplates.map((tpl) => {
+                    const alreadyAdded = modifierGroups.some(
+                      (g) => g.name.trim().toLowerCase() === tpl.name.trim().toLowerCase(),
+                    );
+                    return (
+                      <div
+                        key={tpl.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DFE5E8] bg-white px-2.5 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#162A32]">{tpl.name}</div>
+                          <div className="truncate text-[11px] text-[#48606A]">
+                            {tpl.options
+                              .map(
+                                (o) =>
+                                  `${o.name}${o.priceCents > 0 ? ` +${formatMxn(o.priceCents, { showDecimalsWhenWhole: false })}` : ''}`,
+                              )
+                              .join(' · ')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={alreadyAdded}
+                          onClick={() => handleCopyFromTemplate(tpl)}
+                          className={`min-h-[34px] shrink-0 rounded-lg px-2.5 py-1 text-xs font-bold ${
+                            alreadyAdded
+                              ? 'bg-[#E8F7F0] text-[#0B6640]'
+                              : 'bg-[#103D40] text-white hover:bg-[#0B2D30]'
+                          }`}
+                        >
+                          {alreadyAdded ? '✓ Agregado' : '+ Copiar aquí'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Lista de grupos existentes */}
             <div className="mt-3 space-y-3">
@@ -764,18 +834,38 @@ export function ProductEditorView({
                           {group.required ? 'Obligatorio' : 'Opcional'} · Máx. {group.maxSelect}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setModifierGroups((prev) =>
-                            prev.filter((g) => g.id !== group.id),
-                          )
-                        }
-                        aria-label={`Eliminar grupo ${group.name}`}
-                        className="text-[#9B1C1C] hover:underline"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void onSaveAsTemplate(group).then(() => {
+                              setSavedTemplateId(group.id);
+                              window.setTimeout(() => setSavedTemplateId(null), 2500);
+                            });
+                          }}
+                          title="Guardar este grupo en la biblioteca reutilizable"
+                          className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-[#103D40] ring-1 ring-[#DFE5E8] hover:bg-[#F0F7F7]"
+                        >
+                          <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {savedTemplateId === group.id
+                              ? 'Guardado en biblioteca'
+                              : 'Guardar en biblioteca'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setModifierGroups((prev) =>
+                              prev.filter((g) => g.id !== group.id),
+                            )
+                          }
+                          aria-label={`Eliminar grupo ${group.name}`}
+                          className="text-[#9B1C1C] hover:underline"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
 
                     {group.options.length > 0 && (

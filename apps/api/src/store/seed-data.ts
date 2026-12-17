@@ -10,6 +10,7 @@ import type {
   FloorState,
   InvitationRecord,
   MemberRecord,
+  ModifierGroup,
   OnboardingState,
   OrganizationSummary,
   ProductCatalogItem,
@@ -17,6 +18,7 @@ import type {
 import {
   createInitialCategoriesByOrg,
   createInitialConfigByBranch,
+  createInitialModifierTemplatesByOrg,
   createInitialProductsByOrg,
 } from './catalog-seed';
 
@@ -30,6 +32,7 @@ export interface PersistedTenantDatabase {
   onboardingByOrg: Record<string, OnboardingState>;
   categoriesByOrg: Record<string, CatalogCategory[]>;
   productsByOrg: Record<string, CatalogProduct[]>;
+  modifierTemplatesByOrg: Record<string, ModifierGroup[]>;
   configByBranch: Record<string, BranchOperationalConfig>;
   auditLogs: AuditLogEntry[];
 }
@@ -536,6 +539,7 @@ export function createSeedDatabase(): PersistedTenantDatabase {
     onboardingByOrg,
     categoriesByOrg: createInitialCategoriesByOrg(),
     productsByOrg: createInitialProductsByOrg(),
+    modifierTemplatesByOrg: createInitialModifierTemplatesByOrg(),
     configByBranch: createInitialConfigByBranch(),
     auditLogs,
   };

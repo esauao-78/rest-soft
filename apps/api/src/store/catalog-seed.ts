@@ -2,9 +2,56 @@ import type {
   BranchOperationalConfig,
   CatalogCategory,
   CatalogProduct,
+  ModifierGroup,
 } from '@mesa-norte/contracts';
 
 const SEED_TS = '2026-12-16T23:30:00.000Z';
+
+export function createInitialModifierTemplatesByOrg(): Record<string, ModifierGroup[]> {
+  return {
+    'org-brisa': [
+      {
+        id: 'tpl-proteina',
+        name: 'Proteína',
+        required: false,
+        minSelect: 0,
+        maxSelect: 3,
+        options: [
+          { id: 'tpl-opt-camaron', name: 'Camarón', priceCents: 3400, available: true },
+          { id: 'tpl-opt-pulpo', name: 'Pulpo', priceCents: 3000, available: true },
+          { id: 'tpl-opt-res', name: 'Res', priceCents: 2500, available: true },
+        ],
+      },
+      {
+        id: 'tpl-extras-sushi',
+        name: 'Extras Sushi',
+        required: false,
+        minSelect: 0,
+        maxSelect: 2,
+        options: [
+          { id: 'tpl-opt-queso', name: 'Queso crema extra', priceCents: 1500, available: true },
+          { id: 'tpl-opt-aguacate', name: 'Aguacate extra', priceCents: 1500, available: true },
+          { id: 'tpl-opt-tampico', name: 'Tampico encima', priceCents: 2000, available: true },
+          { id: 'tpl-opt-sin-aguacate', name: 'Sin aguacate', priceCents: 0, available: true },
+        ],
+      },
+    ],
+    'org-faro': [
+      {
+        id: 'tpl-faro-picante',
+        name: 'Nivel de picante',
+        required: true,
+        minSelect: 1,
+        maxSelect: 1,
+        options: [
+          { id: 'tpl-faro-suave', name: 'Suave', priceCents: 0, available: true },
+          { id: 'tpl-faro-medio', name: 'Medio', priceCents: 0, available: true },
+          { id: 'tpl-faro-bravo', name: 'Muy picoso', priceCents: 0, available: true },
+        ],
+      },
+    ],
+  };
+}
 
 export function createInitialCategoriesByOrg(): Record<string, CatalogCategory[]> {
   return {

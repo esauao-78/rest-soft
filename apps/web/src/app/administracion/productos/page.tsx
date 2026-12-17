@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   AlertCircle,
   ArrowLeft,
+  BookMarked,
   CheckCircle2,
   Clock,
   FileSpreadsheet,
@@ -14,6 +15,7 @@ import {
   Search,
   SlidersHorizontal,
   Star,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -23,6 +25,7 @@ import {
   type CatalogCategory,
   type CatalogProduct,
   type CsvImportPreviewResponse,
+  type ModifierGroup,
   type PrepAreaConfig,
   type SalesChannel,
 } from '@mesa-norte/contracts';
@@ -41,6 +44,7 @@ export default function ProductosCatalogoPage() {
   const [branchName, setBranchName] = useState('');
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [modifierTemplates, setModifierTemplates] = useState<ModifierGroup[]>([]);
   const [prepAreas, setPrepAreas] = useState<PrepAreaConfig[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +68,16 @@ export default function ProductosCatalogoPage() {
   const [newCostPesos, setNewCostPesos] = useState('');
   const [newIsCombo, setNewIsCombo] = useState(false);
   const [newPrepAreaId, setNewPrepAreaId] = useState('');
+  const [newSelectedTemplateIds, setNewSelectedTemplateIds] = useState<string[]>([]);
+
+  // Modal Biblioteca de Grupos de Extras reutilizables
+  const [showLibraryModal, setShowLibraryModal] = useState(false);
+  const [tplName, setTplName] = useState('');
+  const [tplRequired, setTplRequired] = useState(false);
+  const [tplMax, setTplMax] = useState('3');
+  const [tplOptions, setTplOptions] = useState<Array<{ name: string; price: string }>>([
+    { name: '', price: '' },
+  ]);
 
   // Modal Importar CSV
   const [showCsvModal, setShowCsvModal] = useState(false);
@@ -89,6 +103,7 @@ export default function ProductosCatalogoPage() {
     const res = await apiClient.getBranchCatalog(targetBranchId);
     setCategories(res.categories);
     setProducts(res.products);
+    setModifierTemplates(res.modifierTemplates ?? []);
     setPrepAreas(res.prepAreas);
     setNewCategoryId((prev) => prev || res.categories[0]?.id || '');
     setNewPrepAreaId((prev) => prev || res.prepAreas[0]?.id || '');
@@ -198,6 +213,17 @@ export default function ProductosCatalogoPage() {
           ]
         : [];
 
+    const chosenTemplates: ModifierGroup[] = modifierTemplates
+      .filter((t) => newSelectedTemplateIds.includes(t.id))
+      .map((tpl, tIdx) => ({
+        ...tpl,
+        id: `grp-${Date.now().toString(36)}-${tIdx + 1}`,
+        options: tpl.options.map((opt, oIdx) => ({
+          ...opt,
+          id: `opt-${Date.now().toString(36)}-${tIdx + 1}-${oIdx + 1}`,
+        })),
+      }));
+
     try {
       const createdRes = await apiClient.createProduct(branchId, {
         name: newName,
@@ -210,6 +236,7 @@ export default function ProductosCatalogoPage() {
         branchChannelPrices,
         isCombo: newIsCombo,
         prepAreaId: newPrepAreaId || null,
+        modifierGroups: chosenTemplates,
       });
       setShowNewModal(false);
       setNewName('');
@@ -220,12 +247,68 @@ export default function ProductosCatalogoPage() {
       setNewCostMode('manual');
       setNewCostPesos('');
       setNewIsCombo(false);
+      setNewSelectedTemplateIds([]);
       await loadCatalog(branchId);
       // Abrir automáticamente la ficha completa del producto recién capturado (foto, tiempo prep, stock, modificadores)
       setEditingProductId(createdRes.product.id);
-      setNotice('Producto creado. Ahora puedes subir su foto, tiempo de preparación y extras.');
+      setNotice('Producto creado. Ahora puedes subir su foto, tiempo de preparación y ajustar extras.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo crear el producto.');
+    }
+  };
+
+  const handleSaveModifierTemplate = async (group: ModifierGroup) => {
+    if (!branchId) return;
+    try {
+      await apiClient.saveModifierTemplate(branchId, group);
+      await loadCatalog(branchId);
+      setNotice(`Grupo «${group.name}» guardado en la biblioteca reutilizable.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar en biblioteca.');
+    }
+  };
+
+  const handleCreateTemplateFromModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId) return;
+    const validOpts = tplOptions
+      .filter((o) => o.name.trim().length > 0)
+      .map((o, idx) => {
+        const pesos = Number.parseFloat(o.price || '0');
+        return {
+          id: `tpl-opt-${Date.now().toString(36)}-${idx + 1}`,
+          name: o.name.trim(),
+          priceCents: !Number.isNaN(pesos) && pesos > 0 ? Math.round(pesos * 100) : 0,
+          available: true,
+        };
+      });
+    if (validOpts.length === 0) {
+      setError('Agrega al menos una opción dentro del grupo de extras.');
+      return;
+    }
+
+    await handleSaveModifierTemplate({
+      id: '',
+      name: tplName.trim(),
+      required: tplRequired,
+      minSelect: tplRequired ? 1 : 0,
+      maxSelect: Math.max(1, Number.parseInt(tplMax, 10) || 1),
+      options: validOpts,
+    });
+    setTplName('');
+    setTplRequired(false);
+    setTplMax('3');
+    setTplOptions([{ name: '', price: '' }]);
+  };
+
+  const handleDeleteTemplate = async (templateId: string) => {
+    if (!branchId) return;
+    try {
+      await apiClient.deleteModifierTemplate(branchId, templateId);
+      await loadCatalog(branchId);
+      setNotice('Plantilla eliminada de la biblioteca.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar la plantilla.');
     }
   };
 
@@ -319,9 +402,11 @@ export default function ProductosCatalogoPage() {
         categories={categories}
         prepAreas={prepAreas}
         allProducts={products}
+        modifierTemplates={modifierTemplates}
         saving={savingProduct}
         onBack={() => setEditingProductId(null)}
         onSave={handleSaveEditedProduct}
+        onSaveAsTemplate={handleSaveModifierTemplate}
         onDelete={handleDeleteProduct}
       />
     );
@@ -349,6 +434,16 @@ export default function ProductosCatalogoPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowLibraryModal(true)}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
+          >
+            <BookMarked className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden md:inline">
+              Biblioteca de extras ({modifierTemplates.length})
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1094,6 +1189,50 @@ export default function ProductosCatalogoPage() {
                   ))}
                 </select>
               </div>
+              {/* Seleccionar grupos de extras reutilizables ya capturados */}
+              {modifierTemplates.length > 0 && (
+                <div className="rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-3">
+                  <span className="block text-xs font-bold text-[#134B9A]">
+                    Asociar grupos de extras ya guardados (opcional)
+                  </span>
+                  <div className="mt-2 space-y-1.5">
+                    {modifierTemplates.map((tpl) => {
+                      const checked = newSelectedTemplateIds.includes(tpl.id);
+                      return (
+                        <label
+                          key={tpl.id}
+                          className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#DFE5E8] bg-white px-2.5 py-2 text-xs"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setNewSelectedTemplateIds((prev) =>
+                                checked
+                                  ? prev.filter((id) => id !== tpl.id)
+                                  : [...prev, tpl.id],
+                              )
+                            }
+                            className="mt-0.5 h-4 w-4 accent-[#103D40]"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#162A32]">{tpl.name}</div>
+                            <div className="text-[11px] text-[#48606A]">
+                              {tpl.options
+                                .map(
+                                  (o) =>
+                                    `${o.name}${o.priceCents > 0 ? ` +${formatMxn(o.priceCents, { showDecimalsWhenWhole: false })}` : ''}`,
+                                )
+                                .join(' · ')}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <label className="flex items-center gap-2 text-sm font-medium">
                 <input
                   type="checkbox"
@@ -1117,6 +1256,185 @@ export default function ProductosCatalogoPage() {
                   className="min-h-[44px] rounded-xl bg-[#BD400D] px-5 py-2 text-sm font-bold text-white hover:bg-[#9F350A]"
                 >
                   Guardar producto
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: BIBLIOTECA DE GRUPOS DE EXTRAS REUTILIZABLES */}
+      {showLibraryModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#162A32]/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="library-modal-title"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[#DFE5E8] bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 id="library-modal-title" className="text-lg font-bold">
+                  Biblioteca de grupos de extras reutilizables
+                </h2>
+                <p className="text-xs text-[#48606A]">
+                  Captúralos una sola vez (ej. Proteína: Camarón \$34, Pulpo \$30, Res \$25) y aplícalos a cualquier producto nuevo o existente en 1 clic.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLibraryModal(false)}
+                aria-label="Cerrar biblioteca"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#48606A] hover:bg-[#F6F7F9]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Plantillas guardadas */}
+            <div className="mt-4 space-y-2.5">
+              {modifierTemplates.map((tpl) => (
+                <div
+                  key={tpl.id}
+                  className="flex items-start justify-between gap-3 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-[#162A32]">
+                        {tpl.name}
+                      </span>
+                      <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold text-[#103D40]">
+                        {tpl.required ? 'Obligatorio' : 'Opcional'} · Máx. {tpl.maxSelect}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {tpl.options.map((o) => (
+                        <span
+                          key={o.id}
+                          className="rounded-md bg-white px-2 py-0.5 text-xs font-medium text-[#162A32] ring-1 ring-[#DFE5E8] tabular-nums"
+                        >
+                          {o.name}{' '}
+                          {o.priceCents > 0 ? `+${formatMxn(o.priceCents)}` : '(Incluido)'}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteTemplate(tpl.id)}
+                    aria-label={`Eliminar plantilla ${tpl.name}`}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* Crear nueva plantilla reutilizable */}
+            <form
+              onSubmit={(e) => void handleCreateTemplateFromModal(e)}
+              className="mt-5 space-y-3 rounded-xl border border-dashed border-[#103D40]/40 bg-[#F6F7F9] p-4"
+            >
+              <h3 className="text-sm font-bold text-[#162A32]">
+                Crear nuevo grupo reutilizable
+              </h3>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input
+                  type="text"
+                  required
+                  value={tplName}
+                  onChange={(e) => setTplName(e.target.value)}
+                  placeholder="Ej. Proteína, Salsas, Toppings..."
+                  className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs font-semibold sm:col-span-2"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={tplMax}
+                  onChange={(e) => setTplMax(e.target.value)}
+                  placeholder="Máx. a elegir"
+                  aria-label="Máximo de extras permitidos"
+                  className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs tabular-nums"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  checked={tplRequired}
+                  onChange={(e) => setTplRequired(e.target.checked)}
+                  className="h-4 w-4 accent-[#103D40]"
+                />
+                <span>Selección obligatoria</span>
+              </label>
+
+              <div className="space-y-2">
+                <span className="block text-xs font-bold text-[#48606A]">
+                  Opciones y precios adicionales:
+                </span>
+                {tplOptions.map((opt, idx) => (
+                  <div key={idx} className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={opt.name}
+                      onChange={(e) =>
+                        setTplOptions((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, name: e.target.value } : item,
+                          ),
+                        )
+                      }
+                      placeholder="Ej. Camarón, Pulpo, Res..."
+                      className="h-9 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={opt.price}
+                      onChange={(e) =>
+                        setTplOptions((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, price: e.target.value } : item,
+                          ),
+                        )
+                      }
+                      placeholder="+$ MXN"
+                      className="h-9 w-24 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs tabular-nums"
+                    />
+                    {tplOptions.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTplOptions((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label="Quitar fila"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-white"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTplOptions((prev) => [...prev, { name: '', price: '' }])
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#103D40] hover:underline"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Agregar otra opción</span>
+                </button>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="submit"
+                  className="min-h-[42px] rounded-xl bg-[#BD400D] px-5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+                >
+                  Guardar en biblioteca
                 </button>
               </div>
             </form>
