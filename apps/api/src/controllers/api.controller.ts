@@ -45,6 +45,13 @@ import {
 } from '../cash/cash.service';
 import { KdsService } from '../kds/kds.service';
 import {
+  PrintingService,
+  type EnqueuePrintJobInput,
+  type PairAgentInput,
+  type UpdateContingencyPolicyInput,
+  type UpsertPrinterInput,
+} from '../printing/printing.service';
+import {
   OrdersService,
   type AddRoundInput,
   type CancelLineInput,
@@ -65,6 +72,7 @@ export class ApiController {
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(KdsService) private readonly kds: KdsService,
     @Inject(CashService) private readonly cash: CashService,
+    @Inject(PrintingService) private readonly printing: PrintingService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -1025,6 +1033,147 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-order-ticket',
       ticket: this.cash.getOrderTicket(session.organization.id, branchId, orderId),
+    };
+  }
+
+  // ---------- Fase 07 · Impresión ESC/POS y contingencias ----------
+
+  @Get('branches/:branchId/printing')
+  getBranchPrinting(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-printing-state',
+      ...this.printing.getBranchPrintingState(session.organization.id, branchId),
+    };
+  }
+
+  @Post('branches/:branchId/printing/pair')
+  pairWindowsPrintAgent(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: PairAgentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-printing-pair',
+      ...this.printing.pairWindowsAgent(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/printing/printers')
+  upsertPrinter(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: UpsertPrinterInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-printer-save',
+      ...this.printing.upsertPrinter(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/printing/jobs')
+  enqueuePrintJob(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: EnqueuePrintJobInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-print-job',
+      ...this.printing.enqueuePrintJob(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/printing/jobs/:jobId/reprint')
+  reprintJob(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('jobId') jobId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-print-reprint',
+      ...this.printing.reprintJobMarked(
+        session.organization.id,
+        branchId,
+        jobId,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/printing/jobs/:jobId/resolve')
+  resolvePrintJob(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('jobId') jobId: string,
+    @Body() body: { mode?: 'retry' | 'confirm_printed' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-print-resolve',
+      ...this.printing.retryOrConfirmJob(
+        session.organization.id,
+        branchId,
+        jobId,
+        body?.mode === 'confirm_printed' ? 'confirm_printed' : 'retry',
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Patch('branches/:branchId/contingency-policy')
+  updateContingencyPolicy(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: UpdateContingencyPolicyInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-contingency-policy',
+      ...this.printing.updateContingencyPolicy(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
     };
   }
 

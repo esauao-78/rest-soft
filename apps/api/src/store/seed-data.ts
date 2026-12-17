@@ -1,6 +1,7 @@
 import type {
   AuditLogEntry,
   AuthUserProfile,
+  BranchContingencyPolicy,
   BranchOperationalConfig,
   BranchSummary,
   CashSession,
@@ -19,6 +20,9 @@ import type {
   OrganizationSummary,
   OutboxEvent,
   PersistedOrder,
+  PrintAgentPairing,
+  PrintJobRecord,
+  PrinterDeviceConfig,
   ProductCatalogItem,
   WaiterNotification,
 } from '@mesa-norte/contracts';
@@ -47,6 +51,10 @@ export interface PersistedTenantDatabase {
   cashSessionsByBranch: Record<string, CashSession[]>;
   paymentsByBranch: Record<string, OrderPaymentEntry[]>;
   refundsByBranch: Record<string, OrderRefundEntry[]>;
+  printPairingsByBranch: Record<string, PrintAgentPairing[]>;
+  printersByBranch: Record<string, PrinterDeviceConfig[]>;
+  printJobsByBranch: Record<string, PrintJobRecord[]>;
+  contingencyPolicyByBranch: Record<string, BranchContingencyPolicy>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];
@@ -637,6 +645,74 @@ export function createSeedDatabase(): PersistedTenantDatabase {
     cashSessionsByBranch: {},
     paymentsByBranch: {},
     refundsByBranch: {},
+    printPairingsByBranch: {},
+    printersByBranch: {
+      [branchBrisaCentro.id]: [
+        {
+          id: 'prn-brisa-caja-80',
+          organizationId: orgBrisa.id,
+          branchId: branchBrisaCentro.id,
+          name: 'Caja Principal 80mm',
+          destination: 'caja',
+          paperWidthMm: 80,
+          copies: 1,
+          physicalModel: 'Epson TM-T20III (pendiente verificación física)',
+          connectionMode: 'windows_spooler',
+          portOrQueue: 'USB001',
+          allowed: true,
+          connected: true,
+          hardwareVerified: false,
+          verifiedNotes: 'Modelo objetivo para pruebas con impresora física en sucursal.',
+          updatedAt: SEED_TS,
+        },
+        {
+          id: 'prn-brisa-cocina-80',
+          organizationId: orgBrisa.id,
+          branchId: branchBrisaCentro.id,
+          name: 'Cocina Caliente / Sushi 80mm',
+          destination: 'cocina',
+          paperWidthMm: 80,
+          copies: 2,
+          physicalModel: 'Star TSP143III (pendiente verificación física)',
+          connectionMode: 'tcp_raw',
+          portOrQueue: '192.168.1.51:9100',
+          allowed: true,
+          connected: true,
+          hardwareVerified: false,
+          verifiedNotes: 'Configurada con 2 copias (estación + pase).',
+          updatedAt: SEED_TS,
+        },
+        {
+          id: 'prn-brisa-barra-58',
+          organizationId: orgBrisa.id,
+          branchId: branchBrisaCentro.id,
+          name: 'Barra Bebidas 58mm',
+          destination: 'barra',
+          paperWidthMm: 58,
+          copies: 1,
+          physicalModel: 'Xprinter XP-58IIH (pendiente verificación física)',
+          connectionMode: 'windows_spooler',
+          portOrQueue: 'USB002',
+          allowed: true,
+          connected: true,
+          hardwareVerified: false,
+          verifiedNotes: 'Plantilla compacta de 32 columnas (58 mm).',
+          updatedAt: SEED_TS,
+        },
+      ],
+    },
+    printJobsByBranch: {},
+    contingencyPolicyByBranch: {
+      [branchBrisaCentro.id]: {
+        organizationId: orgBrisa.id,
+        branchId: branchBrisaCentro.id,
+        authorizedCashDeviceId: 'CAJA-WIN-PRINCIPAL',
+        authorizedCashDeviceLabel: 'PC Caja Principal (Windows)',
+        allowOnlyCashWhenOffline: true,
+        blockCardSimulationWhenOffline: true,
+        updatedAt: SEED_TS,
+      },
+    },
     outboxEvents: [],
     auditLogs,
   };

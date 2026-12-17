@@ -149,7 +149,7 @@
         "city": "Mazatlán, Sinaloa",
         "timezone": "America/Mazatlan",
         "shiftLabel": "Turno vespertino",
-        "cashRegisterOpen": true,
+        "cashRegisterOpen": false,
         "isDemo": false
       },
       "areas": [
@@ -313,16 +313,43 @@
           "size": "mediana",
           "gridCol": 1,
           "gridRow": 2,
-          "status": "libre",
-          "guests": 0,
-          "waiterName": null,
-          "elapsedMinutes": null,
-          "orderItems": [],
+          "status": "ocupada",
+          "guests": 2,
+          "waiterName": "Carlos Vega",
+          "elapsedMinutes": 28,
+          "orderItems": [
+            {
+              "id": "bc-m3-1",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "",
+              "isDraft": true
+            },
+            {
+              "id": "bc-m3-2",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "Sin aguacate",
+              "isDraft": true
+            },
+            {
+              "id": "bc-m3-3",
+              "productId": "prod-refresco",
+              "name": "Refresco",
+              "unitPriceCents": 3500,
+              "quantity": 1,
+              "note": "Con hielo",
+              "isDraft": true
+            }
+          ],
           "discountCents": 0,
           "tipCents": 0,
           "reservation": null,
-          "updatedAt": "2026-12-17T21:24:02.958Z",
-          "appliedBenefit": null
+          "updatedAt": "2026-12-16T23:30:00.000Z"
         },
         {
           "id": "brisa-centro-mesa-4",
@@ -1358,6 +1385,88 @@
   "ordersByBranch": {
     "branch-brisa-centro": [
       {
+        "id": "ord-mxs6dp7e-iio",
+        "folio": "MN-0003",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "channel": "mostrador",
+        "tableId": null,
+        "tableNumber": null,
+        "guests": 1,
+        "waiterName": "Ana Beltrán",
+        "customer": {
+          "name": "Cliente Offline A"
+        },
+        "version": 1,
+        "elaborationStatus": "borrador",
+        "paymentStatus": "pendiente",
+        "roundsSent": 0,
+        "items": [
+          {
+            "id": "line-mxs6dp7e-1-zfp",
+            "productId": "prod-california",
+            "name": "California",
+            "unitPriceCents": 15000,
+            "quantity": 1,
+            "note": "Capturado sin internet",
+            "prepAreaName": "Barra Fría / Sushi",
+            "isDraft": true,
+            "roundNumber": null,
+            "elaborationStatus": "borrador",
+            "sentAt": null,
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          }
+        ],
+        "kitchenTickets": [],
+        "corrections": [],
+        "discountCents": 0,
+        "createdAt": "2026-12-17T23:13:17.018Z",
+        "updatedAt": "2026-12-17T23:13:17.018Z"
+      },
+      {
+        "id": "ord-mxs6dp71-2ij",
+        "folio": "MN-0002",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "channel": "mostrador",
+        "tableId": null,
+        "tableNumber": null,
+        "guests": 1,
+        "waiterName": "Ana Beltrán",
+        "customer": {
+          "name": "Cliente Offline B"
+        },
+        "version": 1,
+        "elaborationStatus": "borrador",
+        "paymentStatus": "pendiente",
+        "roundsSent": 0,
+        "items": [
+          {
+            "id": "line-mxs6dp71-1-h53",
+            "productId": "prod-california",
+            "name": "California",
+            "unitPriceCents": 15000,
+            "quantity": 1,
+            "note": "Capturado sin internet",
+            "prepAreaName": "Barra Fría / Sushi",
+            "isDraft": true,
+            "roundNumber": null,
+            "elaborationStatus": "borrador",
+            "sentAt": null,
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          }
+        ],
+        "kitchenTickets": [],
+        "corrections": [],
+        "discountCents": 0,
+        "createdAt": "2026-12-17T23:13:17.005Z",
+        "updatedAt": "2026-12-17T23:13:17.005Z"
+      },
+      {
         "id": "ord-brisa-m3",
         "folio": "BP-0001",
         "organizationId": "org-brisa",
@@ -1368,9 +1477,9 @@
         "guests": 2,
         "waiterName": "Carlos Vega",
         "customer": null,
-        "version": 2,
+        "version": 1,
         "elaborationStatus": "borrador",
-        "paymentStatus": "pagado",
+        "paymentStatus": "pendiente",
         "roundsSent": 0,
         "items": [
           {
@@ -1426,367 +1535,266 @@
         "corrections": [],
         "discountCents": 0,
         "createdAt": "2026-12-16T23:30:00.000Z",
-        "updatedAt": "2026-12-17T21:24:02.958Z"
+        "updatedAt": "2026-12-16T23:30:00.000Z"
       }
     ]
   },
   "idempotencyStore": {
-    "org-brisa::cash.open.branch-brisa-centro::open-reg-brisa-centro-1-1797542619274": {
-      "requestHash": "ede21a990b66192b73585a03b131508a04964233877a8370f228481f8a7d53e4",
+    "org-brisa::create_order:branch-brisa-centro::idem-off-mxs6depa-r167": {
+      "requestHash": "2497182a4088af570680f76012dc5977bad4134847f4ed47ca7af1ae59a46f00",
       "response": {
-        "session": {
-          "id": "cash-mxs2gpsg-26lc",
+        "order": {
+          "id": "ord-mxs6dp71-2ij",
+          "folio": "MN-0002",
           "organizationId": "org-brisa",
           "branchId": "branch-brisa-centro",
-          "registerId": "reg-brisa-centro-1",
-          "registerName": "Caja Principal Salón",
-          "status": "abierta",
-          "openingFloatCents": 100000,
-          "openedBy": "Ana Beltrán",
-          "openedAt": "2026-12-17T21:23:39.280Z",
-          "closedBy": null,
-          "closedAt": null,
-          "expectedCashCents": null,
-          "declaredCashCents": null,
-          "differenceCents": null,
-          "closeNote": null,
-          "movements": [
-            {
-              "id": "cmov-mxs2heyu-brm6",
-              "organizationId": "org-brisa",
-              "branchId": "branch-brisa-centro",
-              "cashSessionId": "cash-mxs2gpsg-26lc",
-              "type": "retiro",
-              "amountCents": 5000,
-              "reason": "Pago hielo de emergencia",
-              "createdBy": "Ana Beltrán",
-              "createdAt": "2026-12-17T21:24:11.910Z"
-            }
-          ],
-          "postCloseAdjustments": [],
-          "totals": {
-            "netSalesCents": 0,
-            "tipsCents": 0,
-            "cashPaymentsCents": 0,
-            "externalCardPaymentsCents": 0,
-            "transferPaymentsCents": 0,
-            "ingresosCents": 0,
-            "retirosCents": 0,
-            "gastosCajaCents": 0,
-            "cashRefundsCents": 0,
-            "otherRefundsCents": 0,
-            "expectedCashCents": null
-          }
-        }
-      }
-    },
-    "org-brisa::cash.open.branch-brisa-centro::open-reg-brisa-centro-2-1797542620584": {
-      "requestHash": "d878982dc72ceca7c3d8a2d527664c0f88ef4c56fad65f7af171eee58c8c135b",
-      "response": {
-        "session": {
-          "id": "cash-mxs2gqsp-cpf4",
-          "organizationId": "org-brisa",
-          "branchId": "branch-brisa-centro",
-          "registerId": "reg-brisa-centro-2",
-          "registerName": "Caja Terraza",
-          "status": "abierta",
-          "openingFloatCents": 50000,
-          "openedBy": "Ana Beltrán",
-          "openedAt": "2026-12-17T21:23:40.585Z",
-          "closedBy": null,
-          "closedAt": null,
-          "expectedCashCents": null,
-          "declaredCashCents": null,
-          "differenceCents": null,
-          "closeNote": null,
-          "movements": [],
-          "postCloseAdjustments": [],
-          "totals": {
-            "netSalesCents": 0,
-            "tipsCents": 0,
-            "cashPaymentsCents": 0,
-            "externalCardPaymentsCents": 0,
-            "transferPaymentsCents": 0,
-            "ingresosCents": 0,
-            "retirosCents": 0,
-            "gastosCajaCents": 0,
-            "cashRefundsCents": 0,
-            "otherRefundsCents": 0,
-            "expectedCashCents": null
-          }
-        }
-      }
-    },
-    "org-brisa::cash.pay.branch-brisa-centro.ord-brisa-m3::pay-ord-brisa-m3-v1-1797542642942": {
-      "requestHash": "8cb45b2fc36ea4af442b79af0a492d32670ea343addac31f4ae58e43bfdb50c4",
-      "response": {
-        "orderId": "ord-brisa-m3",
-        "paymentStatus": "pagado",
-        "balanceDueCents": 0,
-        "changeTotalCents": 0,
-        "createdPayments": [
-          {
-            "id": "pay-mxs2h826-q5ma",
-            "organizationId": "org-brisa",
-            "branchId": "branch-brisa-centro",
-            "orderId": "ord-brisa-m3",
-            "orderFolio": "BP-0001",
-            "cashSessionId": "cash-mxs2gpsg-26lc",
-            "method": "efectivo",
-            "confirmationSource": "manual",
-            "externalReference": null,
-            "amountAppliedCents": 20000,
-            "tenderedCents": 20000,
-            "changeCents": 0,
-            "tipCents": 0,
-            "createdBy": "Ana Beltrán",
-            "createdAt": "2026-12-17T21:24:02.958Z"
+          "channel": "mostrador",
+          "tableId": null,
+          "tableNumber": null,
+          "guests": 1,
+          "waiterName": "Ana Beltrán",
+          "customer": {
+            "name": "Cliente Offline B"
           },
-          {
-            "id": "pay-mxs2h826-2j5k",
-            "organizationId": "org-brisa",
-            "branchId": "branch-brisa-centro",
-            "orderId": "ord-brisa-m3",
-            "orderFolio": "BP-0001",
-            "cashSessionId": "cash-mxs2gpsg-26lc",
-            "method": "tarjeta_externa",
-            "confirmationSource": "manual",
-            "externalReference": "CLIP-9921",
-            "amountAppliedCents": 13500,
-            "tenderedCents": 13500,
-            "changeCents": 0,
-            "tipCents": 0,
-            "createdBy": "Ana Beltrán",
-            "createdAt": "2026-12-17T21:24:02.958Z"
-          }
-        ],
-        "ticket": {
-          "orderId": "ord-brisa-m3",
-          "folio": "BP-0001",
-          "organizationName": "Brisa del Puerto",
-          "branchName": "Sucursal Centro",
-          "channelLabel": "Mesa",
-          "tableNumber": 3,
-          "waiterName": "Carlos Vega",
-          "subtotalCents": 33500,
-          "discountCents": 0,
-          "netSalesTotalCents": 33500,
-          "tipsTotalCents": 0,
-          "grandTotalWithTipsCents": 33500,
-          "paidAppliedCents": 33500,
-          "refundedCents": 0,
-          "balanceDueCents": 0,
-          "changeTotalCents": 0,
-          "paymentStatus": "pagado",
+          "version": 1,
+          "elaborationStatus": "borrador",
+          "paymentStatus": "pendiente",
+          "roundsSent": 0,
           "items": [
             {
+              "id": "line-mxs6dp71-1-h53",
+              "productId": "prod-california",
               "name": "California",
-              "quantity": 1,
               "unitPriceCents": 15000,
-              "lineTotalCents": 15000,
-              "note": ""
-            },
-            {
-              "name": "California",
               "quantity": 1,
-              "unitPriceCents": 15000,
-              "lineTotalCents": 15000,
-              "note": "Sin aguacate"
-            },
-            {
-              "name": "Refresco",
-              "quantity": 1,
-              "unitPriceCents": 3500,
-              "lineTotalCents": 3500,
-              "note": "Con hielo"
+              "note": "Capturado sin internet",
+              "prepAreaName": "Barra Fría / Sushi",
+              "isDraft": true,
+              "roundNumber": null,
+              "elaborationStatus": "borrador",
+              "sentAt": null,
+              "canceledAt": null,
+              "cancelReason": null,
+              "canceledBy": null
             }
           ],
-          "payments": [
-            {
-              "id": "pay-mxs2h826-q5ma",
-              "organizationId": "org-brisa",
-              "branchId": "branch-brisa-centro",
-              "orderId": "ord-brisa-m3",
-              "orderFolio": "BP-0001",
-              "cashSessionId": "cash-mxs2gpsg-26lc",
-              "method": "efectivo",
-              "confirmationSource": "manual",
-              "externalReference": null,
-              "amountAppliedCents": 20000,
-              "tenderedCents": 20000,
-              "changeCents": 0,
-              "tipCents": 0,
-              "createdBy": "Ana Beltrán",
-              "createdAt": "2026-12-17T21:24:02.958Z"
-            },
-            {
-              "id": "pay-mxs2h826-2j5k",
-              "organizationId": "org-brisa",
-              "branchId": "branch-brisa-centro",
-              "orderId": "ord-brisa-m3",
-              "orderFolio": "BP-0001",
-              "cashSessionId": "cash-mxs2gpsg-26lc",
-              "method": "tarjeta_externa",
-              "confirmationSource": "manual",
-              "externalReference": "CLIP-9921",
-              "amountAppliedCents": 13500,
-              "tenderedCents": 13500,
-              "changeCents": 0,
-              "tipCents": 0,
-              "createdBy": "Ana Beltrán",
-              "createdAt": "2026-12-17T21:24:02.958Z"
-            }
-          ],
-          "refunds": [],
-          "generatedAt": "2026-12-17T21:24:02.960Z"
-        }
+          "kitchenTickets": [],
+          "corrections": [],
+          "discountCents": 0,
+          "createdAt": "2026-12-17T23:13:17.005Z",
+          "updatedAt": "2026-12-17T23:13:17.005Z"
+        },
+        "createdTickets": []
       }
     },
-    "org-brisa::cash.close.branch-brisa-centro.cash-mxs2gpsg-26lc::close-cash-mxs2gpsg-26lc-1797542660428": {
-      "requestHash": "a9a4ac7d23dc118ef38f92faaa31ad215ce15a2a7cd7051e64ab977f70dcc20d",
+    "org-brisa::create_order:branch-brisa-centro::idem-off-mxs6ddck-tecy": {
+      "requestHash": "b8001981baa9b850f8e7f48287655ea430b144d2aabab412c86981b07140373a",
       "response": {
-        "session": {
-          "id": "cash-mxs2gpsg-26lc",
+        "order": {
+          "id": "ord-mxs6dp7e-iio",
+          "folio": "MN-0003",
           "organizationId": "org-brisa",
           "branchId": "branch-brisa-centro",
-          "registerId": "reg-brisa-centro-1",
-          "registerName": "Caja Principal Salón",
-          "status": "cerrada",
-          "openingFloatCents": 100000,
-          "openedBy": "Ana Beltrán",
-          "openedAt": "2026-12-17T21:23:39.280Z",
-          "closedBy": "Ana Beltrán",
-          "closedAt": "2026-12-17T21:24:20.444Z",
-          "expectedCashCents": 115000,
-          "declaredCashCents": 114000,
-          "differenceCents": -1000,
-          "closeNote": null,
-          "movements": [
+          "channel": "mostrador",
+          "tableId": null,
+          "tableNumber": null,
+          "guests": 1,
+          "waiterName": "Ana Beltrán",
+          "customer": {
+            "name": "Cliente Offline A"
+          },
+          "version": 1,
+          "elaborationStatus": "borrador",
+          "paymentStatus": "pendiente",
+          "roundsSent": 0,
+          "items": [
             {
-              "id": "cmov-mxs2heyu-brm6",
-              "organizationId": "org-brisa",
-              "branchId": "branch-brisa-centro",
-              "cashSessionId": "cash-mxs2gpsg-26lc",
-              "type": "retiro",
-              "amountCents": 5000,
-              "reason": "Pago hielo de emergencia",
-              "createdBy": "Ana Beltrán",
-              "createdAt": "2026-12-17T21:24:11.910Z"
+              "id": "line-mxs6dp7e-1-zfp",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "Capturado sin internet",
+              "prepAreaName": "Barra Fría / Sushi",
+              "isDraft": true,
+              "roundNumber": null,
+              "elaborationStatus": "borrador",
+              "sentAt": null,
+              "canceledAt": null,
+              "cancelReason": null,
+              "canceledBy": null
             }
           ],
-          "postCloseAdjustments": [],
-          "totals": {
-            "netSalesCents": 33500,
-            "tipsCents": 0,
-            "cashPaymentsCents": 20000,
-            "externalCardPaymentsCents": 13500,
-            "transferPaymentsCents": 0,
-            "ingresosCents": 0,
-            "retirosCents": 5000,
-            "gastosCajaCents": 0,
-            "cashRefundsCents": 0,
-            "otherRefundsCents": 0,
-            "expectedCashCents": 115000
-          }
-        }
+          "kitchenTickets": [],
+          "corrections": [],
+          "discountCents": 0,
+          "createdAt": "2026-12-17T23:13:17.018Z",
+          "updatedAt": "2026-12-17T23:13:17.018Z"
+        },
+        "createdTickets": []
       }
     }
   },
   "kdsTicketsByBranch": {},
   "notificationsByBranch": {},
-  "cashSessionsByBranch": {
-    "branch-brisa-centro": [
-      {
-        "id": "cash-mxs2gqsp-cpf4",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "registerId": "reg-brisa-centro-2",
-        "registerName": "Caja Terraza",
-        "status": "abierta",
-        "openingFloatCents": 50000,
-        "openedBy": "Ana Beltrán",
-        "openedAt": "2026-12-17T21:23:40.585Z",
-        "closedBy": null,
-        "closedAt": null,
-        "expectedCashCents": null,
-        "declaredCashCents": null,
-        "differenceCents": null,
-        "closeNote": null,
-        "movements": [],
-        "postCloseAdjustments": []
-      },
-      {
-        "id": "cash-mxs2gpsg-26lc",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "registerId": "reg-brisa-centro-1",
-        "registerName": "Caja Principal Salón",
-        "status": "cerrada",
-        "openingFloatCents": 100000,
-        "openedBy": "Ana Beltrán",
-        "openedAt": "2026-12-17T21:23:39.280Z",
-        "closedBy": "Ana Beltrán",
-        "closedAt": "2026-12-17T21:24:20.444Z",
-        "expectedCashCents": 115000,
-        "declaredCashCents": 114000,
-        "differenceCents": -1000,
-        "closeNote": null,
-        "movements": [
-          {
-            "id": "cmov-mxs2heyu-brm6",
-            "organizationId": "org-brisa",
-            "branchId": "branch-brisa-centro",
-            "cashSessionId": "cash-mxs2gpsg-26lc",
-            "type": "retiro",
-            "amountCents": 5000,
-            "reason": "Pago hielo de emergencia",
-            "createdBy": "Ana Beltrán",
-            "createdAt": "2026-12-17T21:24:11.910Z"
-          }
-        ],
-        "postCloseAdjustments": []
-      }
-    ]
-  },
-  "paymentsByBranch": {
-    "branch-brisa-centro": [
-      {
-        "id": "pay-mxs2h826-q5ma",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "orderId": "ord-brisa-m3",
-        "orderFolio": "BP-0001",
-        "cashSessionId": "cash-mxs2gpsg-26lc",
-        "method": "efectivo",
-        "confirmationSource": "manual",
-        "externalReference": null,
-        "amountAppliedCents": 20000,
-        "tenderedCents": 20000,
-        "changeCents": 0,
-        "tipCents": 0,
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-17T21:24:02.958Z"
-      },
-      {
-        "id": "pay-mxs2h826-2j5k",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "orderId": "ord-brisa-m3",
-        "orderFolio": "BP-0001",
-        "cashSessionId": "cash-mxs2gpsg-26lc",
-        "method": "tarjeta_externa",
-        "confirmationSource": "manual",
-        "externalReference": "CLIP-9921",
-        "amountAppliedCents": 13500,
-        "tenderedCents": 13500,
-        "changeCents": 0,
-        "tipCents": 0,
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-17T21:24:02.958Z"
-      }
-    ]
-  },
+  "cashSessionsByBranch": {},
+  "paymentsByBranch": {},
   "refundsByBranch": {},
+  "printPairingsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "pair-mxs6c8fi",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "deviceName": "CAJA-WIN-PRINCIPAL",
+        "osPlatform": "windows",
+        "tokenFingerprint": "4a0bfb685a8b",
+        "status": "emparejado",
+        "pairedBy": "Ana Beltrán",
+        "pairedAt": "2026-12-17T23:12:08.622Z",
+        "lastHeartbeatAt": "2026-12-17T23:12:08.622Z"
+      }
+    ]
+  },
+  "printersByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "prn-brisa-caja-80",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "name": "Caja Principal 80mm",
+        "destination": "caja",
+        "paperWidthMm": 80,
+        "copies": 1,
+        "physicalModel": "Epson TM-T20III (pendiente verificación física)",
+        "connectionMode": "windows_spooler",
+        "portOrQueue": "USB001",
+        "allowed": true,
+        "connected": true,
+        "hardwareVerified": false,
+        "verifiedNotes": "Modelo objetivo para pruebas con impresora física en sucursal.",
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "prn-brisa-cocina-80",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "name": "Cocina Caliente / Sushi 80mm",
+        "destination": "cocina",
+        "paperWidthMm": 80,
+        "copies": 2,
+        "physicalModel": "Star TSP143III (pendiente verificación física)",
+        "connectionMode": "tcp_raw",
+        "portOrQueue": "192.168.1.51:9100",
+        "allowed": true,
+        "connected": true,
+        "hardwareVerified": false,
+        "verifiedNotes": "Configurada con 2 copias (estación + pase).",
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "prn-brisa-barra-58",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "name": "Barra Bebidas 58mm",
+        "destination": "barra",
+        "paperWidthMm": 58,
+        "copies": 1,
+        "physicalModel": "Xprinter XP-58IIH (pendiente verificación física)",
+        "connectionMode": "windows_spooler",
+        "portOrQueue": "USB002",
+        "allowed": true,
+        "connected": true,
+        "hardwareVerified": false,
+        "verifiedNotes": "Plantilla compacta de 32 columnas (58 mm).",
+        "updatedAt": "2026-12-17T23:12:33.597Z"
+      }
+    ]
+  },
+  "printJobsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "pjob-mxs6cx6y-9ylk",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "printerId": "prn-brisa-cocina-80",
+        "printerName": "Cocina Caliente / Sushi 80mm",
+        "destination": "cocina",
+        "paperWidthMm": 80,
+        "copies": 2,
+        "documentTitle": "COMANDA COCINA",
+        "orderFolio": "BP-0001",
+        "isReprint": false,
+        "reprintCount": 0,
+        "status": "estado_incierto",
+        "escposBase64": "G0AgICAgICAgICAgICAgICAgQlJJU0EgREVMIFBVRVJUTwogICAgICAgICAgICAgICAgU3VjdXJzYWwgQ2VudHJvCiAgICAgICAgICAgICAgIFtDT0NJTkEgKENPTUFOREEpXQogICAgICAgICAgICAgICAgICBDT1BJQSAxIERFIDIKLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCkNPTUFOREEgQ09DSU5BICAgICAgICAgICAgICAgICAgICAgICAgICAgQlAtMDAwMQotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KMnggQ2FsaWZvcm5pYSAgICAgICAgICAgICAgICAgICAgICAgICAgICAkMzAwLjAwCiAgKiAxIHNpbiBhZ3VhY2F0ZQoxeCBSZWZyZXNjbyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAkMzUuMDAKICAqIENvbiBoaWVsbwotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KVE9UQUwgVkVOVEFTOiAkMzM1LjAwIE1YTgpQUk9QSU5BIFZPTFVOVEFSSUE6ICQwLjAwCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAgICAgICAgICBBTkNITyA4ME1NID8gTUVTQSBOT1JURQoKCh1WQgA=",
+        "previewText": "                BRISA DEL PUERTO\n                Sucursal Centro\n               [COCINA (COMANDA)]\n                  COPIA 1 DE 2\n------------------------------------------------\nCOMANDA COCINA                           BP-0001\n------------------------------------------------\n2x California                            $300.00\n  * 1 sin aguacate\n1x Refresco                               $35.00\n  * Con hielo\n------------------------------------------------\nTOTAL VENTAS: $335.00 MXN\nPROPINA VOLUNTARIA: $0.00\n------------------------------------------------\n            ANCHO 80MM · MESA NORTE",
+        "attempts": 1,
+        "lastError": "Sin confirmación del puerto de impresión. Revisa físicamente el ticket antes de reimprimir.",
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-17T23:12:40.714Z",
+        "updatedAt": "2026-12-17T23:12:40.714Z",
+        "confirmedAt": null
+      },
+      {
+        "id": "pjob-mxs6cv4z-x153",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "printerId": "prn-brisa-barra-58",
+        "printerName": "Barra Bebidas 58mm",
+        "destination": "barra",
+        "paperWidthMm": 58,
+        "copies": 1,
+        "documentTitle": "COMANDA BARRA",
+        "orderFolio": "BP-0001",
+        "isReprint": true,
+        "reprintCount": 1,
+        "status": "impreso",
+        "escposBase64": "G0AgICAgICoqKiBSRUlNUFJFU0lPTiAjMSAqKioKICAgICAgICBCUklTQSBERUwgUFVFUlRPCiAgICAgICAgU3VjdXJzYWwgQ2VudHJvCiAgICAgICBbQkFSUkEgKEJFQklEQVMpXQotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQpDT01BTkRBIEJBUlJBICAgICAgICAgICAgQlAtMDAwMQotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQpDT01BTkRBIEJBUlJBICAgICAgICAgICAgQlAtMDAwMQoyeCBDYWxpZm9ybmlhICAgICAgICAgICAgJDMwMC4wMAoqIDEgc2luIGFndWFjYXRlCjF4IFJlZnJlc2NvICAgICAgICAgICAgICAgJDM1LjAwCiogQ29uIGhpZWxvClRPVEFMIFZFTlRBUzogJDMzNS4wMCBNWE4KUFJPUElOQSBWT0xVTlRBUklBOiAkMC4wMAotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAgQU5DSE8gNThNTSA/IE1FU0EgTk9SVEUKCgodVkIA",
+        "previewText": "     *** REIMPRESION #1 ***\n        BRISA DEL PUERTO\n        Sucursal Centro\n       [BARRA (BEBIDAS)]\n--------------------------------\nCOMANDA BARRA            BP-0001\n--------------------------------\nCOMANDA BARRA            BP-0001\n2x California            $300.00\n* 1 sin aguacate\n1x Refresco               $35.00\n* Con hielo\nTOTAL VENTAS: $335.00 MXN\nPROPINA VOLUNTARIA: $0.00\n--------------------------------\n    ANCHO 58MM · MESA NORTE",
+        "attempts": 1,
+        "lastError": null,
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-17T23:12:38.051Z",
+        "updatedAt": "2026-12-17T23:12:38.051Z",
+        "confirmedAt": "2026-12-17T23:12:38.051Z"
+      },
+      {
+        "id": "pjob-mxs6cjqq-p2xg",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "printerId": "prn-brisa-barra-58",
+        "printerName": "Barra Bebidas 58mm",
+        "destination": "barra",
+        "paperWidthMm": 58,
+        "copies": 1,
+        "documentTitle": "COMANDA BARRA",
+        "orderFolio": "BP-0001",
+        "isReprint": false,
+        "reprintCount": 1,
+        "status": "impreso",
+        "escposBase64": "G0AgICAgICAgIEJSSVNBIERFTCBQVUVSVE8KICAgICAgICBTdWN1cnNhbCBDZW50cm8KICAgICAgIFtCQVJSQSAoQkVCSURBUyldCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCkNPTUFOREEgQkFSUkEgICAgICAgICAgICBCUC0wMDAxCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCjJ4IENhbGlmb3JuaWEgICAgICAgICAgICAkMzAwLjAwCiAgKiAxIHNpbiBhZ3VhY2F0ZQoxeCBSZWZyZXNjbyAgICAgICAgICAgICAgICQzNS4wMAogICogQ29uIGhpZWxvCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tClRPVEFMIFZFTlRBUzogJDMzNS4wMCBNWE4KUFJPUElOQSBWT0xVTlRBUklBOiAkMC4wMAotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAgQU5DSE8gNThNTSA/IE1FU0EgTk9SVEUKCgodVkIA",
+        "previewText": "        BRISA DEL PUERTO\n        Sucursal Centro\n       [BARRA (BEBIDAS)]\n--------------------------------\nCOMANDA BARRA            BP-0001\n--------------------------------\n2x California            $300.00\n  * 1 sin aguacate\n1x Refresco               $35.00\n  * Con hielo\n--------------------------------\nTOTAL VENTAS: $335.00 MXN\nPROPINA VOLUNTARIA: $0.00\n--------------------------------\n    ANCHO 58MM · MESA NORTE",
+        "attempts": 2,
+        "lastError": null,
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-17T23:12:23.282Z",
+        "updatedAt": "2026-12-17T23:12:36.033Z",
+        "confirmedAt": "2026-12-17T23:12:36.033Z"
+      }
+    ]
+  },
+  "contingencyPolicyByBranch": {
+    "branch-brisa-centro": {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "authorizedCashDeviceId": "CAJA-WIN-PRINCIPAL",
+      "authorizedCashDeviceLabel": "PC Caja Principal (Windows)",
+      "allowOnlyCashWhenOffline": true,
+      "blockCardSimulationWhenOffline": true,
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
   "outboxEvents": [],
   "auditLogs": [
     {
@@ -1794,60 +1802,108 @@
       "branchId": "branch-brisa-centro",
       "actorUserId": "user-ana",
       "actorName": "Ana Beltrán",
-      "action": "cash.session_closed",
-      "targetType": "cash_session",
-      "targetId": "cash-mxs2gpsg-26lc",
-      "reason": "Arqueo ciego Caja Principal Salón: esperado $1150.00, declarado $1140.00, diferencia $-10.00",
-      "id": "audit-mxs2hljw-6ovr",
-      "createdAt": "2026-12-17T21:24:20.444Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "cash.movement_retiro",
-      "targetType": "cash_session",
-      "targetId": "cash-mxs2gpsg-26lc",
-      "reason": "retiro: $50.00 — Pago hielo de emergencia",
-      "id": "audit-mxs2heyu-p6xy",
-      "createdAt": "2026-12-17T21:24:11.910Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "cash.order_paid",
+      "action": "order.created",
       "targetType": "order",
-      "targetId": "ord-brisa-m3",
-      "reason": "Cobro en BP-0001: $335.00 aplicado (pagado)",
-      "id": "audit-mxs2h826-51eo",
-      "createdAt": "2026-12-17T21:24:02.958Z"
+      "targetId": "ord-mxs6dp7e-iio",
+      "reason": "Pedido MN-0003 (mostrador) creado con 1 línea(s)",
+      "id": "audit-mxs6dp7e-e1xg",
+      "createdAt": "2026-12-17T23:13:17.018Z"
     },
     {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
       "actorUserId": "user-ana",
       "actorName": "Ana Beltrán",
-      "action": "cash.session_opened",
-      "targetType": "cash_session",
-      "targetId": "cash-mxs2gqsp-cpf4",
-      "reason": "Apertura de Caja Terraza con fondo inicial de $500.00",
-      "id": "audit-mxs2gqsp-t9hw",
-      "createdAt": "2026-12-17T21:23:40.585Z"
+      "action": "order.created",
+      "targetType": "order",
+      "targetId": "ord-mxs6dp71-2ij",
+      "reason": "Pedido MN-0002 (mostrador) creado con 1 línea(s)",
+      "id": "audit-mxs6dp71-6g9y",
+      "createdAt": "2026-12-17T23:13:17.005Z"
     },
     {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
       "actorUserId": "user-ana",
       "actorName": "Ana Beltrán",
-      "action": "cash.session_opened",
-      "targetType": "cash_session",
-      "targetId": "cash-mxs2gpsg-26lc",
-      "reason": "Apertura de Caja Principal Salón con fondo inicial de $1000.00",
-      "id": "audit-mxs2gpsh-mrtu",
-      "createdAt": "2026-12-17T21:23:39.281Z"
+      "action": "printing.job_enqueued",
+      "targetType": "print_job",
+      "targetId": "pjob-mxs6cx6y-9ylk",
+      "reason": "Impresión cocina (80mm) en Cocina Caliente / Sushi 80mm: estado_incierto",
+      "id": "audit-mxs6cx6y-gyow",
+      "createdAt": "2026-12-17T23:12:40.714Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "printing.job_reprinted",
+      "targetType": "print_job",
+      "targetId": "pjob-mxs6cv4z-x153",
+      "reason": "Reimpresión marcada #1 de COMANDA BARRA",
+      "id": "audit-mxs6cv4z-3vli",
+      "createdAt": "2026-12-17T23:12:38.051Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "printing.job_retry",
+      "targetType": "print_job",
+      "targetId": "pjob-mxs6cjqq-p2xg",
+      "reason": "Resolución de trabajo pjob-mxs6cjqq-p2xg: impreso",
+      "id": "audit-mxs6ctkx-7593",
+      "createdAt": "2026-12-17T23:12:36.033Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "printing.printer_saved",
+      "targetType": "printer",
+      "targetId": "prn-brisa-barra-58",
+      "reason": "Impresora Barra Bebidas 58mm (58mm, 1 copia(s), conectada)",
+      "id": "audit-mxs6crp9-j2ps",
+      "createdAt": "2026-12-17T23:12:33.597Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "printing.job_enqueued",
+      "targetType": "print_job",
+      "targetId": "pjob-mxs6cjqq-p2xg",
+      "reason": "Impresión barra (58mm) en Barra Bebidas 58mm: error",
+      "id": "audit-mxs6cjqq-laj3",
+      "createdAt": "2026-12-17T23:12:23.282Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "printing.printer_saved",
+      "targetType": "printer",
+      "targetId": "prn-brisa-barra-58",
+      "reason": "Impresora Barra Bebidas 58mm (58mm, 1 copia(s), desconectada)",
+      "id": "audit-mxs6ci9s-e6uv",
+      "createdAt": "2026-12-17T23:12:21.376Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "printing.agent_paired",
+      "targetType": "print_agent",
+      "targetId": "pair-mxs6c8fi",
+      "reason": "Agente Windows emparejado: CAJA-WIN-PRINCIPAL (huella 4a0bfb685a8b)",
+      "id": "audit-mxs6c8fi-n02w",
+      "createdAt": "2026-12-17T23:12:08.622Z"
     },
     {
       "id": "audit-seed-1",

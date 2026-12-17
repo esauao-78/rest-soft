@@ -5,10 +5,10 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
 
 ## Resumen de avance
 
-- **Fase activa:** Fase 06 · Caja y control de ventas
+- **Fase activa:** Fase 07 · Impresión y contingencias
 - **Estado de la fase activa:** **Lista para revisión**
-- **Última instrucción de aprobación registrada:** `aprobado inicia la siguiente etapa` (2026-12-17 — Fase 05 aprobada)
-- **Próximo paso autorizado:** Esperar revisión y aprobación expresa de la Fase 06 antes de iniciar la Fase 07.
+- **Última instrucción de aprobación registrada:** `continua con la siguiente fase` (2026-12-17 — Fase 06 aprobada)
+- **Próximo paso autorizado:** Esperar revisión y aprobación expresa de la Fase 07 antes de iniciar la Fase 08.
 
 ## Matriz de las 16 fases
 
@@ -19,8 +19,8 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
 | 03 | Catálogo, salón y configuración | Fase 02 aprobada | **Aprobada** | [docs/fases/03.md](./fases/03.md) |
 | 04 | Pedidos y comandas persistentes | Fase 03 aprobada | **Aprobada** | [docs/fases/04.md](./fases/04.md) |
 | 05 | Cocina en tiempo real (KDS) | Fase 04 aprobada | **Aprobada** | [docs/fases/05.md](./fases/05.md) |
-| 06 | Caja y control de ventas | Fase 04 aprobada | **Lista para revisión** | [docs/fases/06.md](./fases/06.md) |
-| 07 | Impresión y contingencias | Fases 05 y 06 aprobadas | Pendiente | — |
+| 06 | Caja y control de ventas | Fase 04 aprobada | **Aprobada** | [docs/fases/06.md](./fases/06.md) |
+| 07 | Impresión y contingencias | Fases 05 y 06 aprobadas | **Lista para revisión** | [docs/fases/07.md](./fases/07.md) |
 | 08 | Recetas, proveedores e inventario | Fase 06 aprobada | Pendiente | — |
 | 09 | Gastos, finanzas y reportes | Fases 06 y 08 aprobadas | Pendiente | — |
 | 10 | Clientes, fidelización y reservas | Fase 04 aprobada | Pendiente | — |
@@ -52,8 +52,8 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
    - Ajustado el buscador en móvil (`390×844`) a ancho completo para evitar recorte del placeholder.
    - Ocultado el badge de turno en el encabezado por debajo de `xl` para evitar compresión en tablet (`1024×768`).
 
-## Funcionalidades pendientes (fuera del alcance de Fases 01–06)
+## Funcionalidades pendientes (fuera del alcance de Fases 01–07)
 
-- Verificación en vivo de migraciones SQL (`0001`–`0005`) + RLS sobre PostgreSQL 16 y Redis 7 (requiere iniciar Docker Desktop) y verificación real con credenciales de Clerk Organizations.
-- Impresión ESC/POS y contingencias offline (Fase 07).
-- Inventario, finanzas, reservas reales, tienda/QR, WhatsApp/IA, Mercado Pago/CFDI y suscripciones SaaS (Fases 08–16).
+- Prueba física con hardware térmico real (`Epson TM-T20III`, `Star TSP143III`, `Xprinter XP-58IIH`) y validación en vivo de migraciones SQL (`0001`–`0006`) + RLS sobre PostgreSQL 16 y Redis 7 (requiere encender Docker Desktop) y Clerk Organizations real.
+- Recetas, proveedores e inventario (Fase 08).
+- Finanzas, reportes, clientes/reservas, tienda/QR, WhatsApp/IA, Mercado Pago/CFDI y suscripciones SaaS (Fases 09–16).

@@ -2,6 +2,7 @@ import type {
   ApiErrorBody,
   AppliedBenefit,
   AuditLogEntry,
+  BranchContingencyPolicy,
   BranchFloorResponse,
   BranchOperationalConfig,
   BranchSummary,
@@ -29,9 +30,15 @@ import type {
   OrderPaymentEntry,
   OrderRefundEntry,
   OrganizationSummary,
+  PaperWidthMm,
   PaymentMethod,
   PersistedOrder,
   PrepAreaConfig,
+  PrintAgentPairing,
+  PrintDestination,
+  PrintJobRecord,
+  PrinterConnectionMode,
+  PrinterDeviceConfig,
   SaleTicketView,
   SalesChannel,
   SessionContext,
@@ -665,6 +672,108 @@ export const apiClient = {
   getOrderTicket(branchId: string, orderId: string) {
     return apiFetch<{ requestId: string; ticket: SaleTicketView }>(
       `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/ticket`,
+    );
+  },
+
+  getBranchPrinting(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      branchId: string;
+      pairings: PrintAgentPairing[];
+      printers: PrinterDeviceConfig[];
+      jobs: PrintJobRecord[];
+      policy: BranchContingencyPolicy;
+    }>(`/branches/${encodeURIComponent(branchId)}/printing`);
+  },
+
+  pairWindowsPrintAgent(branchId: string, deviceName: string) {
+    return apiFetch<{
+      requestId: string;
+      pairing: PrintAgentPairing;
+      pairingSecretOnce: string;
+    }>(`/branches/${encodeURIComponent(branchId)}/printing/pair`, {
+      method: 'POST',
+      body: JSON.stringify({ deviceName }),
+    });
+  },
+
+  upsertPrinter(
+    branchId: string,
+    payload: {
+      id?: string;
+      name: string;
+      destination: PrintDestination;
+      paperWidthMm: PaperWidthMm;
+      copies: number;
+      physicalModel: string;
+      connectionMode: PrinterConnectionMode;
+      portOrQueue: string;
+      allowed?: boolean;
+      connected?: boolean;
+      hardwareVerified?: boolean;
+      verifiedNotes?: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; printer: PrinterDeviceConfig }>(
+      `/branches/${encodeURIComponent(branchId)}/printing/printers`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  enqueuePrintJob(
+    branchId: string,
+    payload: {
+      printerId: string;
+      documentTitle: string;
+      orderFolio?: string;
+      lines: Array<{ label: string; right?: string; note?: string }>;
+      footerLines?: string[];
+      simulateNoConfirmation?: boolean;
+    },
+  ) {
+    return apiFetch<{ requestId: string; job: PrintJobRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/printing/jobs`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  reprintJob(branchId: string, jobId: string) {
+    return apiFetch<{ requestId: string; job: PrintJobRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/printing/jobs/${encodeURIComponent(jobId)}/reprint`,
+      { method: 'POST' },
+    );
+  },
+
+  resolvePrintJob(branchId: string, jobId: string, mode: 'retry' | 'confirm_printed') {
+    return apiFetch<{ requestId: string; job: PrintJobRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/printing/jobs/${encodeURIComponent(jobId)}/resolve`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ mode }),
+      },
+    );
+  },
+
+  updateContingencyPolicy(
+    branchId: string,
+    payload: {
+      authorizedCashDeviceId: string;
+      authorizedCashDeviceLabel: string;
+      allowOnlyCashWhenOffline?: boolean;
+    },
+  ) {
+    return apiFetch<{ requestId: string; policy: BranchContingencyPolicy }>(
+      `/branches/${encodeURIComponent(branchId)}/contingency-policy`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
     );
   },
 };

@@ -67,6 +67,11 @@ export class TenantStoreService {
             cashSessionsByBranch: parsed.cashSessionsByBranch ?? {},
             paymentsByBranch: parsed.paymentsByBranch ?? {},
             refundsByBranch: parsed.refundsByBranch ?? {},
+            printPairingsByBranch: parsed.printPairingsByBranch ?? seed.printPairingsByBranch,
+            printersByBranch: parsed.printersByBranch ?? seed.printersByBranch,
+            printJobsByBranch: parsed.printJobsByBranch ?? {},
+            contingencyPolicyByBranch:
+              parsed.contingencyPolicyByBranch ?? seed.contingencyPolicyByBranch,
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

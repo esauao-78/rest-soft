@@ -772,4 +772,142 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(closeTerraza.body.session.totals.tipsCents).toBe(1000);
     expect(closeTerraza.body.session.differenceCents).toBe(0);
   });
+
+  it('Fase 07: emparejamiento Windows, ESC/POS 58/80mm, desconexión, estado incierto, reimpresión marcada y reconexión offline idempotente (2 pedidos -> exactamente 2)', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerLogin.body.token as string;
+
+    // 1. Emparejar agente Windows
+    const pairRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/printing/pair')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ deviceName: 'CAJA-WINDOWS-01' })
+      .expect(201);
+    expect(pairRes.body.pairing.tokenFingerprint.length).toBe(12);
+    expect(pairRes.body.pairingSecretOnce).toContain('mn-win-');
+
+    // 2. Desconectar impresora de barra 58mm, intentar imprimir -> error en cola
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/printing/printers')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        id: 'prn-brisa-barra-58',
+        name: 'Barra Bebidas 58mm',
+        destination: 'barra',
+        paperWidthMm: 58,
+        copies: 1,
+        physicalModel: 'Xprinter XP-58IIH',
+        connectionMode: 'windows_spooler',
+        portOrQueue: 'USB002',
+        allowed: true,
+        connected: false,
+      })
+      .expect(201);
+
+    const errJob = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/printing/jobs')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        printerId: 'prn-brisa-barra-58',
+        documentTitle: 'COMANDA BARRA',
+        orderFolio: 'BP-0001',
+        lines: [{ label: '1x Refresco', right: '$35.00', note: 'Con hielo' }],
+      })
+      .expect(201);
+    expect(errJob.body.job.status).toBe('error');
+    expect(errJob.body.job.previewText).toContain('ANCHO 58MM');
+
+    // 3. Reconectar impresora y reintentar trabajo -> impreso + reimpresión marcada
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/printing/printers')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        id: 'prn-brisa-barra-58',
+        name: 'Barra Bebidas 58mm',
+        destination: 'barra',
+        paperWidthMm: 58,
+        copies: 1,
+        physicalModel: 'Xprinter XP-58IIH',
+        connectionMode: 'windows_spooler',
+        portOrQueue: 'USB002',
+        allowed: true,
+        connected: true,
+      })
+      .expect(201);
+
+    const retried = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/printing/jobs/${errJob.body.job.id}/resolve`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ mode: 'retry' })
+      .expect(201);
+    expect(retried.body.job.status).toBe('impreso');
+
+    const reprinted = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/printing/jobs/${errJob.body.job.id}/reprint`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(reprinted.body.job.isReprint).toBe(true);
+    expect(reprinted.body.job.previewText).toContain('*** REIMPRESION #1 ***');
+
+    // 4. Simular falta de confirmación en cocina 80mm -> estado_incierto
+    const uncertainJob = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/printing/jobs')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        printerId: 'prn-brisa-cocina-80',
+        documentTitle: 'COMANDA COCINA',
+        orderFolio: 'BP-0001',
+        lines: [{ label: '2x California' }],
+        simulateNoConfirmation: true,
+      })
+      .expect(201);
+    expect(uncertainJob.body.job.status).toBe('estado_incierto');
+
+    // 5. Reconexión offline idempotente: 2 pedidos sincronizados DOS veces -> exactamente 2 pedidos nuevos
+    const beforeOrders = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const initialCount = beforeOrders.body.orders.length as number;
+
+    const offlinePayloads = [
+      {
+        key: 'offline-op-001',
+        body: {
+          channel: 'mostrador',
+          customer: { name: 'Cliente Offline 1' },
+          items: [{ productId: 'prod-refresco', quantity: 1 }],
+        },
+      },
+      {
+        key: 'offline-op-002',
+        body: {
+          channel: 'para_llevar',
+          customer: { name: 'Cliente Offline 2' },
+          items: [{ productId: 'prod-california', quantity: 1 }],
+        },
+      },
+    ];
+
+    // Reconexión #1 y Reconexión #2 con mismas claves Idempotency-Key
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      for (const op of offlinePayloads) {
+        await request(app.getHttpServer())
+          .post('/api/v1/branches/branch-brisa-centro/orders')
+          .set('Authorization', `Bearer ${token}`)
+          .set('Idempotency-Key', op.key)
+          .send(op.body)
+          .expect(201);
+      }
+    }
+
+    const afterOrders = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(afterOrders.body.orders.length).toBe(initialCount + 2);
+  });
 });

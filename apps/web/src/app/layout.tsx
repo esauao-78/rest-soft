@@ -9,9 +9,10 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'Mesa Norte · Operación de Mesas | Brisa del Puerto',
+  title: 'Mesa Norte · Plataforma SaaS para Restaurantes',
   description:
-    'Plataforma SaaS de administración para restaurantes en México. Fase 01: Prototipo navegable del salón en modo demostración.',
+    'Plataforma SaaS profesional de administración para restaurantes en México.',
+  manifest: '/manifest.webmanifest',
 };
 
 export const viewport: Viewport = {
