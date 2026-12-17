@@ -334,7 +334,7 @@ export function createInitialConfigByBranch(): Record<string, BranchOperationalC
         { id: 'shift-bc-2', branchId: 'branch-brisa-centro', name: 'Turno Vespertino', startTime: '17:00', endTime: '23:00' },
       ],
       prepAreas: [
-        { id: 'prep-brisa-barra-fria', branchId: 'branch-brisa-centro', name: 'Barra Fría / Sushi', kind: 'barra' },
+        { id: 'prep-brisa-barra-fria', branchId: 'branch-brisa-centro', name: 'Barra Fría / Sushi', kind: 'cocina' },
         { id: 'prep-brisa-cocina', branchId: 'branch-brisa-centro', name: 'Cocina Caliente', kind: 'cocina' },
         { id: 'prep-brisa-bebidas', branchId: 'branch-brisa-centro', name: 'Barra de Bebidas', kind: 'barra' },
       ],

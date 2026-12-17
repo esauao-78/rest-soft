@@ -22,6 +22,7 @@ import {
   type SplitPart,
 } from '@mesa-norte/contracts';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { KdsService } from '../kds/kds.service';
 
 export interface OrderItemRequestInput {
   productId: string;
@@ -71,6 +72,7 @@ const CHANNEL_TO_PRICE_CHANNEL: Record<OrderChannel, SalesChannel> = {
 export class OrdersService {
   constructor(
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
+    @Inject(KdsService) private readonly kds: KdsService,
   ) {}
 
   private executeIdempotent<T>(
@@ -320,6 +322,9 @@ export class OrdersService {
 
         db.ordersByBranch[branchId] = [order, ...existingList];
         this.syncOrderToFloorTable(organizationId, branchId, order);
+        if (createdTickets.length > 0) {
+          this.kds.registerTicketsFromRound(order, createdTickets);
+        }
         this.store.persistAndAudit({
           organizationId,
           branchId,
@@ -383,6 +388,9 @@ export class OrdersService {
         order.version += 1;
         order.updatedAt = new Date().toISOString();
         this.syncOrderToFloorTable(organizationId, branchId, order);
+        if (createdTickets.length > 0) {
+          this.kds.registerTicketsFromRound(order, createdTickets);
+        }
 
         this.store.persistAndAudit({
           organizationId,
@@ -626,6 +634,7 @@ export class OrdersService {
     order.version += 1;
     order.updatedAt = now;
     this.syncOrderToFloorTable(organizationId, branchId, order);
+    this.kds.syncCanceledLine(order, line.id, cleanReason);
 
     this.store.persistAndAudit({
       organizationId,

@@ -60,6 +60,9 @@ export class TenantStoreService {
               parsed.modifierTemplatesByOrg ?? createInitialModifierTemplatesByOrg(),
             configByBranch: parsed.configByBranch ?? createInitialConfigByBranch(),
             ordersByBranch: parsed.ordersByBranch ?? seed.ordersByBranch,
+            kdsTicketsByBranch: parsed.kdsTicketsByBranch ?? {},
+            notificationsByBranch: parsed.notificationsByBranch ?? {},
+            outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };
         }

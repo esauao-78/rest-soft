@@ -14,13 +14,18 @@ import {
   Put,
   Query,
   Req,
+  Sse,
+  type MessageEvent,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { map, type Observable } from 'rxjs';
 import type {
   BranchFloorResponse,
   BranchOperationalConfig,
   CatalogProduct,
   FloorState,
+  KdsStationKind,
+  KdsTicketStatus,
   MembershipRole,
   ModifierGroup,
   OnboardingState,
@@ -29,6 +34,7 @@ import type {
   SessionContext,
 } from '@mesa-norte/contracts';
 import { AuthService } from '../auth/auth.service';
+import { KdsService } from '../kds/kds.service';
 import {
   OrdersService,
   type AddRoundInput,
@@ -48,6 +54,7 @@ export class ApiController {
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
     @Inject(OrdersService) private readonly orders: OrdersService,
+    @Inject(KdsService) private readonly kds: KdsService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -593,6 +600,96 @@ export class ApiController {
       requestId: req.requestId ?? 'req-order-split',
       ...result,
     };
+  }
+
+  // ===== FASE 05 · COCINA EN TIEMPO REAL (KDS), TRANSICIONES Y SSE =====
+
+  @Get('branches/:branchId/kds/tickets')
+  listKdsTickets(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Query('stationKind') stationKind: KdsStationKind | 'todas' | undefined,
+    @Query('channel') channel: OrderChannel | 'todos' | undefined,
+    @Query('includeHistory') includeHistory: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const data = this.kds.listTickets(session.organization.id, branchId, {
+      stationKind: stationKind || 'todas',
+      channel: channel || 'todos',
+      includeHistory: includeHistory === 'true',
+    });
+    return {
+      requestId: req.requestId ?? 'req-kds-list',
+      ...data,
+    };
+  }
+
+  @Patch('branches/:branchId/kitchen-tickets/:ticketId')
+  updateKitchenTicket(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('ticketId') ticketId: string,
+    @Body()
+    body: {
+      status?: KdsTicketStatus;
+      expectedVersion?: number;
+      expectedStationKind?: KdsStationKind;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    if (!body?.status || typeof body.expectedVersion !== 'number') {
+      throw new BadRequestException(
+        'Debes indicar el estado destino y expectedVersion de la comanda.',
+      );
+    }
+
+    const res = this.kds.updateTicketStatus(
+      session.organization.id,
+      branchId,
+      ticketId,
+      {
+        status: body.status,
+        expectedVersion: body.expectedVersion,
+        expectedStationKind: body.expectedStationKind,
+      },
+      this.toActor(session),
+    );
+    return {
+      requestId: req.requestId ?? 'req-kds-patch',
+      ...res,
+    };
+  }
+
+  @Post('branches/:branchId/kds/notifications/:notificationId/read')
+  markKdsNotificationRead(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('notificationId') notificationId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    this.kds.markNotificationRead(session.organization.id, branchId, notificationId);
+    return { requestId: req.requestId ?? 'req-kds-notif-read', ok: true };
+  }
+
+  @Sse('branches/:branchId/kds/stream')
+  streamKds(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('token') queryToken: string | undefined,
+    @Param('branchId') branchId: string,
+  ): Observable<MessageEvent> {
+    const effectiveAuth =
+      authHeader || (queryToken ? `Bearer ${queryToken}` : undefined);
+    const session = this.requireSession(effectiveAuth);
+    this.assertBranchAccess(session, branchId);
+    return this.kds
+      .getBranchStream(session.organization.id, branchId)
+      .pipe(map((data) => ({ data })));
   }
 
   @Get('team/members')

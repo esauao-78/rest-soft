@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChefHat,
   Lock,
+  Monitor,
   Plus,
   Send,
   Split,
@@ -28,6 +29,7 @@ import {
   type PersistedOrder,
   type SessionContext,
   type SplitPart,
+  type WaiterNotification,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 
@@ -45,6 +47,7 @@ export default function PedidosComandasPage() {
   const [branchId, setBranchId] = useState<string | null>(null);
   const [branchLabel, setBranchLabel] = useState('');
   const [orders, setOrders] = useState<PersistedOrder[]>([]);
+  const [waiterAlerts, setWaiterAlerts] = useState<WaiterNotification[]>([]);
   const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
   const [tables, setTables] = useState<DiningTable[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,12 +86,18 @@ export default function PedidosComandasPage() {
   const [cancelPin, setCancelPin] = useState('');
 
   const loadAll = useCallback(async (targetBranchId: string) => {
-    const [ordersRes, catRes, floorRes] = await Promise.all([
+    const [ordersRes, catRes, floorRes, kdsRes] = await Promise.all([
       apiClient.listOrders(targetBranchId),
       apiClient.getBranchCatalog(targetBranchId),
       apiClient.getBranchFloor(targetBranchId),
+      apiClient.listKdsTickets(targetBranchId).catch(() => ({
+        tickets: [],
+        notifications: [],
+        serverNowIso: new Date().toISOString(),
+      })),
     ]);
     setOrders(ordersRes.orders);
+    setWaiterAlerts(kdsRes.notifications.filter((n) => !n.read));
     setCatalog(catRes.products.filter((p) => p.available));
     setTables(floorRes.floor.tables);
     setAddProductId((prev) => prev || catRes.products[0]?.id || '');
@@ -133,6 +142,19 @@ export default function PedidosComandasPage() {
       active = false;
     };
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!branchId) return;
+    const url = apiClient.getKdsStreamUrl(branchId);
+    if (!url || typeof EventSource === 'undefined') return;
+    const es = new EventSource(url);
+    es.onmessage = () => {
+      void loadAll(branchId);
+    };
+    return () => {
+      es.close();
+    };
+  }, [branchId, loadAll]);
 
   const filteredOrders = useMemo(
     () =>
@@ -308,17 +330,55 @@ export default function PedidosComandasPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowNewModal(true)}
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#BD400D] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Nuevo pedido</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <Link
+            href="/operacion/cocina"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/25"
+          >
+            <Monitor className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Cocina KDS</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setShowNewModal(true)}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Nuevo pedido</span>
+          </button>
+        </div>
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 p-4 sm:p-5">
+        {waiterAlerts.length > 0 && branchId && (
+          <div
+            role="status"
+            aria-label="Avisos de cocina para meseros"
+            className="space-y-2 rounded-xl border border-[#22C55E] bg-[#ECFDF5] p-3.5"
+          >
+            {waiterAlerts.slice(0, 3).map((alert) => (
+              <div
+                key={alert.id}
+                className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-[#065F46]"
+              >
+                <span className="flex items-center gap-2">
+                  <ChefHat className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{alert.message}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await apiClient.markKdsNotificationRead(branchId, alert.id);
+                    setWaiterAlerts((prev) => prev.filter((n) => n.id !== alert.id));
+                  }}
+                  className="min-h-[34px] rounded-lg bg-[#065F46] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#044734]"
+                >
+                  Enterado
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {error && (
           <div
             role="alert"

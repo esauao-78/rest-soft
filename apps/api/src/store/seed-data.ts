@@ -9,12 +9,15 @@ import type {
   DemoPromotion,
   FloorState,
   InvitationRecord,
+  KdsTicket,
   MemberRecord,
   ModifierGroup,
   OnboardingState,
   OrganizationSummary,
+  OutboxEvent,
   PersistedOrder,
   ProductCatalogItem,
+  WaiterNotification,
 } from '@mesa-norte/contracts';
 import {
   createInitialCategoriesByOrg,
@@ -36,6 +39,9 @@ export interface PersistedTenantDatabase {
   modifierTemplatesByOrg: Record<string, ModifierGroup[]>;
   configByBranch: Record<string, BranchOperationalConfig>;
   ordersByBranch: Record<string, PersistedOrder[]>;
+  kdsTicketsByBranch: Record<string, KdsTicket[]>;
+  notificationsByBranch: Record<string, WaiterNotification[]>;
+  outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];
 }
@@ -620,6 +626,9 @@ export function createSeedDatabase(): PersistedTenantDatabase {
       ],
     },
     idempotencyStore: {},
+    kdsTicketsByBranch: {},
+    notificationsByBranch: {},
+    outboxEvents: [],
     auditLogs,
   };
 }

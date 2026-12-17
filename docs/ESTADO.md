@@ -1,14 +1,14 @@
 # Estado del Proyecto · Mesa Norte (Plataforma SaaS para Restaurantes de México)
 
-Última actualización: 2026-12-16
+Última actualización: 2026-12-17
 Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANTES.md)
 
 ## Resumen de avance
 
-- **Fase activa:** Fase 04 · Pedidos y comandas persistentes
-- **Estado de la fase activa:** **Lista para revisión** (esperando aprobación expresa del propietario)
-- **Última instrucción de aprobación registrada:** `aprobado continua con la siguiente fase` (Fase 03 aprobada · 2026-12-17)
-- **Próximo paso autorizado:** Esperar revisión de Fase 04. Solo avanzar a Fase 05 al recibir aprobación expresa (`Apruebo fase 04. Inicia fase 05.`).
+- **Fase activa:** Fase 05 · Cocina en tiempo real (KDS)
+- **Estado de la fase activa:** **Lista para revisión**
+- **Última instrucción de aprobación registrada:** `Apruebo fase 04. Inicia fase 05` (2026-12-17)
+- **Próximo paso autorizado:** Esperar revisión y aprobación expresa de la Fase 05 antes de iniciar la Fase 06.
 
 ## Matriz de las 16 fases
 
@@ -17,8 +17,8 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
 | 01 | Prototipo navegable del salón | Ninguna | **Aprobada** | [docs/fases/01.md](./fases/01.md) |
 | 02 | Identidad, datos y aislamiento | Fase 01 aprobada | **Aprobada** | [docs/fases/02.md](./fases/02.md) |
 | 03 | Catálogo, salón y configuración | Fase 02 aprobada | **Aprobada** | [docs/fases/03.md](./fases/03.md) |
-| 04 | Pedidos y comandas persistentes | Fase 03 aprobada | **Lista para revisión** | [docs/fases/04.md](./fases/04.md) |
-| 05 | Cocina en tiempo real (KDS) | Fase 04 aprobada | Pendiente | — |
+| 04 | Pedidos y comandas persistentes | Fase 03 aprobada | **Aprobada** | [docs/fases/04.md](./fases/04.md) |
+| 05 | Cocina en tiempo real (KDS) | Fase 04 aprobada | **Lista para revisión** | [docs/fases/05.md](./fases/05.md) |
 | 06 | Caja y control de ventas | Fase 04 aprobada | Pendiente | — |
 | 07 | Impresión y contingencias | Fases 05 y 06 aprobadas | Pendiente | — |
 | 08 | Recetas, proveedores e inventario | Fase 06 aprobada | Pendiente | — |
@@ -52,9 +52,8 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
    - Ajustado el buscador en móvil (`390×844`) a ancho completo para evitar recorte del placeholder.
    - Ocultado el badge de turno en el encabezado por debajo de `xl` para evitar compresión en tablet (`1024×768`).
 
-## Funcionalidades pendientes (fuera del alcance de Fases 01–04)
+## Funcionalidades pendientes (fuera del alcance de Fases 01–05)
 
-- Verificación en vivo de migraciones SQL (`0001`, `0002`, `0003`) + RLS sobre PostgreSQL 16 (requiere iniciar Docker Desktop) y verificación real con credenciales de Clerk Organizations.
-- Monitor de cocina KDS en tiempo real por estación (Fase 05).
+- Verificación en vivo de migraciones SQL (`0001`–`0004`) + RLS sobre PostgreSQL 16 y Redis 7 (requiere iniciar Docker Desktop) y verificación real con credenciales de Clerk Organizations.
 - Apertura/cierre de caja, arqueo ciego y registro de cobros (Fase 06).
 - Impresión ESC/POS, inventario, finanzas, reservas reales, tienda/QR, WhatsApp/IA, Mercado Pago/CFDI y suscripciones SaaS (Fases 07–16).

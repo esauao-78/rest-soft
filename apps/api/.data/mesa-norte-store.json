@@ -313,16 +313,43 @@
           "size": "mediana",
           "gridCol": 1,
           "gridRow": 2,
-          "status": "libre",
-          "guests": 0,
-          "waiterName": null,
-          "elapsedMinutes": null,
-          "orderItems": [],
+          "status": "ocupada",
+          "guests": 2,
+          "waiterName": "Carlos Vega",
+          "elapsedMinutes": 28,
+          "orderItems": [
+            {
+              "id": "ord-bc-m3-1",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "",
+              "isDraft": false
+            },
+            {
+              "id": "ord-bc-m3-2",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "Sin aguacate",
+              "isDraft": false
+            },
+            {
+              "id": "ord-bc-m3-3",
+              "productId": "prod-refresco",
+              "name": "Refresco",
+              "unitPriceCents": 3500,
+              "quantity": 1,
+              "note": "Con hielo",
+              "isDraft": false
+            }
+          ],
           "discountCents": 0,
           "tipCents": 0,
           "reservation": null,
-          "updatedAt": "2026-12-17T19:41:48.993Z",
-          "appliedBenefit": null
+          "updatedAt": "2026-12-17T20:02:47.934Z"
         },
         {
           "id": "brisa-centro-mesa-4",
@@ -356,43 +383,15 @@
           "size": "mediana",
           "gridCol": 1,
           "gridRow": 1,
-          "status": "ocupada",
-          "guests": 2,
-          "waiterName": "Carlos Vega",
-          "elapsedMinutes": 1,
-          "orderItems": [
-            {
-              "id": "ord-bc-m3-1",
-              "productId": "prod-california",
-              "name": "California",
-              "unitPriceCents": 15000,
-              "quantity": 1,
-              "note": "",
-              "isDraft": false
-            },
-            {
-              "id": "ord-bc-m3-2",
-              "productId": "prod-california",
-              "name": "California",
-              "unitPriceCents": 15000,
-              "quantity": 1,
-              "note": "Sin aguacate",
-              "isDraft": false
-            },
-            {
-              "id": "ord-bc-m3-3",
-              "productId": "prod-refresco",
-              "name": "Refresco",
-              "unitPriceCents": 3500,
-              "quantity": 1,
-              "note": "Con hielo",
-              "isDraft": false
-            }
-          ],
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
           "discountCents": 0,
           "tipCents": 0,
           "reservation": null,
-          "updatedAt": "2026-12-17T19:41:48.993Z"
+          "updatedAt": "2026-12-16T23:30:00.000Z"
         }
       ]
     },
@@ -1304,7 +1303,7 @@
           "id": "prep-brisa-barra-fria",
           "branchId": "branch-brisa-centro",
           "name": "Barra Fría / Sushi",
-          "kind": "barra"
+          "kind": "cocina"
         },
         {
           "id": "prep-brisa-cocina",
@@ -1386,60 +1385,18 @@
   "ordersByBranch": {
     "branch-brisa-centro": [
       {
-        "id": "ord-mxryucma-r23",
-        "folio": "MN-0002",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "channel": "domicilio",
-        "tableId": null,
-        "tableNumber": null,
-        "guests": 2,
-        "waiterName": "Ana Beltrán",
-        "customer": {
-          "name": "María López",
-          "address": "Av. Del Mar 450"
-        },
-        "version": 2,
-        "elaborationStatus": "borrador",
-        "paymentStatus": "pendiente",
-        "roundsSent": 0,
-        "items": [
-          {
-            "id": "line-mxryudgn-1-rix",
-            "productId": "prod-california",
-            "name": "California",
-            "unitPriceCents": 19500,
-            "quantity": 1,
-            "note": "",
-            "prepAreaName": "Barra Fría / Sushi",
-            "isDraft": true,
-            "roundNumber": null,
-            "elaborationStatus": "borrador",
-            "sentAt": null,
-            "canceledAt": null,
-            "cancelReason": null,
-            "canceledBy": null
-          }
-        ],
-        "kitchenTickets": [],
-        "corrections": [],
-        "discountCents": 0,
-        "createdAt": "2026-12-17T19:42:16.930Z",
-        "updatedAt": "2026-12-17T19:42:18.023Z"
-      },
-      {
         "id": "ord-brisa-m3",
         "folio": "BP-0001",
         "organizationId": "org-brisa",
         "branchId": "branch-brisa-centro",
         "channel": "mesa",
-        "tableId": "brisa-centro-mesa-5",
-        "tableNumber": 5,
+        "tableId": "brisa-centro-mesa-3",
+        "tableNumber": 3,
         "guests": 2,
         "waiterName": "Carlos Vega",
         "customer": null,
-        "version": 3,
-        "elaborationStatus": "enviado",
+        "version": 2,
+        "elaborationStatus": "listo",
         "paymentStatus": "pendiente",
         "roundsSent": 1,
         "items": [
@@ -1454,7 +1411,7 @@
             "isDraft": false,
             "roundNumber": 1,
             "elaborationStatus": "enviado",
-            "sentAt": "2026-12-17T19:41:18.817Z",
+            "sentAt": "2026-12-17T20:02:47.934Z",
             "canceledAt": null,
             "cancelReason": null,
             "canceledBy": null
@@ -1470,7 +1427,7 @@
             "isDraft": false,
             "roundNumber": 1,
             "elaborationStatus": "enviado",
-            "sentAt": "2026-12-17T19:41:18.817Z",
+            "sentAt": "2026-12-17T20:02:47.934Z",
             "canceledAt": null,
             "cancelReason": null,
             "canceledBy": null
@@ -1486,7 +1443,7 @@
             "isDraft": false,
             "roundNumber": 1,
             "elaborationStatus": "enviado",
-            "sentAt": "2026-12-17T19:41:18.817Z",
+            "sentAt": "2026-12-17T20:02:47.934Z",
             "canceledAt": null,
             "cancelReason": null,
             "canceledBy": null
@@ -1517,7 +1474,7 @@
               }
             ],
             "createdBy": "Ana Beltrán",
-            "createdAt": "2026-12-17T19:41:18.817Z"
+            "createdAt": "2026-12-17T20:02:47.934Z"
           },
           {
             "id": "tkt-BP-0001-r1-2",
@@ -1537,13 +1494,13 @@
               }
             ],
             "createdBy": "Ana Beltrán",
-            "createdAt": "2026-12-17T19:41:18.817Z"
+            "createdAt": "2026-12-17T20:02:47.934Z"
           }
         ],
         "corrections": [],
         "discountCents": 0,
         "createdAt": "2026-12-16T23:30:00.000Z",
-        "updatedAt": "2026-12-17T19:41:48.993Z"
+        "updatedAt": "2026-12-17T20:03:21.926Z"
       }
     ]
   },
@@ -1557,13 +1514,13 @@
           "organizationId": "org-brisa",
           "branchId": "branch-brisa-centro",
           "channel": "mesa",
-          "tableId": "brisa-centro-mesa-5",
-          "tableNumber": 5,
+          "tableId": "brisa-centro-mesa-3",
+          "tableNumber": 3,
           "guests": 2,
           "waiterName": "Carlos Vega",
           "customer": null,
-          "version": 3,
-          "elaborationStatus": "enviado",
+          "version": 2,
+          "elaborationStatus": "listo",
           "paymentStatus": "pendiente",
           "roundsSent": 1,
           "items": [
@@ -1578,7 +1535,7 @@
               "isDraft": false,
               "roundNumber": 1,
               "elaborationStatus": "enviado",
-              "sentAt": "2026-12-17T19:41:18.817Z",
+              "sentAt": "2026-12-17T20:02:47.934Z",
               "canceledAt": null,
               "cancelReason": null,
               "canceledBy": null
@@ -1594,7 +1551,7 @@
               "isDraft": false,
               "roundNumber": 1,
               "elaborationStatus": "enviado",
-              "sentAt": "2026-12-17T19:41:18.817Z",
+              "sentAt": "2026-12-17T20:02:47.934Z",
               "canceledAt": null,
               "cancelReason": null,
               "canceledBy": null
@@ -1610,7 +1567,7 @@
               "isDraft": false,
               "roundNumber": 1,
               "elaborationStatus": "enviado",
-              "sentAt": "2026-12-17T19:41:18.817Z",
+              "sentAt": "2026-12-17T20:02:47.934Z",
               "canceledAt": null,
               "cancelReason": null,
               "canceledBy": null
@@ -1641,7 +1598,7 @@
                 }
               ],
               "createdBy": "Ana Beltrán",
-              "createdAt": "2026-12-17T19:41:18.817Z"
+              "createdAt": "2026-12-17T20:02:47.934Z"
             },
             {
               "id": "tkt-BP-0001-r1-2",
@@ -1661,13 +1618,13 @@
                 }
               ],
               "createdBy": "Ana Beltrán",
-              "createdAt": "2026-12-17T19:41:18.817Z"
+              "createdAt": "2026-12-17T20:02:47.934Z"
             }
           ],
           "corrections": [],
           "discountCents": 0,
           "createdAt": "2026-12-16T23:30:00.000Z",
-          "updatedAt": "2026-12-17T19:41:48.993Z"
+          "updatedAt": "2026-12-17T20:03:21.926Z"
         },
         "createdTickets": [
           {
@@ -1694,7 +1651,7 @@
               }
             ],
             "createdBy": "Ana Beltrán",
-            "createdAt": "2026-12-17T19:41:18.817Z"
+            "createdAt": "2026-12-17T20:02:47.934Z"
           },
           {
             "id": "tkt-BP-0001-r1-2",
@@ -1714,96 +1671,278 @@
               }
             ],
             "createdBy": "Ana Beltrán",
-            "createdAt": "2026-12-17T19:41:18.817Z"
+            "createdAt": "2026-12-17T20:02:47.934Z"
           }
         ]
       }
-    },
-    "org-brisa::create_order:branch-brisa-centro::create-1797536536916-q4x2": {
-      "requestHash": "d25b13da96a8a25098df0c10d294ff5f725e3b6905939fe539fb48346cdd5211",
-      "response": {
-        "order": {
-          "id": "ord-mxryucma-r23",
-          "folio": "MN-0002",
-          "organizationId": "org-brisa",
-          "branchId": "branch-brisa-centro",
-          "channel": "domicilio",
-          "tableId": null,
-          "tableNumber": null,
-          "guests": 2,
-          "waiterName": "Ana Beltrán",
-          "customer": {
-            "name": "María López",
-            "address": "Av. Del Mar 450"
-          },
-          "version": 2,
-          "elaborationStatus": "borrador",
-          "paymentStatus": "pendiente",
-          "roundsSent": 0,
-          "items": [
-            {
-              "id": "line-mxryudgn-1-rix",
-              "productId": "prod-california",
-              "name": "California",
-              "unitPriceCents": 19500,
-              "quantity": 1,
-              "note": "",
-              "prepAreaName": "Barra Fría / Sushi",
-              "isDraft": true,
-              "roundNumber": null,
-              "elaborationStatus": "borrador",
-              "sentAt": null,
-              "canceledAt": null,
-              "cancelReason": null,
-              "canceledBy": null
-            }
-          ],
-          "kitchenTickets": [],
-          "corrections": [],
-          "discountCents": 0,
-          "createdAt": "2026-12-17T19:42:16.930Z",
-          "updatedAt": "2026-12-17T19:42:18.023Z"
-        },
-        "createdTickets": []
-      }
     }
   },
+  "kdsTicketsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "tkt-BP-0001-r1-1",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "orderId": "ord-brisa-m3",
+        "orderFolio": "BP-0001",
+        "channel": "mesa",
+        "tableNumber": 3,
+        "roundNumber": 1,
+        "stationName": "Barra Fría / Sushi",
+        "stationKind": "cocina",
+        "status": "listo",
+        "version": 3,
+        "items": [
+          {
+            "lineItemId": "ord-bc-m3-1",
+            "name": "California",
+            "quantity": 1,
+            "note": "",
+            "canceled": false,
+            "cancelReason": null
+          },
+          {
+            "lineItemId": "ord-bc-m3-2",
+            "name": "California",
+            "quantity": 1,
+            "note": "Sin aguacate",
+            "canceled": false,
+            "cancelReason": null
+          }
+        ],
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-17T20:02:47.934Z",
+        "startedAt": "2026-12-17T20:03:15.080Z",
+        "readyAt": "2026-12-17T20:03:15.251Z",
+        "deliveredAt": null,
+        "updatedAt": "2026-12-17T20:03:15.251Z"
+      },
+      {
+        "id": "tkt-BP-0001-r1-2",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "orderId": "ord-brisa-m3",
+        "orderFolio": "BP-0001",
+        "channel": "mesa",
+        "tableNumber": 3,
+        "roundNumber": 1,
+        "stationName": "Barra de Bebidas",
+        "stationKind": "barra",
+        "status": "entregado",
+        "version": 4,
+        "items": [
+          {
+            "lineItemId": "ord-bc-m3-3",
+            "name": "Refresco",
+            "quantity": 1,
+            "note": "Con hielo",
+            "canceled": false,
+            "cancelReason": null
+          }
+        ],
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-17T20:02:47.934Z",
+        "startedAt": "2026-12-17T20:03:07.830Z",
+        "readyAt": "2026-12-17T20:03:07.991Z",
+        "deliveredAt": "2026-12-17T20:03:21.926Z",
+        "updatedAt": "2026-12-17T20:03:21.926Z"
+      }
+    ]
+  },
+  "notificationsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "notif-mxrzlbjn-c6t",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "orderId": "ord-brisa-m3",
+        "orderFolio": "BP-0001",
+        "tableNumber": 3,
+        "stationName": "Barra Fría / Sushi",
+        "orderFullyReady": true,
+        "message": "Pedido BP-0001 (Mesa 3) COMPLETAMENTE LISTO para entregar.",
+        "read": false,
+        "createdAt": "2026-12-17T20:03:15.251Z"
+      },
+      {
+        "id": "notif-mxrzl5xz-tn5",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "orderId": "ord-brisa-m3",
+        "orderFolio": "BP-0001",
+        "tableNumber": 3,
+        "stationName": "Barra de Bebidas",
+        "orderFullyReady": false,
+        "message": "Barra de Bebidas terminó Ronda #1 de BP-0001 (Mesa 3).",
+        "read": false,
+        "createdAt": "2026-12-17T20:03:07.991Z"
+      }
+    ]
+  },
+  "outboxEvents": [
+    {
+      "id": "outbox-mxrzlgp2-hk4",
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "eventType": "kds.ticket_updated",
+      "payload": {
+        "ticketId": "tkt-BP-0001-r1-2",
+        "status": "entregado"
+      },
+      "status": "delivered",
+      "attempts": 1,
+      "createdAt": "2026-12-17T20:03:21.926Z",
+      "deliveredAt": "2026-12-17T20:03:21.926Z"
+    },
+    {
+      "id": "outbox-mxrzlbjn-6h4",
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "eventType": "kds.order_ready",
+      "payload": {
+        "orderId": "ord-brisa-m3",
+        "ticketId": "tkt-BP-0001-r1-1",
+        "fullyReady": true
+      },
+      "status": "delivered",
+      "attempts": 1,
+      "createdAt": "2026-12-17T20:03:15.251Z",
+      "deliveredAt": "2026-12-17T20:03:15.251Z"
+    },
+    {
+      "id": "outbox-mxrzlbew-tv7",
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "eventType": "kds.ticket_updated",
+      "payload": {
+        "ticketId": "tkt-BP-0001-r1-1",
+        "status": "en_preparacion"
+      },
+      "status": "delivered",
+      "attempts": 1,
+      "createdAt": "2026-12-17T20:03:15.080Z",
+      "deliveredAt": "2026-12-17T20:03:15.080Z"
+    },
+    {
+      "id": "outbox-mxrzl5xz-cpl",
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "eventType": "kds.order_ready",
+      "payload": {
+        "orderId": "ord-brisa-m3",
+        "ticketId": "tkt-BP-0001-r1-2",
+        "fullyReady": false
+      },
+      "status": "delivered",
+      "attempts": 1,
+      "createdAt": "2026-12-17T20:03:07.991Z",
+      "deliveredAt": "2026-12-17T20:03:07.991Z"
+    },
+    {
+      "id": "outbox-mxrzl5ti-ok8",
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "eventType": "kds.ticket_updated",
+      "payload": {
+        "ticketId": "tkt-BP-0001-r1-2",
+        "status": "en_preparacion"
+      },
+      "status": "delivered",
+      "attempts": 1,
+      "createdAt": "2026-12-17T20:03:07.830Z",
+      "deliveredAt": "2026-12-17T20:03:07.830Z"
+    },
+    {
+      "id": "outbox-mxrzkqgu-9fa",
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "eventType": "kds.ticket_created",
+      "payload": {
+        "ticketId": "tkt-BP-0001-r1-2",
+        "orderId": "ord-brisa-m3",
+        "stationKind": "barra"
+      },
+      "status": "delivered",
+      "attempts": 1,
+      "createdAt": "2026-12-17T20:02:47.934Z",
+      "deliveredAt": "2026-12-17T20:02:47.934Z"
+    },
+    {
+      "id": "outbox-mxrzkqgu-rry",
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "eventType": "kds.ticket_created",
+      "payload": {
+        "ticketId": "tkt-BP-0001-r1-1",
+        "orderId": "ord-brisa-m3",
+        "stationKind": "cocina"
+      },
+      "status": "delivered",
+      "attempts": 1,
+      "createdAt": "2026-12-17T20:02:47.934Z",
+      "deliveredAt": "2026-12-17T20:02:47.934Z"
+    }
+  ],
   "auditLogs": [
     {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
       "actorUserId": "user-ana",
       "actorName": "Ana Beltrán",
-      "action": "order.items_added",
-      "targetType": "order",
-      "targetId": "ord-mxryucma-r23",
-      "reason": "1 producto(s) agregados a borrador",
-      "id": "audit-mxryudgn-gfi7",
-      "createdAt": "2026-12-17T19:42:18.023Z"
+      "action": "kds.ticket_status_updated",
+      "targetType": "kds_ticket",
+      "targetId": "tkt-BP-0001-r1-2",
+      "reason": "Comanda Barra de Bebidas Ronda #1 -> entregado",
+      "id": "audit-mxrzlgp2-ivi0",
+      "createdAt": "2026-12-17T20:03:21.926Z"
     },
     {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
       "actorUserId": "user-ana",
       "actorName": "Ana Beltrán",
-      "action": "order.created",
-      "targetType": "order",
-      "targetId": "ord-mxryucma-r23",
-      "reason": "Pedido MN-0002 (domicilio) creado con 0 línea(s)",
-      "id": "audit-mxryucma-hq0x",
-      "createdAt": "2026-12-17T19:42:16.930Z"
+      "action": "kds.ticket_status_updated",
+      "targetType": "kds_ticket",
+      "targetId": "tkt-BP-0001-r1-1",
+      "reason": "Comanda Barra Fría / Sushi Ronda #1 -> listo",
+      "id": "audit-mxrzlbjn-h6cl",
+      "createdAt": "2026-12-17T20:03:15.251Z"
     },
     {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
       "actorUserId": "user-ana",
       "actorName": "Ana Beltrán",
-      "action": "order.table_transferred",
-      "targetType": "order",
-      "targetId": "ord-brisa-m3",
-      "reason": "Pedido BP-0001 trasladado de Mesa 3 a Mesa 5",
-      "id": "audit-mxrytr29-rhfm",
-      "createdAt": "2026-12-17T19:41:48.993Z"
+      "action": "kds.ticket_status_updated",
+      "targetType": "kds_ticket",
+      "targetId": "tkt-BP-0001-r1-1",
+      "reason": "Comanda Barra Fría / Sushi Ronda #1 -> en_preparacion",
+      "id": "audit-mxrzlbew-9ktv",
+      "createdAt": "2026-12-17T20:03:15.080Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "kds.ticket_status_updated",
+      "targetType": "kds_ticket",
+      "targetId": "tkt-BP-0001-r1-2",
+      "reason": "Comanda Barra de Bebidas Ronda #1 -> listo",
+      "id": "audit-mxrzl5xz-sqtd",
+      "createdAt": "2026-12-17T20:03:07.991Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "kds.ticket_status_updated",
+      "targetType": "kds_ticket",
+      "targetId": "tkt-BP-0001-r1-2",
+      "reason": "Comanda Barra de Bebidas Ronda #1 -> en_preparacion",
+      "id": "audit-mxrzl5ti-m8je",
+      "createdAt": "2026-12-17T20:03:07.830Z"
     },
     {
       "organizationId": "org-brisa",
@@ -1814,8 +1953,8 @@
       "targetType": "order",
       "targetId": "ord-brisa-m3",
       "reason": "Ronda #1 enviada (2 comanda(s))",
-      "id": "audit-mxryt3s1-6psj",
-      "createdAt": "2026-12-17T19:41:18.817Z"
+      "id": "audit-mxrzkqgv-ctqh",
+      "createdAt": "2026-12-17T20:02:47.935Z"
     },
     {
       "id": "audit-seed-1",

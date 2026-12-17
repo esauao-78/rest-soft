@@ -438,4 +438,108 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       'Cliente cambió de opinión',
     );
   });
+
+  it('Fase 05: separa cocina y barra, marca pedido listo al finalizar ambas estaciones, y sincroniza cancelación sin duplicar rondas previas', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerLogin.body.token as string;
+
+    // 1. Enviar Ronda #1 de Mesa 3 (2 California -> Cocina, 1 Refresco -> Barra)
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/rounds')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'kds-test-r1')
+      .send({ expectedVersion: 1, sendRound: true })
+      .expect(201);
+
+    // 2. Cocina ve solo los 2 rollos California; Barra ve solo el Refresco
+    const cocinaRes = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/kds/tickets?stationKind=cocina')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(cocinaRes.body.tickets.length).toBe(1);
+    expect(cocinaRes.body.tickets[0].items.length).toBe(2);
+
+    const barraRes = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/kds/tickets?stationKind=barra')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(barraRes.body.tickets.length).toBe(1);
+    expect(barraRes.body.tickets[0].items[0].name).toBe('Refresco');
+
+    const cocinaTicketId = cocinaRes.body.tickets[0].id as string;
+    const barraTicketId = barraRes.body.tickets[0].id as string;
+
+    // 3. Validar estación incorrecta (barra intentando cambiar ticket de cocina) -> 403
+    await request(app.getHttpServer())
+      .patch(`/api/v1/branches/branch-brisa-centro/kitchen-tickets/${cocinaTicketId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'en_preparacion', expectedVersion: 1, expectedStationKind: 'barra' })
+      .expect(403);
+
+    // 4. Barra completa su parte (pendiente -> en_preparacion -> listo) => pedido sigue en_preparacion
+    await request(app.getHttpServer())
+      .patch(`/api/v1/branches/branch-brisa-centro/kitchen-tickets/${barraTicketId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'en_preparacion', expectedVersion: 1, expectedStationKind: 'barra' })
+      .expect(200);
+    const barraReady = await request(app.getHttpServer())
+      .patch(`/api/v1/branches/branch-brisa-centro/kitchen-tickets/${barraTicketId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'listo', expectedVersion: 2, expectedStationKind: 'barra' })
+      .expect(200);
+    expect(barraReady.body.orderElaborationStatus).toBe('en_preparacion');
+
+    // 5. Cocina completa su parte => el pedido completo se marca LISTO y genera notificación al mesero
+    await request(app.getHttpServer())
+      .patch(`/api/v1/branches/branch-brisa-centro/kitchen-tickets/${cocinaTicketId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'en_preparacion', expectedVersion: 1, expectedStationKind: 'cocina' })
+      .expect(200);
+    const cocinaReady = await request(app.getHttpServer())
+      .patch(`/api/v1/branches/branch-brisa-centro/kitchen-tickets/${cocinaTicketId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'listo', expectedVersion: 2, expectedStationKind: 'cocina' })
+      .expect(200);
+    expect(cocinaReady.body.orderElaborationStatus).toBe('listo');
+
+    // 6. Nueva Ronda #2 (1 Taco Gobernador) NO reimprime ni vuelve a preparar líneas anteriores
+    const r2 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/rounds')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'kds-test-r2')
+      .send({
+        expectedVersion: 2,
+        items: [{ productId: 'prod-tacos-gobernador', quantity: 1 }],
+        sendRound: true,
+      })
+      .expect(201);
+    expect(r2.body.createdTickets.length).toBe(1);
+    expect(r2.body.createdTickets[0].roundNumber).toBe(2);
+    expect(r2.body.createdTickets[0].items.length).toBe(1);
+
+    // 7. Cancelar línea con permiso (simulando desconexión y reconexión posterior) -> KDS refleja cancelado sin duplicados
+    const tacoLineId = r2.body.createdTickets[0].items[0].lineItemId as string;
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/cancel-line')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        expectedVersion: 3,
+        lineItemId: tacoLineId,
+        reason: 'Sin apetito extra',
+      })
+      .expect(201);
+
+    const afterReconnect = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/kds/tickets?includeHistory=true')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const r2Ticket = afterReconnect.body.tickets.find(
+      (t: { roundNumber: number }) => t.roundNumber === 2,
+    );
+    expect(r2Ticket.status).toBe('cancelado');
+    expect(r2Ticket.items[0].canceled).toBe(true);
+  });
 });

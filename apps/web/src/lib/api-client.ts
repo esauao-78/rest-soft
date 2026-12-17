@@ -10,6 +10,9 @@ import type {
   CsvImportPreviewResponse,
   FloorState,
   InvitationRecord,
+  KdsStationKind,
+  KdsTicket,
+  KdsTicketStatus,
   KitchenTicket,
   MemberRecord,
   MembershipRole,
@@ -24,6 +27,7 @@ import type {
   SessionContext,
   SplitPart,
   TestAccountSummary,
+  WaiterNotification,
 } from '@mesa-norte/contracts';
 
 const API_BASE =
@@ -450,5 +454,61 @@ export const apiClient = {
         body: JSON.stringify(payload),
       },
     );
+  },
+
+  listKdsTickets(
+    branchId: string,
+    params?: {
+      stationKind?: KdsStationKind | 'todas';
+      channel?: OrderChannel | 'todos';
+      includeHistory?: boolean;
+    },
+  ) {
+    const qs = new URLSearchParams();
+    if (params?.stationKind) qs.set('stationKind', params.stationKind);
+    if (params?.channel) qs.set('channel', params.channel);
+    if (params?.includeHistory) qs.set('includeHistory', 'true');
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      requestId: string;
+      serverTime: string;
+      tickets: KdsTicket[];
+      notifications: WaiterNotification[];
+    }>(`/branches/${encodeURIComponent(branchId)}/kds/tickets${query}`);
+  },
+
+  updateKitchenTicket(
+    branchId: string,
+    ticketId: string,
+    payload: {
+      status: KdsTicketStatus;
+      expectedVersion: number;
+      expectedStationKind?: KdsStationKind;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      ticket: KdsTicket;
+      orderElaborationStatus: string | null;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/kitchen-tickets/${encodeURIComponent(ticketId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  markKdsNotificationRead(branchId: string, notificationId: string) {
+    return apiFetch<{ requestId: string; ok: boolean }>(
+      `/branches/${encodeURIComponent(branchId)}/kds/notifications/${encodeURIComponent(notificationId)}/read`,
+      { method: 'POST' },
+    );
+  },
+
+  getKdsStreamUrl(branchId: string): string | null {
+    const token = getStoredToken();
+    if (!token) return null;
+    return `${API_BASE}/branches/${encodeURIComponent(branchId)}/kds/stream?token=${encodeURIComponent(token)}`;
   },
 };

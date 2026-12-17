@@ -1,6 +1,7 @@
 export * from './identity';
 export * from './catalog';
 export * from './orders';
+export * from './kds';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 
