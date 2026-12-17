@@ -1,11 +1,13 @@
 export type SalesChannel = 'mesa' | 'mostrador' | 'domicilio' | 'tienda';
 
 export const CHANNEL_LABELS: Record<SalesChannel, string> = {
-  mesa: 'Mesa',
+  mesa: 'Mesa / Domicilio',
   mostrador: 'Mostrador',
-  domicilio: 'Domicilio',
+  domicilio: 'Precio Plataformas',
   tienda: 'Tienda en línea',
 };
+
+export type ProductCostMode = 'manual' | 'auto_recipe';
 
 export interface CatalogCategory {
   id: string;
@@ -49,8 +51,12 @@ export interface CatalogProduct {
   sku: string;
   name: string;
   categoryId: string;
-  /** Precio base en centavos MXN enteros */
+  /** Precio base en centavos MXN enteros (Mesa / Domicilio) */
   basePriceCents: number;
+  /** Costo del producto en centavos MXN enteros (null si es automático por ingredientes) */
+  costCents: number | null;
+  /** Modo de cálculo del costo: manual o automático por ingredientes (Fase 08) */
+  costMode: ProductCostMode;
   branchChannelPrices: BranchChannelPrice[];
   description: string;
   imageUrl: string | null;

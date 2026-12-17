@@ -259,6 +259,13 @@ export class TenantStoreService {
       name,
       categoryId,
       basePriceCents,
+      costMode: input.costMode ?? existing?.costMode ?? 'manual',
+      costCents:
+        (input.costMode ?? existing?.costMode ?? 'manual') === 'auto_recipe'
+          ? null
+          : input.costCents !== undefined
+            ? input.costCents
+            : (existing?.costCents ?? null),
       branchChannelPrices: input.branchChannelPrices ?? existing?.branchChannelPrices ?? [],
       description: input.description ?? existing?.description ?? '',
       imageUrl: input.imageUrl !== undefined ? input.imageUrl : (existing?.imageUrl ?? null),
@@ -415,6 +422,8 @@ export class TenantStoreService {
           name: row.name,
           categoryId: cat.id,
           basePriceCents: row.parsedPriceCents,
+          costCents: null,
+          costMode: 'auto_recipe',
           branchChannelPrices: [],
           description: 'Importado mediante CSV',
           imageUrl: null,

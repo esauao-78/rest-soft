@@ -729,10 +729,9 @@
   "onboardingByOrg": {
     "org-brisa": {
       "organizationId": "org-brisa",
-      "currentStep": 3,
+      "currentStep": 2,
       "completedSteps": [
-        1,
-        2
+        1
       ],
       "businessName": "Brisa del Puerto",
       "city": "Mazatlán, Sinaloa",
@@ -749,7 +748,7 @@
         "Dom"
       ],
       "completedAt": null,
-      "updatedAt": "2026-12-17T00:58:14.889Z"
+      "updatedAt": "2026-12-16T23:30:00.000Z"
     },
     "org-faro": {
       "organizationId": "org-faro",
@@ -827,6 +826,8 @@
         "name": "California",
         "categoryId": "cat-sushi",
         "basePriceCents": 15000,
+        "costCents": 4800,
+        "costMode": "manual",
         "branchChannelPrices": [
           {
             "branchId": "branch-brisa-centro",
@@ -836,12 +837,17 @@
           {
             "branchId": "branch-brisa-centro",
             "channel": "domicilio",
-            "priceCents": 16500
+            "priceCents": 19500
           },
           {
             "branchId": "branch-brisa-dorada",
             "channel": "mesa",
             "priceCents": 16000
+          },
+          {
+            "branchId": "branch-brisa-dorada",
+            "channel": "domicilio",
+            "priceCents": 20800
           }
         ],
         "description": "Rollo clásico de surimi, pepino, aguacate y queso crema.",
@@ -906,11 +912,13 @@
         "name": "Rollo Pacífico",
         "categoryId": "cat-sushi",
         "basePriceCents": 17500,
+        "costCents": 5600,
+        "costMode": "manual",
         "branchChannelPrices": [
           {
             "branchId": "branch-brisa-centro",
             "channel": "domicilio",
-            "priceCents": 19000
+            "priceCents": 22800
           }
         ],
         "description": "Camarón empanizado, tampico y salsa de anguila.",
@@ -952,7 +960,15 @@
         "name": "Aguachile Verde",
         "categoryId": "cat-mariscos",
         "basePriceCents": 19500,
-        "branchChannelPrices": [],
+        "costCents": 6800,
+        "costMode": "manual",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "domicilio",
+            "priceCents": 25400
+          }
+        ],
         "description": "Camarón fresco curtido en limón, chile serrano, pepino y cebolla morada.",
         "imageUrl": null,
         "isCombo": false,
@@ -1009,7 +1025,15 @@
         "name": "Tacos Gobernador",
         "categoryId": "cat-mariscos",
         "basePriceCents": 14500,
-        "branchChannelPrices": [],
+        "costCents": 4500,
+        "costMode": "manual",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "domicilio",
+            "priceCents": 18900
+          }
+        ],
         "description": "Orden de 2 tacos dorados de camarón guisado con queso fundido.",
         "imageUrl": null,
         "isCombo": false,
@@ -1027,7 +1051,15 @@
         "name": "Refresco",
         "categoryId": "cat-bebidas",
         "basePriceCents": 3500,
-        "branchChannelPrices": [],
+        "costCents": 1200,
+        "costMode": "manual",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "domicilio",
+            "priceCents": 4600
+          }
+        ],
         "description": "Lata o botella de 355 ml bien fría.",
         "imageUrl": null,
         "isCombo": false,
@@ -1045,7 +1077,15 @@
         "name": "Combo Brisa del Puerto",
         "categoryId": "cat-combos",
         "basePriceCents": 17500,
-        "branchChannelPrices": [],
+        "costCents": null,
+        "costMode": "auto_recipe",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "domicilio",
+            "priceCents": 22800
+          }
+        ],
         "description": "Incluye 1 Rollo California + 1 Refresco frío (ahorro de $10).",
         "imageUrl": null,
         "isCombo": true,
@@ -1059,60 +1099,6 @@
         "variants": [],
         "modifierGroups": [],
         "updatedAt": "2026-12-16T23:30:00.000Z"
-      },
-      {
-        "id": "prod-csv-mxr3r13y-7",
-        "sku": "CSV-001",
-        "name": "Rollo Camarón Especial",
-        "categoryId": "cat-sushi",
-        "basePriceCents": 18000,
-        "branchChannelPrices": [],
-        "description": "Importado mediante CSV",
-        "imageUrl": null,
-        "isCombo": false,
-        "comboItems": [],
-        "isFavorite": false,
-        "available": true,
-        "prepAreaId": null,
-        "variants": [],
-        "modifierGroups": [],
-        "updatedAt": "2026-12-17T05:11:55.448Z"
-      },
-      {
-        "id": "prod-csv-mxr3r13y-8",
-        "sku": "CSV-003",
-        "name": "Agua de Jamaica",
-        "categoryId": "cat-bebidas",
-        "basePriceCents": 4000,
-        "branchChannelPrices": [],
-        "description": "Importado mediante CSV",
-        "imageUrl": null,
-        "isCombo": false,
-        "comboItems": [],
-        "isFavorite": false,
-        "available": true,
-        "prepAreaId": null,
-        "variants": [],
-        "modifierGroups": [],
-        "updatedAt": "2026-12-17T05:11:55.448Z"
-      },
-      {
-        "id": "prod-csv-mxr3r29k-9",
-        "sku": "CSV-002",
-        "name": "Tostada de Pulpo",
-        "categoryId": "cat-mariscos",
-        "basePriceCents": 13500,
-        "branchChannelPrices": [],
-        "description": "Importado mediante CSV",
-        "imageUrl": null,
-        "isCombo": false,
-        "comboItems": [],
-        "isFavorite": false,
-        "available": true,
-        "prepAreaId": null,
-        "variants": [],
-        "modifierGroups": [],
-        "updatedAt": "2026-12-17T05:11:55.448Z"
       }
     ],
     "org-faro": [
@@ -1122,7 +1108,15 @@
         "name": "Aguachile Negro del Faro",
         "categoryId": "cat-faro-mariscos",
         "basePriceCents": 24000,
-        "branchChannelPrices": [],
+        "costCents": 8200,
+        "costMode": "manual",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-faro-malecon",
+            "channel": "domicilio",
+            "priceCents": 31200
+          }
+        ],
         "description": "Receta de la casa con salsa negra y camarón cristal.",
         "imageUrl": null,
         "isCombo": false,
@@ -1254,90 +1248,6 @@
     }
   },
   "auditLogs": [
-    {
-      "organizationId": "org-brisa",
-      "branchId": null,
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "catalog.csv_imported",
-      "targetType": "catalog",
-      "targetId": "org-brisa",
-      "reason": "Importación CSV: 1 creados, 2 actualizados, 0 con error",
-      "id": "audit-mxr3r29k-r9mh",
-      "createdAt": "2026-12-17T05:11:55.448Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": null,
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "catalog.csv_imported",
-      "targetType": "catalog",
-      "targetId": "org-brisa",
-      "reason": "Importación CSV: 2 creados, 0 actualizados, 1 con error",
-      "id": "audit-mxr3r13y-1b8l",
-      "createdAt": "2026-12-17T05:11:53.950Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-roberto",
-      "actorName": "Roberto Tirado",
-      "action": "membership.restored",
-      "targetType": "membership",
-      "targetId": "mem-carlos",
-      "reason": "Reactivación manual desde panel de equipo para carlos@brisadelpuerto.mx",
-      "id": "audit-mxr3cvaa-fsa2",
-      "createdAt": "2026-12-17T05:00:53.218Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-roberto",
-      "actorName": "Roberto Tirado",
-      "action": "membership.revoked",
-      "targetType": "membership",
-      "targetId": "mem-carlos",
-      "reason": "Revocación manual desde panel de equipo para carlos@brisadelpuerto.mx",
-      "id": "audit-mxr3a3c7-r4cs",
-      "createdAt": "2026-12-17T04:58:43.687Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": null,
-      "actorUserId": "user-roberto",
-      "actorName": "Roberto Tirado",
-      "action": "onboarding.step_saved",
-      "targetType": "onboarding",
-      "targetId": "org-brisa",
-      "reason": "Paso 3 guardado en alta guiada",
-      "id": "audit-mxquou09-d42n",
-      "createdAt": "2026-12-17T00:58:14.889Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-roberto",
-      "actorName": "Roberto Tirado",
-      "action": "membership.restored",
-      "targetType": "membership",
-      "targetId": "mem-carlos",
-      "reason": "Reactivación manual desde panel de equipo para carlos@brisadelpuerto.mx",
-      "id": "audit-mxquop3a-uyjh",
-      "createdAt": "2026-12-17T00:58:08.518Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-roberto",
-      "actorName": "Roberto Tirado",
-      "action": "membership.revoked",
-      "targetType": "membership",
-      "targetId": "mem-carlos",
-      "reason": "Revocación manual desde panel de equipo para carlos@brisadelpuerto.mx",
-      "id": "audit-mxquof39-nd4t",
-      "createdAt": "2026-12-17T00:57:55.557Z"
-    },
     {
       "id": "audit-seed-1",
       "organizationId": "org-brisa",

@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS products (
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   base_price_cents INT NOT NULL CHECK (base_price_cents >= 0),
+  cost_cents INT CHECK (cost_cents IS NULL OR cost_cents >= 0),
+  cost_mode TEXT NOT NULL DEFAULT 'manual' CHECK (cost_mode IN ('manual', 'auto_recipe')),
   image_url TEXT,
   is_combo BOOLEAN NOT NULL DEFAULT false,
   combo_items_json JSONB NOT NULL DEFAULT '[]',

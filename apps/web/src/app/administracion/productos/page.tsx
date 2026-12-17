@@ -55,7 +55,9 @@ export default function ProductosCatalogoPage() {
   const [newSku, setNewSku] = useState('');
   const [newCategoryId, setNewCategoryId] = useState('');
   const [newPricePesos, setNewPricePesos] = useState('150');
-  const [newDomicilioPesos, setNewDomicilioPesos] = useState('');
+  const [newPlataformasPesos, setNewPlataformasPesos] = useState('195');
+  const [newCostMode, setNewCostMode] = useState<'manual' | 'auto_recipe'>('manual');
+  const [newCostPesos, setNewCostPesos] = useState('');
   const [newIsCombo, setNewIsCombo] = useState(false);
   const [newPrepAreaId, setNewPrepAreaId] = useState('');
 
@@ -170,14 +172,20 @@ export default function ProductosCatalogoPage() {
     if (!branchId) return;
     setError(null);
     const baseCents = Math.round(Number.parseFloat(newPricePesos) * 100);
-    const domPesos = Number.parseFloat(newDomicilioPesos);
+    const platPesos = Number.parseFloat(newPlataformasPesos);
+    const parsedCostPesos = Number.parseFloat(newCostPesos);
+    const costCents =
+      newCostMode === 'auto_recipe' || Number.isNaN(parsedCostPesos) || parsedCostPesos < 0
+        ? null
+        : Math.round(parsedCostPesos * 100);
+
     const branchChannelPrices =
-      !Number.isNaN(domPesos) && domPesos > 0
+      !Number.isNaN(platPesos) && platPesos > 0
         ? [
             {
               branchId,
               channel: 'domicilio' as const,
-              priceCents: Math.round(domPesos * 100),
+              priceCents: Math.round(platPesos * 100),
             },
           ]
         : [];
@@ -188,6 +196,8 @@ export default function ProductosCatalogoPage() {
         sku: newSku || undefined,
         categoryId: newCategoryId,
         basePriceCents: baseCents,
+        costMode: newCostMode,
+        costCents,
         branchChannelPrices,
         isCombo: newIsCombo,
         prepAreaId: newPrepAreaId || null,
@@ -195,7 +205,9 @@ export default function ProductosCatalogoPage() {
       setShowNewModal(false);
       setNewName('');
       setNewSku('');
-      setNewDomicilioPesos('');
+      setNewPlataformasPesos('195');
+      setNewCostMode('manual');
+      setNewCostPesos('');
       setNewIsCombo(false);
       setNotice('Producto guardado en el catálogo.');
       await loadCatalog(branchId);
@@ -460,13 +472,49 @@ export default function ProductosCatalogoPage() {
                       </p>
                     )}
 
-                    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                    <div className="mt-3 flex flex-wrap items-baseline gap-2 text-xs">
                       <span className="text-lg font-extrabold text-[#162A32] tabular-nums">
                         {formatMxn(displayPrice)}
                       </span>
-                      <span className="text-[11px] text-[#48606A]">
+                      <span className="text-[11px] font-medium text-[#48606A]">
                         ({CHANNEL_LABELS[channelPreview]})
                       </span>
+                    </div>
+
+                    {/* Costo y margen / Precio Plataformas */}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      {product.costMode === 'auto_recipe' ? (
+                        <span className="rounded-md bg-[#F0F7F7] px-2 py-0.5 font-semibold text-[#103D40]">
+                          Costo: Automático por ingredientes
+                        </span>
+                      ) : product.costCents !== null && product.costCents !== undefined ? (
+                        <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 font-semibold text-[#162A32] tabular-nums">
+                          Costo: {formatMxn(product.costCents)} · Margen{' '}
+                          {displayPrice > 0
+                            ? `${Math.round(((displayPrice - product.costCents) / displayPrice) * 100)}%`
+                            : '0%'}
+                        </span>
+                      ) : (
+                        <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 text-[#48606A]">
+                          Sin costo asignado
+                        </span>
+                      )}
+
+                      {channelPreview === 'mesa' &&
+                        product.branchChannelPrices.some(
+                          (p) => p.branchId === branchId && p.channel === 'domicilio',
+                        ) && (
+                          <span className="rounded-md bg-[#FFF5E0] px-2 py-0.5 font-semibold text-[#8C4300] tabular-nums">
+                            Plataformas:{' '}
+                            {formatMxn(
+                              resolveProductBasePriceCents(
+                                product,
+                                branchId ?? undefined,
+                                'domicilio',
+                              ),
+                            )}
+                          </span>
+                        )}
                     </div>
 
                     <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-[#48606A]">
@@ -831,9 +879,11 @@ export default function ProductosCatalogoPage() {
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-bold">Precio Mesa ($ MXN) *</label>
+                  <label className="block text-xs font-bold">
+                    Precio Mesa / Domicilio ($ MXN) *
+                  </label>
                   <input
                     type="number"
                     min={1}
@@ -844,16 +894,82 @@ export default function ProductosCatalogoPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold">Precio Domicilio ($)</label>
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="block text-xs font-bold">
+                      Precio Plataformas ($ MXN)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const base = Number.parseFloat(newPricePesos);
+                        if (!Number.isNaN(base) && base > 0) {
+                          setNewPlataformasPesos(String(Math.round(base * 1.3)));
+                        }
+                      }}
+                      className="rounded bg-[#FFF5E0] px-1.5 py-0.5 text-[10px] font-bold text-[#8C4300] hover:bg-[#FEEBC8]"
+                    >
+                      +30% auto
+                    </button>
+                  </div>
                   <input
                     type="number"
                     min={1}
-                    value={newDomicilioPesos}
-                    onChange={(e) => setNewDomicilioPesos(e.target.value)}
-                    placeholder="Opcional"
+                    value={newPlataformasPesos}
+                    onChange={(e) => setNewPlataformasPesos(e.target.value)}
+                    placeholder="Uber Eats / DiDi (+30%)"
                     className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm tabular-nums"
                   />
                 </div>
+              </div>
+
+              {/* Costo del producto: Manual o Automático por ingredientes */}
+              <div className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3">
+                <span className="block text-xs font-bold text-[#162A32]">
+                  Costo del producto
+                </span>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setNewCostMode('manual')}
+                    className={`min-h-[38px] rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                      newCostMode === 'manual'
+                        ? 'bg-[#103D40] text-white'
+                        : 'border border-[#DFE5E8] bg-white text-[#162A32]'
+                    }`}
+                  >
+                    Costo manual ($)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewCostMode('auto_recipe')}
+                    className={`min-h-[38px] rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                      newCostMode === 'auto_recipe'
+                        ? 'bg-[#103D40] text-white'
+                        : 'border border-[#DFE5E8] bg-white text-[#162A32]'
+                    }`}
+                  >
+                    Automático por receta
+                  </button>
+                </div>
+
+                {newCostMode === 'manual' ? (
+                  <div className="mt-2.5">
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={newCostPesos}
+                      onChange={(e) => setNewCostPesos(e.target.value)}
+                      placeholder="Ej. 48.00 ($ MXN)"
+                      aria-label="Costo manual del producto en pesos"
+                      className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-sm tabular-nums"
+                    />
+                  </div>
+                ) : (
+                  <p className="mt-2 text-[11px] text-[#48606A]">
+                    Se calculará automáticamente al asignar los ingredientes en la ficha técnica (Fase 08).
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-bold">Área de preparación</label>
