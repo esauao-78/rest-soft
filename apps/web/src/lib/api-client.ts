@@ -1,0 +1,221 @@
+import type {
+  ApiErrorBody,
+  AuditLogEntry,
+  BranchFloorResponse,
+  BranchSummary,
+  FloorState,
+  InvitationRecord,
+  MemberRecord,
+  MembershipRole,
+  OnboardingState,
+  OrganizationSummary,
+  SessionContext,
+  TestAccountSummary,
+} from '@mesa-norte/contracts';
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') ||
+  'http://localhost:4000/api/v1';
+
+export const AUTH_TOKEN_STORAGE_KEY = 'mesa-norte:auth:token:v1';
+export const ACTIVE_BRANCH_STORAGE_KEY = 'mesa-norte:auth:branch:v1';
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly requestId: string;
+
+  constructor(status: number, body: Partial<ApiErrorBody>) {
+    super(body.message || 'No se pudo completar la solicitud.');
+    this.name = 'ApiClientError';
+    this.status = status;
+    this.code = body.code || `HTTP_${status}`;
+    this.requestId = body.requestId || 'req-client';
+  }
+}
+
+export function getStoredToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (token) {
+      window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      window.localStorage.removeItem(ACTIVE_BRANCH_STORAGE_KEY);
+    }
+  } catch {
+    // Ignorar si almacenamiento no disponible
+  }
+}
+
+export function getStoredBranchId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(ACTIVE_BRANCH_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredBranchId(branchId: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (branchId) {
+      window.localStorage.setItem(ACTIVE_BRANCH_STORAGE_KEY, branchId);
+    } else {
+      window.localStorage.removeItem(ACTIVE_BRANCH_STORAGE_KEY);
+    }
+  } catch {
+    // Ignorar
+  }
+}
+
+async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  tokenOverride?: string | null,
+): Promise<T> {
+  const token = tokenOverride !== undefined ? tokenOverride : getStoredToken();
+  const headers = new Headers(options.headers);
+  headers.set('Content-Type', 'application/json');
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ApiClientError(0, {
+      code: 'NETWORK_ERROR',
+      message:
+        'No se pudo conectar con la API local (puerto 4000). Verifica que el servidor API esté activo.',
+      requestId: 'req-network',
+    });
+  }
+
+  const text = await response.text();
+  let json: unknown = null;
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+  }
+
+  if (!response.ok) {
+    const errBody = (json && typeof json === 'object' ? json : {}) as Partial<ApiErrorBody>;
+    throw new ApiClientError(response.status, errBody);
+  }
+
+  return json as T;
+}
+
+export const apiClient = {
+  listTestAccounts() {
+    return apiFetch<{
+      requestId: string;
+      authProvider: 'local_test_adapter' | 'clerk';
+      accounts: TestAccountSummary[];
+    }>('/auth/test-accounts', { method: 'GET' }, null);
+  },
+
+  login(email: string) {
+    return apiFetch<{
+      requestId: string;
+      token: string;
+      session: SessionContext;
+    }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }, null);
+  },
+
+  getMe() {
+    return apiFetch<{ requestId: string; session: SessionContext }>('/auth/me');
+  },
+
+  getBranchFloor(branchId: string) {
+    return apiFetch<BranchFloorResponse>(`/branches/${encodeURIComponent(branchId)}/floor`);
+  },
+
+  saveBranchFloor(branchId: string, floor: FloorState) {
+    return apiFetch<BranchFloorResponse>(`/branches/${encodeURIComponent(branchId)}/floor`, {
+      method: 'PUT',
+      body: JSON.stringify({ floor }),
+    });
+  },
+
+  listTeam() {
+    return apiFetch<{
+      requestId: string;
+      organization: OrganizationSummary;
+      branches: BranchSummary[];
+      members: MemberRecord[];
+      invitations: InvitationRecord[];
+    }>('/team/members');
+  },
+
+  createInvitation(payload: {
+    email: string;
+    role: MembershipRole;
+    branchIds: string[];
+  }) {
+    return apiFetch<{ requestId: string; invitation: InvitationRecord }>(
+      '/team/invitations',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  revokeMember(membershipId: string, reason: string) {
+    return apiFetch<{ requestId: string; member: MemberRecord }>(
+      `/team/members/${encodeURIComponent(membershipId)}/revoke`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      },
+    );
+  },
+
+  restoreMember(membershipId: string, reason: string) {
+    return apiFetch<{ requestId: string; member: MemberRecord }>(
+      `/team/members/${encodeURIComponent(membershipId)}/restore`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      },
+    );
+  },
+
+  getOnboarding() {
+    return apiFetch<{ requestId: string; onboarding: OnboardingState }>('/onboarding');
+  },
+
+  updateOnboarding(payload: Partial<OnboardingState> & { markCompleted?: boolean }) {
+    return apiFetch<{ requestId: string; onboarding: OnboardingState }>('/onboarding', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listAudit() {
+    return apiFetch<{ requestId: string; logs: AuditLogEntry[] }>('/audit');
+  },
+};

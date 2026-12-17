@@ -1,6 +1,6 @@
 {
   "name": "mesa-norte-platform",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "engines": {
@@ -9,10 +9,13 @@
   },
   "scripts": {
     "dev": "pnpm --filter @mesa-norte/web dev",
+    "dev:api": "pnpm --filter @mesa-norte/api dev",
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "test:e2e": "pnpm --filter @mesa-norte/web test:e2e"
+    "test:e2e": "pnpm --filter @mesa-norte/web test:e2e",
+    "db:migrate": "pnpm --filter @mesa-norte/db db:migrate",
+    "db:seed": "pnpm --filter @mesa-norte/db db:seed"
   }
 }

@@ -1,3 +1,5 @@
+export * from './identity';
+
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 
 export type TableShape = 'square' | 'round';

@@ -1,27 +1,35 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowRight,
   BellRing,
+  Building2,
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
+  Cloud,
+  FlaskConical,
   HardDrive,
   HelpCircle,
   LayoutGrid,
   List,
+  LogOut,
   MapPin,
   Pencil,
   Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
   User,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
 import {
+  ROLE_LABELS,
   calculateOrderTotalCents,
   formatMxn,
   type AppliedBenefit,
@@ -30,6 +38,7 @@ import {
   type FloorDataSource,
   type FloorState,
   type ProductCatalogItem,
+  type SessionContext,
   type TableShape,
   type TableSize,
   type TableStatus,
@@ -66,6 +75,13 @@ import { GuideModal, NewAreaModal, ResetConfirmModal } from './DemoModals';
 
 interface FloorWorkspaceProps {
   dataSource?: FloorDataSource;
+  /** Cuando está presente, opera en modo autenticado persistente contra /api/v1 */
+  authSession?: SessionContext;
+  activeBranchId?: string;
+  initialFloorState?: FloorState;
+  onPersistFloor?: (next: FloorState) => Promise<void> | void;
+  onSwitchBranch?: (branchId: string) => void;
+  onLogout?: () => void;
 }
 
 type ZoneFilter = AreaId | 'todas';
@@ -74,9 +90,23 @@ type ViewMode = 'plano' | 'lista';
 
 export function FloorWorkspace({
   dataSource = defaultFloorDataSource,
+  authSession,
+  activeBranchId,
+  initialFloorState,
+  onPersistFloor,
+  onSwitchBranch,
+  onLogout,
 }: FloorWorkspaceProps) {
-  const [floorState, setFloorState] = useState<FloorState | null>(null);
-  const [activeArea, setActiveArea] = useState<ZoneFilter>('salon');
+  const isAuthenticated = Boolean(authSession);
+  const canManageAdmin =
+    authSession?.role === 'owner' || authSession?.role === 'manager';
+
+  const [floorState, setFloorState] = useState<FloorState | null>(
+    initialFloorState ?? null,
+  );
+  const [activeArea, setActiveArea] = useState<ZoneFilter>(
+    initialFloorState?.areas[0]?.id ?? 'salon',
+  );
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('plano');
@@ -98,10 +128,21 @@ export function FloorWorkspace({
   const [showNewAreaModal, setShowNewAreaModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Carga inicial desde la fuente local intercambiable
+  // Carga inicial desde la fuente local intercambiable (solo en modo demo) o prop autenticado
   useEffect(() => {
-    const loaded = dataSource.load();
-    setFloorState(loaded);
+    if (isAuthenticated && initialFloorState) {
+      setFloorState(initialFloorState);
+      setActiveArea(initialFloorState.areas[0]?.id ?? 'todas');
+      setSelectedTableId(null);
+      setSelectedEmptyCell(null);
+      setDraftPreview(null);
+      setSearchQuery('');
+      setStatusFilter('todos');
+      setIsEditMode(false);
+    } else if (!isAuthenticated) {
+      const loaded = dataSource.load();
+      setFloorState(loaded);
+    }
 
     // En celular (< 768px) lista por defecto; en tablet (768-1279px) barra plegada
     if (typeof window !== 'undefined') {
@@ -112,7 +153,7 @@ export function FloorWorkspace({
         setSidebarCollapsed(true);
       }
     }
-  }, [dataSource]);
+  }, [dataSource, isAuthenticated, initialFloorState]);
 
   // Cierre de drawer con tecla Escape
   useEffect(() => {
@@ -139,9 +180,13 @@ export function FloorWorkspace({
   const commitState = useCallback(
     (next: FloorState) => {
       setFloorState(next);
-      dataSource.save(next);
+      if (isAuthenticated && onPersistFloor) {
+        void onPersistFloor(next);
+      } else {
+        dataSource.save(next);
+      }
     },
-    [dataSource],
+    [dataSource, isAuthenticated, onPersistFloor],
   );
 
   const areaNameMap = useMemo(() => {
@@ -579,15 +624,43 @@ export function FloorWorkspace({
               <span className="truncate text-base font-bold tracking-tight">
                 Mesa Norte
               </span>
-              <span className="inline-flex shrink-0 items-center rounded-md bg-[#FFF5E0] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#8C4300]">
-                Demostración
-              </span>
+              {isAuthenticated ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#E8F7F0] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#0B6640]">
+                  <Cloud className="h-3 w-3" aria-hidden="true" />
+                  Persistente
+                </span>
+              ) : (
+                <span className="inline-flex shrink-0 items-center rounded-md bg-[#FFF5E0] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#8C4300]">
+                  Demostración
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-1.5 truncate text-xs text-white/80">
               <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">
-                {floorState.branch.organizationName} · {floorState.branch.branchName}
-              </span>
+              {isAuthenticated && authSession && authSession.allowedBranches.length > 1 && onSwitchBranch ? (
+                <label className="flex items-center gap-1">
+                  <span className="sr-only">Seleccionar sucursal</span>
+                  <span className="hidden font-semibold text-white sm:inline">
+                    {authSession.organization.name} ·
+                  </span>
+                  <select
+                    aria-label="Selector de sucursal"
+                    value={activeBranchId ?? floorState.branch.id}
+                    onChange={(e) => onSwitchBranch(e.target.value)}
+                    className="rounded-md bg-white/15 px-2 py-0.5 text-xs font-semibold text-white outline-none hover:bg-white/25"
+                  >
+                    {authSession.allowedBranches.map((b) => (
+                      <option key={b.id} value={b.id} className="text-[#162A32]">
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <span className="truncate">
+                  {floorState.branch.organizationName} · {floorState.branch.branchName}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -603,10 +676,23 @@ export function FloorWorkspace({
 
           <div
             className="hidden items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs md:flex"
-            title="Los datos se guardan únicamente en este navegador en modo demostración"
+            title={
+              isAuthenticated
+                ? 'Conectado a la API persistente /api/v1 con aislamiento por empresa'
+                : 'Los datos se guardan únicamente en este navegador en modo demostración'
+            }
           >
-            <HardDrive className="h-3.5 w-3.5 text-[#9AD8BC]" aria-hidden="true" />
-            <span className="font-medium text-white">Datos locales</span>
+            {isAuthenticated ? (
+              <>
+                <Cloud className="h-3.5 w-3.5 text-[#9AD8BC]" aria-hidden="true" />
+                <span className="font-medium text-white">API /api/v1</span>
+              </>
+            ) : (
+              <>
+                <HardDrive className="h-3.5 w-3.5 text-[#9AD8BC]" aria-hidden="true" />
+                <span className="font-medium text-white">Datos locales</span>
+              </>
+            )}
           </div>
 
           <button
@@ -622,8 +708,12 @@ export function FloorWorkspace({
           <div className="hidden items-center gap-2 rounded-xl bg-white/10 px-3 py-1.5 text-xs sm:flex">
             <User className="h-4 w-4 shrink-0 text-white/90" aria-hidden="true" />
             <div className="leading-tight">
-              <div className="font-semibold text-white">Carlos Vega</div>
-              <div className="text-[11px] text-white/75">Mesero</div>
+              <div className="font-semibold text-white">
+                {authSession ? authSession.user.fullName : 'Carlos Vega'}
+              </div>
+              <div className="text-[11px] text-white/75">
+                {authSession ? ROLE_LABELS[authSession.role] : 'Mesero'}
+              </div>
             </div>
           </div>
         </div>
@@ -642,13 +732,22 @@ export function FloorWorkspace({
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowGuideModal(true)}
-              className="rounded-lg bg-[#8C4300]/10 px-2.5 py-1 font-semibold text-[#8C4300] hover:bg-[#8C4300]/20"
-            >
-              Retomar guía
-            </button>
+            {isAuthenticated && canManageAdmin && !authSession?.onboardingCompleted ? (
+              <Link
+                href="/configuracion/alta-guiada"
+                className="rounded-lg bg-[#8C4300]/10 px-2.5 py-1 font-semibold text-[#8C4300] hover:bg-[#8C4300]/20"
+              >
+                Retomar alta guiada
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowGuideModal(true)}
+                className="rounded-lg bg-[#8C4300]/10 px-2.5 py-1 font-semibold text-[#8C4300] hover:bg-[#8C4300]/20"
+              >
+                Retomar guía
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setDismissedCashNotice(true)}
@@ -670,54 +769,139 @@ export function FloorWorkspace({
             sidebarCollapsed ? 'w-[72px]' : 'w-[196px]'
           }`}
         >
-          <div className="p-2.5">
-            {!sidebarCollapsed && (
-              <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
-                Operación
+          <div className="space-y-4 p-2.5">
+            <div>
+              {!sidebarCollapsed && (
+                <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
+                  Operación
+                </div>
+              )}
+              <nav aria-label="Módulos activos" className="space-y-1">
+                <button
+                  type="button"
+                  aria-current="page"
+                  onClick={() => {
+                    setIsMobileAttentionOpen(false);
+                  }}
+                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl bg-[#103D40] px-3 py-2.5 text-sm font-semibold text-white ${
+                    sidebarCollapsed ? 'justify-center px-0' : ''
+                  }`}
+                  title="Mesas"
+                >
+                  <UtensilsCrossed className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  {!sidebarCollapsed && <span>Mesas</span>}
+                </button>
+              </nav>
+            </div>
+
+            {isAuthenticated && canManageAdmin && (
+              <div>
+                {!sidebarCollapsed && (
+                  <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
+                    Configuración
+                  </div>
+                )}
+                <nav aria-label="Configuración habilitada" className="space-y-1">
+                  <Link
+                    href="/configuracion/equipo"
+                    title="Equipo y accesos"
+                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                      sidebarCollapsed ? 'justify-center px-0' : ''
+                    }`}
+                  >
+                    <ShieldCheck
+                      className="h-5 w-5 shrink-0 text-[#48606A]"
+                      aria-hidden="true"
+                    />
+                    {!sidebarCollapsed && <span>Equipo y accesos</span>}
+                  </Link>
+                  <Link
+                    href="/configuracion/alta-guiada"
+                    title="Alta guiada"
+                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                      sidebarCollapsed ? 'justify-center px-0' : ''
+                    }`}
+                  >
+                    <ClipboardCheck
+                      className="h-5 w-5 shrink-0 text-[#48606A]"
+                      aria-hidden="true"
+                    />
+                    {!sidebarCollapsed && <span>Alta guiada</span>}
+                  </Link>
+                </nav>
               </div>
             )}
-            <nav aria-label="Módulos activos">
-              <button
-                type="button"
-                aria-current="page"
-                onClick={() => {
-                  setIsMobileAttentionOpen(false);
-                }}
-                className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl bg-[#103D40] px-3 py-2.5 text-sm font-semibold text-white ${
-                  sidebarCollapsed ? 'justify-center px-0' : ''
-                }`}
-                title="Mesas"
-              >
-                <UtensilsCrossed className="h-5 w-5 shrink-0" aria-hidden="true" />
-                {!sidebarCollapsed && <span>Mesas</span>}
-              </button>
-            </nav>
           </div>
 
           <div className="space-y-1.5 border-t border-[#DFE5E8] p-2.5">
-            <button
-              type="button"
-              onClick={() => setShowGuideModal(true)}
-              title="Guía rápida"
-              className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                sidebarCollapsed ? 'justify-center px-0' : ''
-              }`}
-            >
-              <HelpCircle className="h-5 w-5 shrink-0 text-[#48606A]" aria-hidden="true" />
-              {!sidebarCollapsed && <span>Guía rápida</span>}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowResetModal(true)}
-              title="Restablecer demo"
-              className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#BD400D] hover:bg-[#FFF5F0] ${
-                sidebarCollapsed ? 'justify-center px-0' : ''
-              }`}
-            >
-              <RotateCcw className="h-5 w-5 shrink-0" aria-hidden="true" />
-              {!sidebarCollapsed && <span>Restablecer demo</span>}
-            </button>
+            {isAuthenticated ? (
+              <>
+                <Link
+                  href="/demo"
+                  title="Demostración aislada"
+                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                    sidebarCollapsed ? 'justify-center px-0' : ''
+                  }`}
+                >
+                  <FlaskConical
+                    className="h-5 w-5 shrink-0 text-[#48606A]"
+                    aria-hidden="true"
+                  />
+                  {!sidebarCollapsed && <span>Demo aislada</span>}
+                </Link>
+                {onLogout && (
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    title="Cambiar cuenta o salir"
+                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#BD400D] hover:bg-[#FFF5F0] ${
+                      sidebarCollapsed ? 'justify-center px-0' : ''
+                    }`}
+                  >
+                    <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
+                    {!sidebarCollapsed && <span>Cambiar cuenta</span>}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/acceso"
+                  title="Iniciar sesión empresarial"
+                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#103D40] hover:bg-[#F0F7F7] ${
+                    sidebarCollapsed ? 'justify-center px-0' : ''
+                  }`}
+                >
+                  <Building2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  {!sidebarCollapsed && <span>Acceso empresa</span>}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setShowGuideModal(true)}
+                  title="Guía rápida"
+                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                    sidebarCollapsed ? 'justify-center px-0' : ''
+                  }`}
+                >
+                  <HelpCircle
+                    className="h-5 w-5 shrink-0 text-[#48606A]"
+                    aria-hidden="true"
+                  />
+                  {!sidebarCollapsed && <span>Guía rápida</span>}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowResetModal(true)}
+                  title="Restablecer demo"
+                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#BD400D] hover:bg-[#FFF5F0] ${
+                    sidebarCollapsed ? 'justify-center px-0' : ''
+                  }`}
+                >
+                  <RotateCcw className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  {!sidebarCollapsed && <span>Restablecer demo</span>}
+                </button>
+              </>
+            )}
 
             <button
               type="button"

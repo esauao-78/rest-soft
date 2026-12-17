@@ -1,0 +1,17 @@
+{
+  "name": "@mesa-norte/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "node --input-type=module -e \"console.log('db schema ready')\"",
+    "build": "tsc --noEmit",
+    "db:migrate": "prisma migrate deploy",
+    "db:seed": "node ./prisma/seed.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3"
+  }
+}

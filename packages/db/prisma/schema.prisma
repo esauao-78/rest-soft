@@ -1,0 +1,210 @@
+// Esquema relacional PostgreSQL para Fase 02 · Identidad, datos y aislamiento
+// Las restricciones compuestas por (organization_id, id) y políticas RLS se aplican en
+// prisma/migrations/0001_phase02_identity_isolation/migration.sql
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MembershipRole {
+  owner
+  manager
+  waiter
+  cashier
+  kitchen
+  inventory
+  accounting
+  delivery
+}
+
+enum MembershipStatus {
+  active
+  revoked
+}
+
+enum InvitationStatus {
+  pending
+  accepted
+  revoked
+}
+
+model Organization {
+  id            String               @id @default(uuid())
+  externalOrgId String               @unique @map("external_org_id")
+  name          String
+  slug          String               @unique
+  timezone      String               @default("America/Mazatlan")
+  createdAt     DateTime             @default(now()) @map("created_at")
+  updatedAt     DateTime             @updatedAt @map("updated_at")
+
+  branches      Branch[]
+  memberships   Membership[]
+  invitations   Invitation[]
+  onboarding    OnboardingProgress?
+  auditLogs     AuditLog[]
+
+  @@map("organizations")
+}
+
+model User {
+  id             String       @id @default(uuid())
+  externalUserId String       @unique @map("external_user_id")
+  email          String       @unique
+  fullName       String       @map("full_name")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  memberships    Membership[]
+
+  @@map("users")
+}
+
+model Branch {
+  id             String       @id @default(uuid())
+  organizationId String       @map("organization_id")
+  name           String
+  city           String
+  timezone       String       @default("America/Mazatlan")
+  scheduleJson   Json?        @map("schedule_json")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  areas          Area[]
+  branchRoles    BranchRole[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("branches")
+}
+
+model Membership {
+  id             String           @id @default(uuid())
+  organizationId String           @map("organization_id")
+  userId         String           @map("user_id")
+  role           MembershipRole
+  status         MembershipStatus @default(active)
+  revokedAt      DateTime?        @map("revoked_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branchRoles    BranchRole[]
+
+  @@unique([organizationId, userId])
+  @@index([organizationId, status])
+  @@map("memberships")
+}
+
+model BranchRole {
+  id             String         @id @default(uuid())
+  organizationId String         @map("organization_id")
+  membershipId   String         @map("membership_id")
+  branchId       String         @map("branch_id")
+  role           MembershipRole
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  membership     Membership     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  branch         Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, membershipId, branchId])
+  @@index([organizationId, branchId])
+  @@map("branch_roles")
+}
+
+model Invitation {
+  id             String           @id @default(uuid())
+  organizationId String           @map("organization_id")
+  email          String
+  role           MembershipRole
+  branchIds      String[]         @map("branch_ids")
+  status         InvitationStatus @default(pending)
+  invitedById    String           @map("invited_by_id")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@map("invitations")
+}
+
+model Area {
+  id             String        @id @default(uuid())
+  organizationId String        @map("organization_id")
+  branchId       String        @map("branch_id")
+  name           String
+  sortOrder      Int           @default(1) @map("sort_order")
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  branch         Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tables         DiningTable[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, branchId, name])
+  @@index([organizationId, branchId])
+  @@map("areas")
+}
+
+model DiningTable {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  branchId       String   @map("branch_id")
+  areaId         String   @map("area_id")
+  number         Int
+  capacity       Int      @default(4)
+  shape          String   @default("square")
+  size           String   @default("mediana")
+  gridCol        Int      @default(1) @map("grid_col")
+  gridRow        Int      @default(1) @map("grid_row")
+  status         String   @default("libre")
+  version        Int      @default(1)
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  area           Area     @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, areaId, number])
+  @@index([organizationId, branchId, status])
+  @@map("dining_tables")
+}
+
+model OnboardingProgress {
+  id             String       @id @default(uuid())
+  organizationId String       @unique @map("organization_id")
+  currentStep    Int          @default(1) @map("current_step")
+  completedSteps Int[]        @default([]) @map("completed_steps")
+  businessData   Json?        @map("business_data")
+  scheduleData   Json?        @map("schedule_data")
+  completedAt    DateTime?    @map("completed_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("onboarding_progress")
+}
+
+model AuditLog {
+  id             String       @id @default(uuid())
+  organizationId String       @map("organization_id")
+  branchId       String?      @map("branch_id")
+  actorUserId    String       @map("actor_user_id")
+  actorName      String       @map("actor_name")
+  action         String
+  targetType     String       @map("target_type")
+  targetId       String       @map("target_id")
+  reason         String?
+  metadataJson   Json?        @map("metadata_json")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("audit_log")
+}

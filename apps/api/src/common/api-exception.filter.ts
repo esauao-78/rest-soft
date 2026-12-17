@@ -1,0 +1,50 @@
+import {
+  ArgumentsHost,
+  Catch,
+  ExceptionFilter,
+  HttpException,
+  HttpStatus,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import type { ApiErrorBody } from '@mesa-norte/contracts';
+
+@Catch()
+export class ApiExceptionFilter implements ExceptionFilter {
+  catch(exception: unknown, host: ArgumentsHost) {
+    const ctx = host.switchToHttp();
+    const req = ctx.getRequest<Request & { requestId?: string }>();
+    const res = ctx.getResponse<Response>();
+    const requestId = req.requestId || 'req-unknown';
+
+    let status = HttpStatus.INTERNAL_SERVER_ERROR;
+    let message = 'Ocurrió un error interno en el servidor.';
+    let code = 'INTERNAL_ERROR';
+
+    if (exception instanceof HttpException) {
+      status = exception.getStatus();
+      const response = exception.getResponse();
+      if (typeof response === 'string') {
+        message = response;
+      } else if (typeof response === 'object' && response !== null) {
+        const obj = response as { message?: string | string[] };
+        message = Array.isArray(obj.message)
+          ? obj.message.join('. ')
+          : obj.message || message;
+      }
+
+      if (status === HttpStatus.UNAUTHORIZED) code = 'UNAUTHORIZED';
+      else if (status === HttpStatus.FORBIDDEN) code = 'FORBIDDEN';
+      else if (status === HttpStatus.NOT_FOUND) code = 'NOT_FOUND';
+      else if (status === HttpStatus.BAD_REQUEST) code = 'VALIDATION_ERROR';
+      else code = `HTTP_${status}`;
+    }
+
+    const body: ApiErrorBody = {
+      code,
+      message,
+      requestId,
+    };
+
+    res.status(status).json(body);
+  }
+}

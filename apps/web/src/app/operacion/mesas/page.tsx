@@ -1,5 +1,5 @@
-import { FloorWorkspace } from '@/components/floor/FloorWorkspace';
+import { AuthenticatedFloorShell } from '@/components/floor/AuthenticatedFloorShell';
 
 export default function OperacionMesasPage() {
-  return <FloorWorkspace />;
+  return <AuthenticatedFloorShell />;
 }
