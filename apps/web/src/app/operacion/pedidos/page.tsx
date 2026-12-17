@@ -68,6 +68,8 @@ export default function PedidosComandasPage() {
 
   // Agregar producto a pedido seleccionado
   const [addProductId, setAddProductId] = useState('');
+  const [addVariantId, setAddVariantId] = useState<string | null>(null);
+  const [addSelectedOptionIds, setAddSelectedOptionIds] = useState<string[]>([]);
   const [addNote, setAddNote] = useState('');
 
   // Trasladar / Unir mesa
@@ -169,6 +171,50 @@ export default function PedidosComandasPage() {
     [orders, selectedOrderId],
   );
 
+  const selectedAddProduct = useMemo(
+    () => catalog.find((p) => p.id === addProductId) ?? null,
+    [catalog, addProductId],
+  );
+
+  const handleSelectAddProduct = (nextProductId: string) => {
+    setAddProductId(nextProductId);
+    const prod = catalog.find((p) => p.id === nextProductId) ?? null;
+    const firstVar = prod?.variants[0]?.id ?? null;
+    setAddVariantId(firstVar);
+    setAddSelectedOptionIds([]);
+  };
+
+  const toggleAddExtraOption = (groupId: string, optionId: string, maxSelect: number) => {
+    if (!selectedAddProduct) return;
+    const group = selectedAddProduct.modifierGroups.find((g) => g.id === groupId);
+    if (!group) return;
+    const groupOptionIds = new Set(group.options.map((o) => o.id));
+    setAddSelectedOptionIds((prev) => {
+      if (prev.includes(optionId)) {
+        return prev.filter((id) => id !== optionId);
+      }
+      const currentInGroup = prev.filter((id) => groupOptionIds.has(id));
+      if (maxSelect === 1) {
+        return [...prev.filter((id) => !groupOptionIds.has(id)), optionId];
+      }
+      if (currentInGroup.length >= maxSelect) {
+        return prev;
+      }
+      return [...prev, optionId];
+    });
+  };
+
+  const addPreviewPriceCents = useMemo(() => {
+    if (!selectedAddProduct) return 0;
+    const variantDelta =
+      selectedAddProduct.variants.find((v) => v.id === addVariantId)?.priceDeltaCents ?? 0;
+    const extrasDelta = selectedAddProduct.modifierGroups
+      .flatMap((g) => g.options)
+      .filter((o) => addSelectedOptionIds.includes(o.id))
+      .reduce((sum, o) => sum + o.priceCents, 0);
+    return selectedAddProduct.basePriceCents + variantDelta + extrasDelta;
+  }, [selectedAddProduct, addVariantId, addSelectedOptionIds]);
+
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!branchId) return;
@@ -211,10 +257,19 @@ export default function PedidosComandasPage() {
     try {
       const res = await apiClient.addOrderRound(branchId, selectedOrder.id, {
         expectedVersion: selectedOrder.version,
-        items: [{ productId: addProductId, quantity: 1, note: addNote.trim() }],
+        items: [
+          {
+            productId: addProductId,
+            quantity: 1,
+            variantId: addVariantId,
+            selectedOptionIds: addSelectedOptionIds,
+            note: addNote.trim(),
+          },
+        ],
         sendRound: false,
       });
       setAddNote('');
+      setAddSelectedOptionIds([]);
       await loadAll(branchId);
       setNotice(
         `Producto agregado con precio congelado (versión v${res.order.version}).`,
@@ -699,34 +754,127 @@ export default function PedidosComandasPage() {
                     </div>
                   )}
 
-                  {/* Agregar nueva línea al pedido */}
-                  <div className="flex flex-col gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 sm:flex-row">
-                    <select
-                      value={addProductId}
-                      onChange={(e) => setAddProductId(e.target.value)}
-                      aria-label="Seleccionar producto del catálogo"
-                      className="h-10 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold"
-                    >
-                      {catalog.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} — {formatMxn(p.basePriceCents)}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={addNote}
-                      onChange={(e) => setAddNote(e.target.value)}
-                      placeholder="Nota (ej. sin cebolla)..."
-                      className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs sm:w-44"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleAddItemToOrder()}
-                      className="h-10 shrink-0 rounded-lg bg-[#103D40] px-3.5 text-xs font-bold text-white hover:bg-[#0B2D30]"
-                    >
-                      + Agregar
-                    </button>
+                  {/* Agregar nueva línea al pedido (con variantes y extras) */}
+                  <div className="space-y-3 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3">
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <select
+                        value={addProductId}
+                        onChange={(e) => handleSelectAddProduct(e.target.value)}
+                        aria-label="Seleccionar producto del catálogo"
+                        className="h-10 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold"
+                      >
+                        {catalog.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} — {formatMxn(p.basePriceCents)}
+                            {p.modifierGroups.length > 0 ? ' (+ extras)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={addNote}
+                        onChange={(e) => setAddNote(e.target.value)}
+                        placeholder="Nota (ej. sin cebolla)..."
+                        className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs sm:w-44"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleAddItemToOrder()}
+                        className="h-10 shrink-0 rounded-lg bg-[#103D40] px-3.5 text-xs font-bold text-white hover:bg-[#0B2D30]"
+                      >
+                        + Agregar ({formatMxn(addPreviewPriceCents)})
+                      </button>
+                    </div>
+
+                    {selectedAddProduct &&
+                      (selectedAddProduct.variants.length > 0 ||
+                        selectedAddProduct.modifierGroups.length > 0) && (
+                        <div className="space-y-2.5 rounded-lg border border-[#DFE5E8] bg-white p-2.5">
+                          {selectedAddProduct.variants.length > 0 && (
+                            <div>
+                              <p className="mb-1.5 text-[11px] font-bold uppercase text-[#48606A]">
+                                Variante / Tamaño
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {selectedAddProduct.variants.map((variant) => {
+                                    const active = addVariantId === variant.id;
+                                    return (
+                                      <button
+                                        key={variant.id}
+                                        type="button"
+                                        onClick={() => setAddVariantId(variant.id)}
+                                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                          active
+                                            ? 'border-[#103D40] bg-[#103D40] text-white'
+                                            : 'border-[#DFE5E8] bg-[#F6F7F9] text-[#162A32] hover:border-[#103D40]'
+                                        }`}
+                                      >
+                                        {variant.name}
+                                        {variant.priceDeltaCents !== 0
+                                          ? ` (${variant.priceDeltaCents > 0 ? '+' : ''}${formatMxn(variant.priceDeltaCents)})`
+                                          : ''}
+                                      </button>
+                                    );
+                                  })}
+                              </div>
+                            </div>
+                          )}
+
+                          {selectedAddProduct.modifierGroups.map((group) => {
+                            const selectedCount = group.options.filter((o) =>
+                              addSelectedOptionIds.includes(o.id),
+                            ).length;
+                            return (
+                              <div key={group.id}>
+                                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                                  <span className="text-[11px] font-bold uppercase text-[#48606A]">
+                                    {group.name}
+                                  </span>
+                                  <span className="text-[10px] font-semibold text-[#48606A]">
+                                    {group.required ? 'Obligatorio · ' : 'Opcional · '}
+                                    Cant. Máx.: {group.maxSelect} ({selectedCount}/{group.maxSelect})
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {group.options
+                                    .filter((o) => o.available)
+                                    .map((opt) => {
+                                      const selected = addSelectedOptionIds.includes(opt.id);
+                                      const atMax =
+                                        !selected &&
+                                        group.maxSelect > 1 &&
+                                        selectedCount >= group.maxSelect;
+                                      return (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          disabled={atMax}
+                                          onClick={() =>
+                                            toggleAddExtraOption(
+                                              group.id,
+                                              opt.id,
+                                              group.maxSelect,
+                                            )
+                                          }
+                                          className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                            selected
+                                              ? 'border-[#BD400D] bg-[#BD400D] text-white'
+                                              : 'border-[#DFE5E8] bg-[#F6F7F9] text-[#162A32] hover:border-[#BD400D]'
+                                          } disabled:cursor-not-allowed disabled:opacity-45`}
+                                        >
+                                          {opt.name}
+                                          {opt.priceCents > 0
+                                            ? ` (+${formatMxn(opt.priceCents)})`
+                                            : ''}
+                                        </button>
+                                      );
+                                    })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                   </div>
 
                   {/* Líneas del pedido (borrador vs congeladas vs canceladas) */}
