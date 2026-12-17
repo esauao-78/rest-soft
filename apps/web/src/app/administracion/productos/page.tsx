@@ -1009,13 +1009,16 @@ export default function ProductosCatalogoPage() {
       {/* MODAL: NUEVO PRODUCTO */}
       {showNewModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#162A32]/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#162A32]/50 p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="new-prod-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowNewModal(false);
+          }}
         >
-          <div className="w-full max-w-md rounded-xl border border-[#DFE5E8] bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between">
+          <div className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-[#DFE5E8] bg-white shadow-xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#DFE5E8] px-6 py-4">
               <h2 id="new-prod-title" className="text-lg font-bold">
                 Nuevo producto
               </h2>
@@ -1029,7 +1032,11 @@ export default function ProductosCatalogoPage() {
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleCreateProduct(e)} className="mt-4 space-y-3">
+            <form
+              onSubmit={(e) => void handleCreateProduct(e)}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              <div className="flex-1 space-y-3 overflow-y-auto px-6 py-4">
               <div>
                 <label className="block text-xs font-bold">Nombre *</label>
                 <input
@@ -1242,12 +1249,13 @@ export default function ProductosCatalogoPage() {
                 />
                 <span>Es un combo</span>
               </label>
+              </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex shrink-0 justify-end gap-2 border-t border-[#DFE5E8] bg-[#F6F7F9] px-6 py-3">
                 <button
                   type="button"
                   onClick={() => setShowNewModal(false)}
-                  className="min-h-[44px] rounded-xl border border-[#DFE5E8] px-4 py-2 text-sm font-semibold"
+                  className="min-h-[44px] rounded-xl border border-[#DFE5E8] bg-white px-4 py-2 text-sm font-semibold"
                 >
                   Cancelar
                 </button>
