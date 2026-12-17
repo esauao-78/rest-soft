@@ -10,6 +10,9 @@ import type {
   DemoCoupon,
   DemoPromotion,
   FloorState,
+  InventoryIngredient,
+  InventoryMovement,
+  InventoryTransferRecord,
   InvitationRecord,
   KdsTicket,
   MemberRecord,
@@ -24,6 +27,10 @@ import type {
   PrintJobRecord,
   PrinterDeviceConfig,
   ProductCatalogItem,
+  ProductRecipe,
+  PurchaseRecord,
+  SubRecipe,
+  SupplierRecord,
   WaiterNotification,
 } from '@mesa-norte/contracts';
 import {
@@ -55,6 +62,14 @@ export interface PersistedTenantDatabase {
   printersByBranch: Record<string, PrinterDeviceConfig[]>;
   printJobsByBranch: Record<string, PrintJobRecord[]>;
   contingencyPolicyByBranch: Record<string, BranchContingencyPolicy>;
+  ingredientsByBranch: Record<string, InventoryIngredient[]>;
+  subRecipesByOrg: Record<string, SubRecipe[]>;
+  productRecipesByOrg: Record<string, ProductRecipe[]>;
+  suppliersByOrg: Record<string, SupplierRecord[]>;
+  purchasesByBranch: Record<string, PurchaseRecord[]>;
+  transfersByOrg: Record<string, InventoryTransferRecord[]>;
+  inventoryMovementsByBranch: Record<string, InventoryMovement[]>;
+  processedInventoryEventKeys: Record<string, unknown>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];
@@ -713,6 +728,132 @@ export function createSeedDatabase(): PersistedTenantDatabase {
         updatedAt: SEED_TS,
       },
     },
+    ingredientsByBranch: {
+      [branchBrisaCentro.id]: [
+        {
+          id: 'ing-arroz-sushi',
+          organizationId: orgBrisa.id,
+          branchId: branchBrisaCentro.id,
+          sku: 'ING-ARR-01',
+          name: 'Arroz para sushi',
+          baseUnit: 'g',
+          onHandBaseQty: 1000, // 1 kg exacto para prueba del maestro
+          reservedBaseQty: 0,
+          minStockBaseQty: 300,
+          avgCostPerMajorUnitCents: 4500, // $45.00 / kg
+          updatedAt: SEED_TS,
+        },
+        {
+          id: 'ing-camaron-fresco',
+          organizationId: orgBrisa.id,
+          branchId: branchBrisaCentro.id,
+          sku: 'ING-CAM-01',
+          name: 'Camarón fresco de Mazatlán',
+          baseUnit: 'g',
+          onHandBaseQty: 2000, // 2 kg
+          reservedBaseQty: 0,
+          minStockBaseQty: 500,
+          avgCostPerMajorUnitCents: 26000, // $260.00 / kg
+          updatedAt: SEED_TS,
+        },
+        {
+          id: 'ing-alga-nori',
+          organizationId: orgBrisa.id,
+          branchId: branchBrisaCentro.id,
+          sku: 'ING-NOR-01',
+          name: 'Alga Nori',
+          baseUnit: 'pza',
+          onHandBaseQty: 25,
+          reservedBaseQty: 0,
+          minStockBaseQty: 8,
+          avgCostPerMajorUnitCents: 400, // $4.00 / pza
+          updatedAt: SEED_TS,
+        },
+        {
+          id: 'ing-refresco-lata',
+          organizationId: orgBrisa.id,
+          branchId: branchBrisaCentro.id,
+          sku: 'ING-REF-01',
+          name: 'Refresco embotellado 355 ml',
+          baseUnit: 'pza',
+          onHandBaseQty: 24,
+          reservedBaseQty: 0,
+          minStockBaseQty: 6,
+          avgCostPerMajorUnitCents: 1400, // $14.00 / pza
+          updatedAt: SEED_TS,
+        },
+      ],
+      [branchBrisaDorada.id]: [
+        {
+          id: 'ing-arroz-sushi-dorada',
+          organizationId: orgBrisa.id,
+          branchId: branchBrisaDorada.id,
+          sku: 'ING-ARR-01',
+          name: 'Arroz para sushi',
+          baseUnit: 'g',
+          onHandBaseQty: 500,
+          reservedBaseQty: 0,
+          minStockBaseQty: 300,
+          avgCostPerMajorUnitCents: 4500,
+          updatedAt: SEED_TS,
+        },
+      ],
+    },
+    subRecipesByOrg: {
+      [orgBrisa.id]: [
+        {
+          id: 'sub-arroz-sazonado',
+          organizationId: orgBrisa.id,
+          name: 'Arroz sazonado para rollos',
+          yieldBaseQty: 1000,
+          yieldUnit: 'g',
+          yieldPercent: 100,
+          lines: [{ kind: 'ingredient', refId: 'ing-arroz-sushi', quantityBase: 1000 }],
+          updatedAt: SEED_TS,
+        },
+      ],
+    },
+    productRecipesByOrg: {
+      [orgBrisa.id]: [
+        {
+          productId: 'prod-california',
+          organizationId: orgBrisa.id,
+          requiresPreparation: true,
+          yieldPercent: 100,
+          lines: [{ kind: 'ingredient', refId: 'ing-arroz-sushi', quantityBase: 150 }],
+          computedCostCents: 675,
+          updatedAt: SEED_TS,
+        },
+        {
+          productId: 'prod-refresco',
+          organizationId: orgBrisa.id,
+          requiresPreparation: false,
+          yieldPercent: 100,
+          lines: [{ kind: 'ingredient', refId: 'ing-refresco-lata', quantityBase: 1 }],
+          computedCostCents: 1400,
+          updatedAt: SEED_TS,
+        },
+      ],
+    },
+    suppliersByOrg: {
+      [orgBrisa.id]: [
+        {
+          id: 'sup-mar-tierra',
+          organizationId: orgBrisa.id,
+          name: 'Distribuidora Mar y Tierra Mazatlán',
+          rfc: 'DMT190412AB3',
+          phone: '669-912-3456',
+          email: 'ventas@marytierramazatlan.mx',
+          balanceCents: 0,
+          active: true,
+          updatedAt: SEED_TS,
+        },
+      ],
+    },
+    purchasesByBranch: {},
+    transfersByOrg: {},
+    inventoryMovementsByBranch: {},
+    processedInventoryEventKeys: {},
     outboxEvents: [],
     auditLogs,
   };

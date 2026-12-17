@@ -16,6 +16,11 @@ import type {
   CsvImportCommitResponse,
   CsvImportPreviewResponse,
   FloorState,
+  InventoryBaseUnit,
+  InventoryIngredient,
+  InventoryInputUnit,
+  InventoryMovement,
+  InventoryTransferRecord,
   InvitationRecord,
   KdsStationKind,
   KdsTicket,
@@ -27,6 +32,7 @@ import type {
   OnboardingState,
   OrderChannel,
   OrderCustomerInfo,
+  OrderInventoryEventAction,
   OrderPaymentEntry,
   OrderRefundEntry,
   OrganizationSummary,
@@ -39,10 +45,15 @@ import type {
   PrintJobRecord,
   PrinterConnectionMode,
   PrinterDeviceConfig,
+  ProductRecipe,
+  PurchaseRecord,
+  RecipeLine,
   SaleTicketView,
   SalesChannel,
   SessionContext,
   SplitPart,
+  SubRecipe,
+  SupplierRecord,
   TestAccountSummary,
   WaiterNotification,
 } from '@mesa-norte/contracts';
@@ -775,5 +786,193 @@ export const apiClient = {
         body: JSON.stringify(payload),
       },
     );
+  },
+
+  getBranchInventory(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      branchId: string;
+      ingredients: InventoryIngredient[];
+      lowStockAlerts: Array<{
+        ingredientId: string;
+        name: string;
+        availableBaseQty: number;
+        minStockBaseQty: number;
+        baseUnit: InventoryBaseUnit;
+      }>;
+      subRecipes: SubRecipe[];
+      productRecipes: ProductRecipe[];
+      suppliers: SupplierRecord[];
+      purchases: PurchaseRecord[];
+      transfers: InventoryTransferRecord[];
+      movements: InventoryMovement[];
+      products: CatalogProduct[];
+      orgBranches: BranchSummary[];
+    }>(`/branches/${encodeURIComponent(branchId)}/inventory`);
+  },
+
+  upsertIngredient(
+    branchId: string,
+    payload: {
+      id?: string;
+      sku?: string;
+      name: string;
+      quantityInput: number;
+      unit: InventoryInputUnit;
+      minStockInput: number;
+      minStockUnit?: InventoryInputUnit;
+      avgCostPerMajorUnitCents: number;
+    },
+  ) {
+    return apiFetch<{ requestId: string; ingredient: InventoryIngredient }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/ingredients`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  saveProductRecipe(
+    branchId: string,
+    productId: string,
+    payload: {
+      requiresPreparation: boolean;
+      yieldPercent?: number;
+      lines: RecipeLine[];
+    },
+  ) {
+    return apiFetch<{ requestId: string; recipe: ProductRecipe }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/recipes/${encodeURIComponent(productId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  createSupplier(
+    branchId: string,
+    payload: { name: string; rfc?: string; phone?: string; email?: string },
+  ) {
+    return apiFetch<{ requestId: string; supplier: SupplierRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/suppliers`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  recordPurchase(
+    branchId: string,
+    payload: {
+      type: 'compra' | 'devolucion';
+      supplierId: string;
+      invoiceRef: string;
+      paidCents?: number;
+      items: Array<{
+        ingredientId: string;
+        quantityInput: number;
+        unit: InventoryInputUnit;
+        unitCostPerMajorCents: number;
+      }>;
+    },
+    idempotencyKey?: string,
+  ) {
+    return apiFetch<{
+      requestId: string;
+      purchase: PurchaseRecord;
+      supplierBalanceCents: number;
+    }>(`/branches/${encodeURIComponent(branchId)}/inventory/purchases`, {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  recordStockCount(
+    branchId: string,
+    payload: {
+      ingredientId: string;
+      countedInput: number;
+      unit: InventoryInputUnit;
+      reason?: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      ingredient: InventoryIngredient;
+      deltaBase: number;
+    }>(`/branches/${encodeURIComponent(branchId)}/inventory/counts`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  recordManualWaste(
+    branchId: string,
+    payload: {
+      ingredientId: string;
+      quantityInput: number;
+      unit: InventoryInputUnit;
+      reason: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; ingredient: InventoryIngredient }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/waste`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  transferInventory(
+    branchId: string,
+    payload: {
+      toBranchId: string;
+      ingredientId: string;
+      quantityInput: number;
+      unit: InventoryInputUnit;
+      reason: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; transfer: InventoryTransferRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/transfers`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  applyOrderInventoryEvent(
+    branchId: string,
+    payload: {
+      eventKey: string;
+      action: OrderInventoryEventAction;
+      orderFolio: string;
+      productId: string;
+      quantity: number;
+      cancelDisposition?: 'recuperacion' | 'merma';
+      reason?: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      duplicateIgnored: boolean;
+      affectedIngredients: Array<{
+        ingredientId: string;
+        name: string;
+        onHandBaseQty: number;
+        reservedBaseQty: number;
+        availableBaseQty: number;
+        lowStockAlert: boolean;
+      }>;
+    }>(`/branches/${encodeURIComponent(branchId)}/inventory/order-events`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 };

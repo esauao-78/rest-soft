@@ -1,0 +1,211 @@
+export type InventoryBaseUnit = 'g' | 'ml' | 'pza';
+
+export type InventoryInputUnit = 'kg' | 'g' | 'L' | 'ml' | 'pza';
+
+export const INVENTORY_UNIT_LABELS: Record<InventoryInputUnit, string> = {
+  kg: 'Kilogramos (kg)',
+  g: 'Gramos (g)',
+  L: 'Litros (L)',
+  ml: 'Mililitros (ml)',
+  pza: 'Piezas (pza)',
+};
+
+/**
+ * Convierte cualquier unidad de entrada (kg/g, L/ml, pza) a su unidad base entera (g, ml, pza).
+ */
+export function convertToBaseUnit(
+  quantity: number,
+  unit: InventoryInputUnit,
+): { baseQty: number; baseUnit: InventoryBaseUnit } {
+  const clean = Math.max(0, Number(quantity) || 0);
+  if (unit === 'kg') return { baseQty: Math.round(clean * 1000), baseUnit: 'g' };
+  if (unit === 'g') return { baseQty: Math.round(clean), baseUnit: 'g' };
+  if (unit === 'L') return { baseQty: Math.round(clean * 1000), baseUnit: 'ml' };
+  if (unit === 'ml') return { baseQty: Math.round(clean), baseUnit: 'ml' };
+  return { baseQty: Math.round(clean), baseUnit: 'pza' };
+}
+
+export function formatBaseQuantity(baseQty: number, baseUnit: InventoryBaseUnit): string {
+  if (baseUnit === 'g') {
+    if (Math.abs(baseQty) >= 1000) {
+      const kg = (baseQty / 1000).toFixed(baseQty % 1000 === 0 ? 0 : 2);
+      return `${kg} kg (${baseQty.toLocaleString('es-MX')} g)`;
+    }
+    return `${baseQty.toLocaleString('es-MX')} g`;
+  }
+  if (baseUnit === 'ml') {
+    if (Math.abs(baseQty) >= 1000) {
+      const l = (baseQty / 1000).toFixed(baseQty % 1000 === 0 ? 0 : 2);
+      return `${l} L (${baseQty.toLocaleString('es-MX')} ml)`;
+    }
+    return `${baseQty.toLocaleString('es-MX')} ml`;
+  }
+  return `${baseQty.toLocaleString('es-MX')} pza`;
+}
+
+export interface InventoryIngredient {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  sku: string;
+  name: string;
+  baseUnit: InventoryBaseUnit;
+  /** Existencia física actual en unidad base (g, ml o pza) */
+  onHandBaseQty: number;
+  /** Cantidad reservada por pedidos confirmados aún no preparados */
+  reservedBaseQty: number;
+  /** Stock mínimo para alertas en unidad base */
+  minStockBaseQty: number;
+  /** Costo promedio ponderado en centavos MXN por unidad mayor (1 kg, 1 L o 1 pza) */
+  avgCostPerMajorUnitCents: number;
+  updatedAt: string;
+}
+
+export function getIngredientAvailableBaseQty(ing: InventoryIngredient): number {
+  return ing.onHandBaseQty - ing.reservedBaseQty;
+}
+
+export function computeIngredientLineCostCents(
+  ing: InventoryIngredient,
+  baseQty: number,
+): number {
+  const divisor = ing.baseUnit === 'pza' ? 1 : 1000;
+  return Math.round((ing.avgCostPerMajorUnitCents * baseQty) / divisor);
+}
+
+export interface RecipeLine {
+  kind: 'ingredient' | 'subrecipe';
+  refId: string;
+  /** Cantidad requerida en unidad base (g, ml o pza) */
+  quantityBase: number;
+}
+
+export interface SubRecipe {
+  id: string;
+  organizationId: string;
+  name: string;
+  yieldBaseQty: number;
+  yieldUnit: InventoryBaseUnit;
+  /** Porcentaje de rendimiento (ej. 90 = 10% merma de limpieza/cocción) */
+  yieldPercent: number;
+  lines: RecipeLine[];
+  updatedAt: string;
+}
+
+export interface ProductRecipe {
+  productId: string;
+  organizationId: string;
+  /** true = reserva al confirmar y consume al iniciar preparación; false = consume al entregar */
+  requiresPreparation: boolean;
+  yieldPercent: number;
+  lines: RecipeLine[];
+  computedCostCents: number;
+  updatedAt: string;
+}
+
+export interface SupplierRecord {
+  id: string;
+  organizationId: string;
+  name: string;
+  rfc: string;
+  phone: string;
+  email: string;
+  /** Saldo por pagar al proveedor en centavos MXN enteros */
+  balanceCents: number;
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface PurchaseLineItem {
+  ingredientId: string;
+  ingredientName: string;
+  quantityInput: number;
+  unit: InventoryInputUnit;
+  quantityBase: number;
+  /** Costo por unidad mayor (kg, L o pza) en centavos MXN */
+  unitCostPerMajorCents: number;
+  lineTotalCents: number;
+}
+
+export interface PurchaseRecord {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  type: 'compra' | 'devolucion';
+  supplierId: string;
+  supplierName: string;
+  invoiceRef: string;
+  items: PurchaseLineItem[];
+  totalCents: number;
+  paidCents: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface InventoryTransferRecord {
+  id: string;
+  organizationId: string;
+  fromBranchId: string;
+  fromBranchName: string;
+  toBranchId: string;
+  toBranchName: string;
+  ingredientId: string;
+  ingredientName: string;
+  quantityBase: number;
+  baseUnit: InventoryBaseUnit;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export type InventoryMovementType =
+  | 'compra'
+  | 'devolucion_proveedor'
+  | 'reserva'
+  | 'liberacion_reserva'
+  | 'consumo_preparacion'
+  | 'consumo_entrega'
+  | 'recuperacion_cancelacion'
+  | 'merma_cancelacion'
+  | 'merma_manual'
+  | 'conteo_ajuste'
+  | 'traspaso_salida'
+  | 'traspaso_entrada';
+
+export const INVENTORY_MOVEMENT_LABELS: Record<InventoryMovementType, string> = {
+  compra: 'Compra',
+  devolucion_proveedor: 'Devolución a proveedor',
+  reserva: 'Reserva por pedido',
+  liberacion_reserva: 'Liberación de reserva',
+  consumo_preparacion: 'Consumo al preparar',
+  consumo_entrega: 'Consumo al entregar',
+  recuperacion_cancelacion: 'Recuperación tras cancelación',
+  merma_cancelacion: 'Merma tras cancelación',
+  merma_manual: 'Merma registrada',
+  conteo_ajuste: 'Ajuste por conteo físico',
+  traspaso_salida: 'Traspaso salida',
+  traspaso_entrada: 'Traspaso entrada',
+};
+
+export interface InventoryMovement {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  ingredientId: string;
+  ingredientName: string;
+  type: InventoryMovementType;
+  deltaOnHandBase: number;
+  deltaReservedBase: number;
+  unitCostPerMajorCents: number;
+  reference: string;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export type OrderInventoryEventAction =
+  | 'confirm_reserve'
+  | 'start_preparation_consume'
+  | 'deliver_consume'
+  | 'cancel_before_prep'
+  | 'cancel_after_prep';

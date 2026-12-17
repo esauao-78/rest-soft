@@ -43,6 +43,18 @@ import {
   type PostCloseAdjustmentInput,
   type RefundOrderInput,
 } from '../cash/cash.service';
+import {
+  InventoryService,
+  type ApplyOrderInventoryEventInput,
+  type CreateSupplierInput,
+  type RecordPurchaseInput,
+  type RecordStockCountInput,
+  type RecordWasteInput,
+  type SaveProductRecipeInput,
+  type SaveSubRecipeInput,
+  type TransferInventoryInput,
+  type UpsertIngredientInput,
+} from '../inventory/inventory.service';
 import { KdsService } from '../kds/kds.service';
 import {
   PrintingService,
@@ -73,6 +85,7 @@ export class ApiController {
     @Inject(KdsService) private readonly kds: KdsService,
     @Inject(CashService) private readonly cash: CashService,
     @Inject(PrintingService) private readonly printing: PrintingService,
+    @Inject(InventoryService) private readonly inventory: InventoryService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -1169,6 +1182,212 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-contingency-policy',
       ...this.printing.updateContingencyPolicy(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  // ---------- Fase 08 · Recetas, proveedores e inventario ----------
+
+  @Get('branches/:branchId/inventory')
+  getBranchInventory(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-state',
+      ...this.inventory.getBranchInventoryState(session.organization.id, branchId),
+    };
+  }
+
+  @Post('branches/:branchId/inventory/ingredients')
+  upsertIngredient(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: UpsertIngredientInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-ing',
+      ...this.inventory.upsertIngredient(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/inventory/subrecipes')
+  saveSubRecipe(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: SaveSubRecipeInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-sub',
+      ...this.inventory.saveSubRecipe(
+        session.organization.id,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Put('branches/:branchId/inventory/recipes/:productId')
+  saveProductRecipe(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('productId') productId: string,
+    @Body() body: SaveProductRecipeInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-rec',
+      ...this.inventory.saveProductRecipe(
+        session.organization.id,
+        branchId,
+        productId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/inventory/suppliers')
+  createSupplier(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateSupplierInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-sup',
+      ...this.inventory.createSupplier(
+        session.organization.id,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/inventory/purchases')
+  recordPurchase(
+    @Headers('authorization') authHeader: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: RecordPurchaseInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-pur',
+      ...this.inventory.recordPurchaseOrReturn(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+        idempotencyKey,
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/inventory/counts')
+  recordStockCount(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: RecordStockCountInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-cnt',
+      ...this.inventory.recordStockCount(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/inventory/waste')
+  recordWaste(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: RecordWasteInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-wst',
+      ...this.inventory.recordManualWaste(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/inventory/transfers')
+  transferInventory(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: TransferInventoryInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    this.assertBranchAccess(session, body.toBranchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-trf',
+      ...this.inventory.transferBetweenBranches(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/inventory/order-events')
+  applyOrderInventoryEvent(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: ApplyOrderInventoryEventInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-evt',
+      ...this.inventory.applyOrderInventoryEvent(
         session.organization.id,
         branchId,
         body,

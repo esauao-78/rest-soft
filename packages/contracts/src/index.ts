@@ -4,6 +4,7 @@ export * from './orders';
 export * from './kds';
 export * from './cash';
 export * from './printing';
+export * from './inventory';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

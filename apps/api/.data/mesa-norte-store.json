@@ -1385,88 +1385,6 @@
   "ordersByBranch": {
     "branch-brisa-centro": [
       {
-        "id": "ord-mxs6dp7e-iio",
-        "folio": "MN-0003",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "channel": "mostrador",
-        "tableId": null,
-        "tableNumber": null,
-        "guests": 1,
-        "waiterName": "Ana Beltrán",
-        "customer": {
-          "name": "Cliente Offline A"
-        },
-        "version": 1,
-        "elaborationStatus": "borrador",
-        "paymentStatus": "pendiente",
-        "roundsSent": 0,
-        "items": [
-          {
-            "id": "line-mxs6dp7e-1-zfp",
-            "productId": "prod-california",
-            "name": "California",
-            "unitPriceCents": 15000,
-            "quantity": 1,
-            "note": "Capturado sin internet",
-            "prepAreaName": "Barra Fría / Sushi",
-            "isDraft": true,
-            "roundNumber": null,
-            "elaborationStatus": "borrador",
-            "sentAt": null,
-            "canceledAt": null,
-            "cancelReason": null,
-            "canceledBy": null
-          }
-        ],
-        "kitchenTickets": [],
-        "corrections": [],
-        "discountCents": 0,
-        "createdAt": "2026-12-17T23:13:17.018Z",
-        "updatedAt": "2026-12-17T23:13:17.018Z"
-      },
-      {
-        "id": "ord-mxs6dp71-2ij",
-        "folio": "MN-0002",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "channel": "mostrador",
-        "tableId": null,
-        "tableNumber": null,
-        "guests": 1,
-        "waiterName": "Ana Beltrán",
-        "customer": {
-          "name": "Cliente Offline B"
-        },
-        "version": 1,
-        "elaborationStatus": "borrador",
-        "paymentStatus": "pendiente",
-        "roundsSent": 0,
-        "items": [
-          {
-            "id": "line-mxs6dp71-1-h53",
-            "productId": "prod-california",
-            "name": "California",
-            "unitPriceCents": 15000,
-            "quantity": 1,
-            "note": "Capturado sin internet",
-            "prepAreaName": "Barra Fría / Sushi",
-            "isDraft": true,
-            "roundNumber": null,
-            "elaborationStatus": "borrador",
-            "sentAt": null,
-            "canceledAt": null,
-            "cancelReason": null,
-            "canceledBy": null
-          }
-        ],
-        "kitchenTickets": [],
-        "corrections": [],
-        "discountCents": 0,
-        "createdAt": "2026-12-17T23:13:17.005Z",
-        "updatedAt": "2026-12-17T23:13:17.005Z"
-      },
-      {
         "id": "ord-brisa-m3",
         "folio": "BP-0001",
         "organizationId": "org-brisa",
@@ -1539,123 +1457,13 @@
       }
     ]
   },
-  "idempotencyStore": {
-    "org-brisa::create_order:branch-brisa-centro::idem-off-mxs6depa-r167": {
-      "requestHash": "2497182a4088af570680f76012dc5977bad4134847f4ed47ca7af1ae59a46f00",
-      "response": {
-        "order": {
-          "id": "ord-mxs6dp71-2ij",
-          "folio": "MN-0002",
-          "organizationId": "org-brisa",
-          "branchId": "branch-brisa-centro",
-          "channel": "mostrador",
-          "tableId": null,
-          "tableNumber": null,
-          "guests": 1,
-          "waiterName": "Ana Beltrán",
-          "customer": {
-            "name": "Cliente Offline B"
-          },
-          "version": 1,
-          "elaborationStatus": "borrador",
-          "paymentStatus": "pendiente",
-          "roundsSent": 0,
-          "items": [
-            {
-              "id": "line-mxs6dp71-1-h53",
-              "productId": "prod-california",
-              "name": "California",
-              "unitPriceCents": 15000,
-              "quantity": 1,
-              "note": "Capturado sin internet",
-              "prepAreaName": "Barra Fría / Sushi",
-              "isDraft": true,
-              "roundNumber": null,
-              "elaborationStatus": "borrador",
-              "sentAt": null,
-              "canceledAt": null,
-              "cancelReason": null,
-              "canceledBy": null
-            }
-          ],
-          "kitchenTickets": [],
-          "corrections": [],
-          "discountCents": 0,
-          "createdAt": "2026-12-17T23:13:17.005Z",
-          "updatedAt": "2026-12-17T23:13:17.005Z"
-        },
-        "createdTickets": []
-      }
-    },
-    "org-brisa::create_order:branch-brisa-centro::idem-off-mxs6ddck-tecy": {
-      "requestHash": "b8001981baa9b850f8e7f48287655ea430b144d2aabab412c86981b07140373a",
-      "response": {
-        "order": {
-          "id": "ord-mxs6dp7e-iio",
-          "folio": "MN-0003",
-          "organizationId": "org-brisa",
-          "branchId": "branch-brisa-centro",
-          "channel": "mostrador",
-          "tableId": null,
-          "tableNumber": null,
-          "guests": 1,
-          "waiterName": "Ana Beltrán",
-          "customer": {
-            "name": "Cliente Offline A"
-          },
-          "version": 1,
-          "elaborationStatus": "borrador",
-          "paymentStatus": "pendiente",
-          "roundsSent": 0,
-          "items": [
-            {
-              "id": "line-mxs6dp7e-1-zfp",
-              "productId": "prod-california",
-              "name": "California",
-              "unitPriceCents": 15000,
-              "quantity": 1,
-              "note": "Capturado sin internet",
-              "prepAreaName": "Barra Fría / Sushi",
-              "isDraft": true,
-              "roundNumber": null,
-              "elaborationStatus": "borrador",
-              "sentAt": null,
-              "canceledAt": null,
-              "cancelReason": null,
-              "canceledBy": null
-            }
-          ],
-          "kitchenTickets": [],
-          "corrections": [],
-          "discountCents": 0,
-          "createdAt": "2026-12-17T23:13:17.018Z",
-          "updatedAt": "2026-12-17T23:13:17.018Z"
-        },
-        "createdTickets": []
-      }
-    }
-  },
+  "idempotencyStore": {},
   "kdsTicketsByBranch": {},
   "notificationsByBranch": {},
   "cashSessionsByBranch": {},
   "paymentsByBranch": {},
   "refundsByBranch": {},
-  "printPairingsByBranch": {
-    "branch-brisa-centro": [
-      {
-        "id": "pair-mxs6c8fi",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "deviceName": "CAJA-WIN-PRINCIPAL",
-        "osPlatform": "windows",
-        "tokenFingerprint": "4a0bfb685a8b",
-        "status": "emparejado",
-        "pairedBy": "Ana Beltrán",
-        "pairedAt": "2026-12-17T23:12:08.622Z",
-        "lastHeartbeatAt": "2026-12-17T23:12:08.622Z"
-      }
-    ]
-  },
+  "printPairingsByBranch": {},
   "printersByBranch": {
     "branch-brisa-centro": [
       {
@@ -1707,83 +1515,11 @@
         "connected": true,
         "hardwareVerified": false,
         "verifiedNotes": "Plantilla compacta de 32 columnas (58 mm).",
-        "updatedAt": "2026-12-17T23:12:33.597Z"
+        "updatedAt": "2026-12-16T23:30:00.000Z"
       }
     ]
   },
-  "printJobsByBranch": {
-    "branch-brisa-centro": [
-      {
-        "id": "pjob-mxs6cx6y-9ylk",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "printerId": "prn-brisa-cocina-80",
-        "printerName": "Cocina Caliente / Sushi 80mm",
-        "destination": "cocina",
-        "paperWidthMm": 80,
-        "copies": 2,
-        "documentTitle": "COMANDA COCINA",
-        "orderFolio": "BP-0001",
-        "isReprint": false,
-        "reprintCount": 0,
-        "status": "estado_incierto",
-        "escposBase64": "G0AgICAgICAgICAgICAgICAgQlJJU0EgREVMIFBVRVJUTwogICAgICAgICAgICAgICAgU3VjdXJzYWwgQ2VudHJvCiAgICAgICAgICAgICAgIFtDT0NJTkEgKENPTUFOREEpXQogICAgICAgICAgICAgICAgICBDT1BJQSAxIERFIDIKLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCkNPTUFOREEgQ09DSU5BICAgICAgICAgICAgICAgICAgICAgICAgICAgQlAtMDAwMQotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KMnggQ2FsaWZvcm5pYSAgICAgICAgICAgICAgICAgICAgICAgICAgICAkMzAwLjAwCiAgKiAxIHNpbiBhZ3VhY2F0ZQoxeCBSZWZyZXNjbyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAkMzUuMDAKICAqIENvbiBoaWVsbwotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KVE9UQUwgVkVOVEFTOiAkMzM1LjAwIE1YTgpQUk9QSU5BIFZPTFVOVEFSSUE6ICQwLjAwCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAgICAgICAgICBBTkNITyA4ME1NID8gTUVTQSBOT1JURQoKCh1WQgA=",
-        "previewText": "                BRISA DEL PUERTO\n                Sucursal Centro\n               [COCINA (COMANDA)]\n                  COPIA 1 DE 2\n------------------------------------------------\nCOMANDA COCINA                           BP-0001\n------------------------------------------------\n2x California                            $300.00\n  * 1 sin aguacate\n1x Refresco                               $35.00\n  * Con hielo\n------------------------------------------------\nTOTAL VENTAS: $335.00 MXN\nPROPINA VOLUNTARIA: $0.00\n------------------------------------------------\n            ANCHO 80MM · MESA NORTE",
-        "attempts": 1,
-        "lastError": "Sin confirmación del puerto de impresión. Revisa físicamente el ticket antes de reimprimir.",
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-17T23:12:40.714Z",
-        "updatedAt": "2026-12-17T23:12:40.714Z",
-        "confirmedAt": null
-      },
-      {
-        "id": "pjob-mxs6cv4z-x153",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "printerId": "prn-brisa-barra-58",
-        "printerName": "Barra Bebidas 58mm",
-        "destination": "barra",
-        "paperWidthMm": 58,
-        "copies": 1,
-        "documentTitle": "COMANDA BARRA",
-        "orderFolio": "BP-0001",
-        "isReprint": true,
-        "reprintCount": 1,
-        "status": "impreso",
-        "escposBase64": "G0AgICAgICoqKiBSRUlNUFJFU0lPTiAjMSAqKioKICAgICAgICBCUklTQSBERUwgUFVFUlRPCiAgICAgICAgU3VjdXJzYWwgQ2VudHJvCiAgICAgICBbQkFSUkEgKEJFQklEQVMpXQotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQpDT01BTkRBIEJBUlJBICAgICAgICAgICAgQlAtMDAwMQotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQpDT01BTkRBIEJBUlJBICAgICAgICAgICAgQlAtMDAwMQoyeCBDYWxpZm9ybmlhICAgICAgICAgICAgJDMwMC4wMAoqIDEgc2luIGFndWFjYXRlCjF4IFJlZnJlc2NvICAgICAgICAgICAgICAgJDM1LjAwCiogQ29uIGhpZWxvClRPVEFMIFZFTlRBUzogJDMzNS4wMCBNWE4KUFJPUElOQSBWT0xVTlRBUklBOiAkMC4wMAotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAgQU5DSE8gNThNTSA/IE1FU0EgTk9SVEUKCgodVkIA",
-        "previewText": "     *** REIMPRESION #1 ***\n        BRISA DEL PUERTO\n        Sucursal Centro\n       [BARRA (BEBIDAS)]\n--------------------------------\nCOMANDA BARRA            BP-0001\n--------------------------------\nCOMANDA BARRA            BP-0001\n2x California            $300.00\n* 1 sin aguacate\n1x Refresco               $35.00\n* Con hielo\nTOTAL VENTAS: $335.00 MXN\nPROPINA VOLUNTARIA: $0.00\n--------------------------------\n    ANCHO 58MM · MESA NORTE",
-        "attempts": 1,
-        "lastError": null,
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-17T23:12:38.051Z",
-        "updatedAt": "2026-12-17T23:12:38.051Z",
-        "confirmedAt": "2026-12-17T23:12:38.051Z"
-      },
-      {
-        "id": "pjob-mxs6cjqq-p2xg",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "printerId": "prn-brisa-barra-58",
-        "printerName": "Barra Bebidas 58mm",
-        "destination": "barra",
-        "paperWidthMm": 58,
-        "copies": 1,
-        "documentTitle": "COMANDA BARRA",
-        "orderFolio": "BP-0001",
-        "isReprint": false,
-        "reprintCount": 1,
-        "status": "impreso",
-        "escposBase64": "G0AgICAgICAgIEJSSVNBIERFTCBQVUVSVE8KICAgICAgICBTdWN1cnNhbCBDZW50cm8KICAgICAgIFtCQVJSQSAoQkVCSURBUyldCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCkNPTUFOREEgQkFSUkEgICAgICAgICAgICBCUC0wMDAxCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCjJ4IENhbGlmb3JuaWEgICAgICAgICAgICAkMzAwLjAwCiAgKiAxIHNpbiBhZ3VhY2F0ZQoxeCBSZWZyZXNjbyAgICAgICAgICAgICAgICQzNS4wMAogICogQ29uIGhpZWxvCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tClRPVEFMIFZFTlRBUzogJDMzNS4wMCBNWE4KUFJPUElOQSBWT0xVTlRBUklBOiAkMC4wMAotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAgQU5DSE8gNThNTSA/IE1FU0EgTk9SVEUKCgodVkIA",
-        "previewText": "        BRISA DEL PUERTO\n        Sucursal Centro\n       [BARRA (BEBIDAS)]\n--------------------------------\nCOMANDA BARRA            BP-0001\n--------------------------------\n2x California            $300.00\n  * 1 sin aguacate\n1x Refresco               $35.00\n  * Con hielo\n--------------------------------\nTOTAL VENTAS: $335.00 MXN\nPROPINA VOLUNTARIA: $0.00\n--------------------------------\n    ANCHO 58MM · MESA NORTE",
-        "attempts": 2,
-        "lastError": null,
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-17T23:12:23.282Z",
-        "updatedAt": "2026-12-17T23:12:36.033Z",
-        "confirmedAt": "2026-12-17T23:12:36.033Z"
-      }
-    ]
-  },
+  "printJobsByBranch": {},
   "contingencyPolicyByBranch": {
     "branch-brisa-centro": {
       "organizationId": "org-brisa",
@@ -1795,116 +1531,213 @@
       "updatedAt": "2026-12-16T23:30:00.000Z"
     }
   },
+  "ingredientsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "ing-arroz-sushi",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "sku": "ING-ARR-01",
+        "name": "Arroz para sushi",
+        "baseUnit": "g",
+        "onHandBaseQty": 700,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 300,
+        "avgCostPerMajorUnitCents": 4500,
+        "updatedAt": "2026-12-17T23:57:25.457Z"
+      },
+      {
+        "id": "ing-camaron-fresco",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "sku": "ING-CAM-01",
+        "name": "Camarón fresco de Mazatlán",
+        "baseUnit": "g",
+        "onHandBaseQty": 2000,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 500,
+        "avgCostPerMajorUnitCents": 26000,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "ing-alga-nori",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "sku": "ING-NOR-01",
+        "name": "Alga Nori",
+        "baseUnit": "pza",
+        "onHandBaseQty": 25,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 8,
+        "avgCostPerMajorUnitCents": 400,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "ing-refresco-lata",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "sku": "ING-REF-01",
+        "name": "Refresco embotellado 355 ml",
+        "baseUnit": "pza",
+        "onHandBaseQty": 24,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 6,
+        "avgCostPerMajorUnitCents": 1400,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ],
+    "branch-brisa-dorada": [
+      {
+        "id": "ing-arroz-sushi-dorada",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-dorada",
+        "sku": "ING-ARR-01",
+        "name": "Arroz para sushi",
+        "baseUnit": "g",
+        "onHandBaseQty": 500,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 300,
+        "avgCostPerMajorUnitCents": 4500,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ]
+  },
+  "subRecipesByOrg": {
+    "org-brisa": [
+      {
+        "id": "sub-arroz-sazonado",
+        "organizationId": "org-brisa",
+        "name": "Arroz sazonado para rollos",
+        "yieldBaseQty": 1000,
+        "yieldUnit": "g",
+        "yieldPercent": 100,
+        "lines": [
+          {
+            "kind": "ingredient",
+            "refId": "ing-arroz-sushi",
+            "quantityBase": 1000
+          }
+        ],
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ]
+  },
+  "productRecipesByOrg": {
+    "org-brisa": [
+      {
+        "productId": "prod-california",
+        "organizationId": "org-brisa",
+        "requiresPreparation": true,
+        "yieldPercent": 100,
+        "lines": [
+          {
+            "kind": "ingredient",
+            "refId": "ing-arroz-sushi",
+            "quantityBase": 150
+          }
+        ],
+        "computedCostCents": 675,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "productId": "prod-refresco",
+        "organizationId": "org-brisa",
+        "requiresPreparation": false,
+        "yieldPercent": 100,
+        "lines": [
+          {
+            "kind": "ingredient",
+            "refId": "ing-refresco-lata",
+            "quantityBase": 1
+          }
+        ],
+        "computedCostCents": 1400,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ]
+  },
+  "suppliersByOrg": {
+    "org-brisa": [
+      {
+        "id": "sup-mar-tierra",
+        "organizationId": "org-brisa",
+        "name": "Distribuidora Mar y Tierra Mazatlán",
+        "rfc": "DMT190412AB3",
+        "phone": "669-912-3456",
+        "email": "ventas@marytierramazatlan.mx",
+        "balanceCents": 0,
+        "active": true,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ]
+  },
+  "purchasesByBranch": {},
+  "transfersByOrg": {},
+  "inventoryMovementsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "imov-mxs7ygr5-hdhr",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "ingredientId": "ing-arroz-sushi",
+        "ingredientName": "Arroz para sushi",
+        "type": "merma_cancelacion",
+        "deltaOnHandBase": 0,
+        "deltaReservedBase": 0,
+        "unitCostPerMajorCents": 4500,
+        "reference": "BP-0001",
+        "reason": "Merma por cancelación tras preparación (150 g) en BP-0001",
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-17T23:57:25.457Z"
+      },
+      {
+        "id": "imov-mxs7y93f-infp",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "ingredientId": "ing-arroz-sushi",
+        "ingredientName": "Arroz para sushi",
+        "type": "consumo_preparacion",
+        "deltaOnHandBase": -300,
+        "deltaReservedBase": -300,
+        "unitCostPerMajorCents": 4500,
+        "reference": "BP-0001",
+        "reason": "Consumo al iniciar preparación de BP-0001",
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-17T23:57:15.531Z"
+      },
+      {
+        "id": "imov-mxs7y8er-x8da",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "ingredientId": "ing-arroz-sushi",
+        "ingredientName": "Arroz para sushi",
+        "type": "reserva",
+        "deltaOnHandBase": 0,
+        "deltaReservedBase": 300,
+        "unitCostPerMajorCents": 4500,
+        "reference": "BP-0001",
+        "reason": "Reserva al confirmar BP-0001",
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-17T23:57:14.643Z"
+      }
+    ]
+  },
+  "processedInventoryEventKeys": {
+    "org-brisa::branch-brisa-centro::evt-demo-1-confirm_reserve": {
+      "at": "2026-12-17T23:57:14.643Z",
+      "action": "confirm_reserve"
+    },
+    "org-brisa::branch-brisa-centro::evt-demo-1-start_preparation_consume": {
+      "at": "2026-12-17T23:57:15.531Z",
+      "action": "start_preparation_consume"
+    },
+    "org-brisa::branch-brisa-centro::evt-demo-1-cancel_after_prep-merma": {
+      "at": "2026-12-17T23:57:25.457Z",
+      "action": "cancel_after_prep"
+    }
+  },
   "outboxEvents": [],
   "auditLogs": [
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "order.created",
-      "targetType": "order",
-      "targetId": "ord-mxs6dp7e-iio",
-      "reason": "Pedido MN-0003 (mostrador) creado con 1 línea(s)",
-      "id": "audit-mxs6dp7e-e1xg",
-      "createdAt": "2026-12-17T23:13:17.018Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "order.created",
-      "targetType": "order",
-      "targetId": "ord-mxs6dp71-2ij",
-      "reason": "Pedido MN-0002 (mostrador) creado con 1 línea(s)",
-      "id": "audit-mxs6dp71-6g9y",
-      "createdAt": "2026-12-17T23:13:17.005Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "printing.job_enqueued",
-      "targetType": "print_job",
-      "targetId": "pjob-mxs6cx6y-9ylk",
-      "reason": "Impresión cocina (80mm) en Cocina Caliente / Sushi 80mm: estado_incierto",
-      "id": "audit-mxs6cx6y-gyow",
-      "createdAt": "2026-12-17T23:12:40.714Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "printing.job_reprinted",
-      "targetType": "print_job",
-      "targetId": "pjob-mxs6cv4z-x153",
-      "reason": "Reimpresión marcada #1 de COMANDA BARRA",
-      "id": "audit-mxs6cv4z-3vli",
-      "createdAt": "2026-12-17T23:12:38.051Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "printing.job_retry",
-      "targetType": "print_job",
-      "targetId": "pjob-mxs6cjqq-p2xg",
-      "reason": "Resolución de trabajo pjob-mxs6cjqq-p2xg: impreso",
-      "id": "audit-mxs6ctkx-7593",
-      "createdAt": "2026-12-17T23:12:36.033Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "printing.printer_saved",
-      "targetType": "printer",
-      "targetId": "prn-brisa-barra-58",
-      "reason": "Impresora Barra Bebidas 58mm (58mm, 1 copia(s), conectada)",
-      "id": "audit-mxs6crp9-j2ps",
-      "createdAt": "2026-12-17T23:12:33.597Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "printing.job_enqueued",
-      "targetType": "print_job",
-      "targetId": "pjob-mxs6cjqq-p2xg",
-      "reason": "Impresión barra (58mm) en Barra Bebidas 58mm: error",
-      "id": "audit-mxs6cjqq-laj3",
-      "createdAt": "2026-12-17T23:12:23.282Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "printing.printer_saved",
-      "targetType": "printer",
-      "targetId": "prn-brisa-barra-58",
-      "reason": "Impresora Barra Bebidas 58mm (58mm, 1 copia(s), desconectada)",
-      "id": "audit-mxs6ci9s-e6uv",
-      "createdAt": "2026-12-17T23:12:21.376Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "printing.agent_paired",
-      "targetType": "print_agent",
-      "targetId": "pair-mxs6c8fi",
-      "reason": "Agente Windows emparejado: CAJA-WIN-PRINCIPAL (huella 4a0bfb685a8b)",
-      "id": "audit-mxs6c8fi-n02w",
-      "createdAt": "2026-12-17T23:12:08.622Z"
-    },
     {
       "id": "audit-seed-1",
       "organizationId": "org-brisa",

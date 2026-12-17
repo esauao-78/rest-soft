@@ -1,0 +1,1084 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRightLeft,
+  Boxes,
+  CheckCircle2,
+  ChefHat,
+  ClipboardList,
+  Plus,
+  RefreshCw,
+  ShoppingBag,
+  Truck,
+} from 'lucide-react';
+import {
+  INVENTORY_MOVEMENT_LABELS,
+  INVENTORY_UNIT_LABELS,
+  formatBaseQuantity,
+  formatMxn,
+  getIngredientAvailableBaseQty,
+  type BranchSummary,
+  type CatalogProduct,
+  type InventoryBaseUnit,
+  type InventoryIngredient,
+  type InventoryInputUnit,
+  type InventoryMovement,
+  type InventoryTransferRecord,
+  type OrderInventoryEventAction,
+  type ProductRecipe,
+  type PurchaseRecord,
+  type SubRecipe,
+  type SupplierRecord,
+} from '@mesa-norte/contracts';
+import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+
+type InvTab = 'existencias' | 'recetas' | 'proveedores' | 'kardex';
+
+export default function InventarioRecetasPage() {
+  const [branchId, setBranchId] = useState<string | null>(null);
+  const [branchLabel, setBranchLabel] = useState('');
+  const [activeTab, setActiveTab] = useState<InvTab>('existencias');
+
+  const [ingredients, setIngredients] = useState<InventoryIngredient[]>([]);
+  const [alerts, setAlerts] = useState<
+    Array<{
+      ingredientId: string;
+      name: string;
+      availableBaseQty: number;
+      minStockBaseQty: number;
+      baseUnit: InventoryBaseUnit;
+    }>
+  >([]);
+  const [subRecipes, setSubRecipes] = useState<SubRecipe[]>([]);
+  const [recipes, setRecipes] = useState<ProductRecipe[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
+  const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
+  const [transfers, setTransfers] = useState<InventoryTransferRecord[]>([]);
+  const [movements, setMovements] = useState<InventoryMovement[]>([]);
+  const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [orgBranches, setOrgBranches] = useState<BranchSummary[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Nuevo ingrediente
+  const [ingName, setIngName] = useState('');
+  const [ingQty, setIngQty] = useState('1');
+  const [ingUnit, setIngUnit] = useState<InventoryInputUnit>('kg');
+  const [ingMin, setIngMin] = useState('300');
+  const [ingMinUnit, setIngMinUnit] = useState<InventoryInputUnit>('g');
+  const [ingCostMxn, setIngCostMxn] = useState('50.00');
+
+  // Conteo físico / Merma / Traspaso
+  const [opIngId, setOpIngId] = useState('');
+  const [opQty, setOpQty] = useState('');
+  const [opUnit, setOpUnit] = useState<InventoryInputUnit>('g');
+  const [opReason, setOpReason] = useState('');
+  const [transferToBranchId, setTransferToBranchId] = useState('');
+
+  // Panel operativo de consumo (reserva -> preparación -> cancelar recuperación/merma)
+  const [evtProductId, setEvtProductId] = useState('prod-california');
+  const [evtQty, setEvtQty] = useState('2');
+  const [evtFolio, setEvtFolio] = useState('BP-0001');
+  const [evtKey, setEvtKey] = useState('evt-demo-1');
+
+  // Proveedor y Compra
+  const [supName, setSupName] = useState('');
+  const [supRfc, setSupRfc] = useState('');
+  const [purType, setPurType] = useState<'compra' | 'devolucion'>('compra');
+  const [purSupplierId, setPurSupplierId] = useState('');
+  const [purInvoice, setPurInvoice] = useState('FAC-2026-01');
+  const [purIngId, setPurIngId] = useState('');
+  const [purQty, setPurQty] = useState('1');
+  const [purUnit, setPurUnit] = useState<InventoryInputUnit>('kg');
+  const [purUnitCostMxn, setPurUnitCostMxn] = useState('55.00');
+
+  const loadAll = useCallback(async (targetBranchId: string) => {
+    const res = await apiClient.getBranchInventory(targetBranchId);
+    setIngredients(res.ingredients);
+    setAlerts(res.lowStockAlerts);
+    setSubRecipes(res.subRecipes);
+    setRecipes(res.productRecipes);
+    setSuppliers(res.suppliers);
+    setPurchases(res.purchases);
+    setTransfers(res.transfers);
+    setMovements(res.movements);
+    setProducts(res.products);
+    setOrgBranches(res.orgBranches);
+
+    setOpIngId((prev) => prev || res.ingredients[0]?.id || '');
+    setPurIngId((prev) => prev || res.ingredients[0]?.id || '');
+    setPurSupplierId((prev) => prev || res.suppliers[0]?.id || '');
+    const otherBranch = res.orgBranches.find((b) => b.id !== targetBranchId);
+    setTransferToBranchId((prev) => prev || otherBranch?.id || '');
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .getMe()
+      .then(async (me) => {
+        if (!active) return;
+        const stored = getStoredBranchId();
+        const branch =
+          me.session.allowedBranches.find((b) => b.id === stored) ??
+          me.session.allowedBranches[0];
+        if (!branch) {
+          setError('No tienes sucursales asignadas.');
+          setLoading(false);
+          return;
+        }
+        setBranchId(branch.id);
+        setBranchLabel(`${me.session.organization.name} · ${branch.name}`);
+        await loadAll(branch.id);
+        if (active) setLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(
+          err instanceof ApiClientError
+            ? err.message
+            : 'Inicia sesión como Dueño o Gerente para gestionar inventario y recetas.',
+        );
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadAll]);
+
+  const handleCreateIngredient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const costCents = Math.round((Number.parseFloat(ingCostMxn) || 0) * 100);
+      await apiClient.upsertIngredient(branchId, {
+        name: ingName.trim(),
+        quantityInput: Number.parseFloat(ingQty) || 0,
+        unit: ingUnit,
+        minStockInput: Number.parseFloat(ingMin) || 0,
+        minStockUnit: ingMinUnit,
+        avgCostPerMajorUnitCents: costCents,
+      });
+      setIngName('');
+      await loadAll(branchId);
+      setNotice('Ingrediente guardado correctamente.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar el ingrediente.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStockOp = async (kind: 'count' | 'waste' | 'transfer') => {
+    if (!branchId || !opIngId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const qty = Number.parseFloat(opQty) || 0;
+      if (kind === 'count') {
+        await apiClient.recordStockCount(branchId, {
+          ingredientId: opIngId,
+          countedInput: qty,
+          unit: opUnit,
+          reason: opReason.trim() || 'Conteo físico',
+        });
+        setNotice('Conteo físico aplicado en el kardex.');
+      } else if (kind === 'waste') {
+        await apiClient.recordManualWaste(branchId, {
+          ingredientId: opIngId,
+          quantityInput: qty,
+          unit: opUnit,
+          reason: opReason.trim() || 'Merma operativa',
+        });
+        setNotice('Merma registrada y descontada de existencias.');
+      } else {
+        await apiClient.transferInventory(branchId, {
+          toBranchId: transferToBranchId,
+          ingredientId: opIngId,
+          quantityInput: qty,
+          unit: opUnit,
+          reason: opReason.trim() || 'Traspaso entre sucursales',
+        });
+        setNotice('Traspaso entre sucursales completado.');
+      }
+      setOpQty('');
+      setOpReason('');
+      await loadAll(branchId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo aplicar el movimiento.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOrderEvent = async (
+    action: OrderInventoryEventAction,
+    cancelDisposition?: 'recuperacion' | 'merma',
+  ) => {
+    if (!branchId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const res = await apiClient.applyOrderInventoryEvent(branchId, {
+        eventKey: `${evtKey}-${action}${cancelDisposition ? `-${cancelDisposition}` : ''}`,
+        action,
+        orderFolio: evtFolio.trim() || 'BP-0001',
+        productId: evtProductId,
+        quantity: Math.max(1, Number.parseInt(evtQty, 10) || 1),
+        cancelDisposition,
+      });
+      await loadAll(branchId);
+      setNotice(
+        res.duplicateIgnored
+          ? 'Evento duplicado ignorado por idempotencia (no volvió a descontar).'
+          : `Evento «${action}» aplicado. ${res.affectedIngredients
+              .map(
+                (i) =>
+                  `${i.name}: físico ${i.onHandBaseQty}, disponible ${i.availableBaseQty}${i.lowStockAlert ? ' [ALERTA MÍNIMO]' : ''}`,
+              )
+              .join(' · ')}`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo aplicar el evento.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateSupplier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await apiClient.createSupplier(branchId, {
+        name: supName.trim(),
+        rfc: supRfc.trim(),
+      });
+      setSupName('');
+      setSupRfc('');
+      await loadAll(branchId);
+      setNotice('Proveedor registrado.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo registrar proveedor.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRecordPurchase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId || !purSupplierId || !purIngId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const unitCostCents = Math.round((Number.parseFloat(purUnitCostMxn) || 0) * 100);
+      const res = await apiClient.recordPurchase(
+        branchId,
+        {
+          type: purType,
+          supplierId: purSupplierId,
+          invoiceRef: purInvoice.trim() || 'S/F',
+          paidCents: 0,
+          items: [
+            {
+              ingredientId: purIngId,
+              quantityInput: Number.parseFloat(purQty) || 1,
+              unit: purUnit,
+              unitCostPerMajorCents: unitCostCents,
+            },
+          ],
+        },
+        `pur-${purInvoice.trim()}-${purIngId}-${Date.now()}`,
+      );
+      await loadAll(branchId);
+      setNotice(
+        `${purType === 'compra' ? 'Compra' : 'Devolución'} ${res.purchase.invoiceRef} registrada (${formatMxn(res.purchase.totalCents)}). Costo promedio ponderado actualizado.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo registrar la operación.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
+      <header className="flex flex-wrap items-center justify-between gap-2 bg-[#103D40] px-4 py-3 text-white">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            href="/operacion/mesas"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/25"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Mesas</span>
+          </Link>
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-bold">
+              Recetas, Proveedores e Inventario · Fase 08
+            </h1>
+            {branchLabel && (
+              <p className="truncate text-xs text-white/80">{branchLabel}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {alerts.length > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#BD400D] px-3 py-1 text-xs font-bold text-white">
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{alerts.length} alerta(s) mínimo</span>
+            </span>
+          )}
+          {branchId && (
+            <button
+              type="button"
+              onClick={() => void loadAll(branchId)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Actualizar</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-4 p-4 sm:p-5">
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-[#F5B5B5] bg-[#FFF2F2] p-3.5 text-sm font-semibold text-[#9B1C1C]"
+          >
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {notice && (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-xl border border-[#9AD8BC] bg-[#E8F7F0] p-3.5 text-sm font-semibold text-[#0B6640]"
+          >
+            <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>{notice}</span>
+          </div>
+        )}
+
+        <div
+          role="tablist"
+          aria-label="Secciones de Inventario y Recetas"
+          className="flex flex-wrap gap-2 rounded-xl border border-[#DFE5E8] bg-white p-1.5"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'existencias'}
+            onClick={() => setActiveTab('existencias')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${
+              activeTab === 'existencias'
+                ? 'bg-[#103D40] text-white'
+                : 'text-[#162A32] hover:bg-[#F6F7F9]'
+            }`}
+          >
+            <Boxes className="h-4 w-4" aria-hidden="true" />
+            <span>Existencias, Conteos y Traspasos ({ingredients.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'recetas'}
+            onClick={() => setActiveTab('recetas')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${
+              activeTab === 'recetas'
+                ? 'bg-[#103D40] text-white'
+                : 'text-[#162A32] hover:bg-[#F6F7F9]'
+            }`}
+          >
+            <ChefHat className="h-4 w-4" aria-hidden="true" />
+            <span>Recetas, Subrecetas y Consumo ({recipes.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'proveedores'}
+            onClick={() => setActiveTab('proveedores')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${
+              activeTab === 'proveedores'
+                ? 'bg-[#103D40] text-white'
+                : 'text-[#162A32] hover:bg-[#F6F7F9]'
+            }`}
+          >
+            <Truck className="h-4 w-4" aria-hidden="true" />
+            <span>Proveedores y Compras ({suppliers.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'kardex'}
+            onClick={() => setActiveTab('kardex')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${
+              activeTab === 'kardex'
+                ? 'bg-[#103D40] text-white'
+                : 'text-[#162A32] hover:bg-[#F6F7F9]'
+            }`}
+          >
+            <ClipboardList className="h-4 w-4" aria-hidden="true" />
+            <span>Kardex ({movements.length})</span>
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
+            Cargando ingredientes, fichas técnicas y proveedores...
+          </div>
+        ) : activeTab === 'existencias' ? (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Existencias y Alertas */}
+            <section className="space-y-3 lg:col-span-7">
+              <div className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-white p-4">
+                <h2 className="text-sm font-extrabold text-[#162A32]">
+                  Ingredientes en sucursal (conversiones kg/g, L/ml, pza)
+                </h2>
+                {ingredients.map((ing) => {
+                  const avail = getIngredientAvailableBaseQty(ing);
+                  const isLow = avail <= ing.minStockBaseQty;
+                  return (
+                    <div
+                      key={ing.id}
+                      className={`rounded-xl border p-3.5 text-xs ${
+                        isLow
+                          ? 'border-[#F5B5B5] bg-[#FFF2F2]/60'
+                          : 'border-[#DFE5E8] bg-[#F6F7F9]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <span className="font-mono text-[11px] text-[#48606A]">
+                            {ing.sku}
+                          </span>{' '}
+                          <strong className="text-sm text-[#162A32]">{ing.name}</strong>
+                          <div className="mt-1 text-[11px] text-[#48606A]">
+                            Costo promedio ponderado:{' '}
+                            <strong className="text-[#103D40]">
+                              {formatMxn(ing.avgCostPerMajorUnitCents)} /{' '}
+                              {ing.baseUnit === 'g'
+                                ? 'kg'
+                                : ing.baseUnit === 'ml'
+                                  ? 'L'
+                                  : 'pza'}
+                            </strong>{' '}
+                            · Mínimo: {formatBaseQuantity(ing.minStockBaseQty, ing.baseUnit)}
+                          </div>
+                        </div>
+                        <div className="text-right font-mono">
+                          <div className="text-xs font-extrabold text-[#162A32]">
+                            Físico: {formatBaseQuantity(ing.onHandBaseQty, ing.baseUnit)}
+                          </div>
+                          <div className="text-[11px] font-bold text-[#103D40]">
+                            Disponible: {formatBaseQuantity(avail, ing.baseUnit)}
+                          </div>
+                          {ing.reservedBaseQty > 0 && (
+                            <div className="text-[11px] font-semibold text-[#8C4300]">
+                              Reservado: {formatBaseQuantity(ing.reservedBaseQty, ing.baseUnit)}
+                            </div>
+                          )}
+                          {isLow && (
+                            <span className="mt-1 inline-block rounded bg-[#9B1C1C] px-2 py-0.5 text-[10px] font-bold text-white">
+                              Bajo mínimo
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {transfers.length > 0 && (
+                <div className="space-y-1.5 rounded-xl border border-[#DFE5E8] bg-white p-4 text-xs">
+                  <h3 className="font-extrabold text-[#162A32]">
+                    Traspasos recientes ({transfers.length})
+                  </h3>
+                  {transfers.slice(0, 5).map((t) => (
+                    <div key={t.id} className="flex justify-between gap-2 text-[#48606A]">
+                      <span>
+                        {t.ingredientName}: {t.fromBranchName} → {t.toBranchName}
+                      </span>
+                      <strong className="font-mono text-[#162A32]">
+                        {formatBaseQuantity(t.quantityBase, t.baseUnit)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Formularios: Nuevo ingrediente + Conteo / Merma / Traspaso */}
+            <section className="space-y-4 lg:col-span-5">
+              <form
+                onSubmit={(e) => void handleCreateIngredient(e)}
+                className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4"
+              >
+                <h2 className="text-sm font-extrabold text-[#162A32]">
+                  Nuevo ingrediente
+                </h2>
+                <input
+                  type="text"
+                  required
+                  value={ingName}
+                  onChange={(e) => setIngName(e.target.value)}
+                  placeholder="Ej. Aceite de ajonjolí"
+                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={ingQty}
+                    onChange={(e) => setIngQty(e.target.value)}
+                    placeholder="Existencia inicial"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
+                  />
+                  <select
+                    value={ingUnit}
+                    onChange={(e) => {
+                      const next = e.target.value as InventoryInputUnit;
+                      setIngUnit(next);
+                      setIngMinUnit(next === 'kg' ? 'g' : next === 'L' ? 'ml' : next);
+                    }}
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
+                  >
+                    {(Object.keys(INVENTORY_UNIT_LABELS) as InventoryInputUnit[]).map((u) => (
+                      <option key={u} value={u}>
+                        {INVENTORY_UNIT_LABELS[u]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={ingMin}
+                    onChange={(e) => setIngMin(e.target.value)}
+                    placeholder="Stock mínimo"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={ingCostMxn}
+                    onChange={(e) => setIngCostMxn(e.target.value)}
+                    placeholder="Costo ($/kg, $/L, $/pza)"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#103D40] px-4 text-xs font-bold text-white"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Guardar ingrediente</span>
+                </button>
+              </form>
+
+              <div className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4">
+                <h2 className="text-sm font-extrabold text-[#162A32]">
+                  Conteo físico, Merma o Traspaso
+                </h2>
+                <select
+                  value={opIngId}
+                  onChange={(e) => setOpIngId(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
+                >
+                  {ingredients.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name} ({i.baseUnit})
+                    </option>
+                  ))}
+                </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={opQty}
+                    onChange={(e) => setOpQty(e.target.value)}
+                    placeholder="Cantidad"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
+                  />
+                  <select
+                    value={opUnit}
+                    onChange={(e) => setOpUnit(e.target.value as InventoryInputUnit)}
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
+                  >
+                    {(Object.keys(INVENTORY_UNIT_LABELS) as InventoryInputUnit[]).map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <input
+                  type="text"
+                  value={opReason}
+                  onChange={(e) => setOpReason(e.target.value)}
+                  placeholder="Motivo (obligatorio en merma)..."
+                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs"
+                />
+                {orgBranches.length > 1 && (
+                  <select
+                    value={transferToBranchId}
+                    onChange={(e) => setTransferToBranchId(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-semibold"
+                  >
+                    {orgBranches
+                      .filter((b) => b.id !== branchId)
+                      .map((b) => (
+                        <option key={b.id} value={b.id}>
+                          Traspasar a: {b.name}
+                        </option>
+                      ))}
+                  </select>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleStockOp('count')}
+                    className="h-9 flex-1 rounded-lg bg-[#103D40] px-2.5 text-xs font-bold text-white"
+                  >
+                    Conteo físico
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleStockOp('waste')}
+                    className="h-9 flex-1 rounded-lg bg-[#9B1C1C] px-2.5 text-xs font-bold text-white"
+                  >
+                    Registrar merma
+                  </button>
+                  {orgBranches.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleStockOp('transfer')}
+                      className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs font-bold text-[#162A32]"
+                    >
+                      <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Traspasar a otra sucursal</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          </div>
+        ) : activeTab === 'recetas' ? (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Fichas técnicas y subrecetas */}
+            <section className="space-y-4 lg:col-span-6">
+              <div className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-white p-4">
+                <h2 className="text-sm font-extrabold text-[#162A32]">
+                  Fichas técnicas activas ({recipes.length})
+                </h2>
+                {recipes.map((rec) => {
+                  const prod = products.find((p) => p.id === rec.productId);
+                  return (
+                    <div
+                      key={rec.productId}
+                      className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="text-sm text-[#162A32]">
+                          {prod?.name ?? rec.productId}
+                        </strong>
+                        <span className="rounded-full bg-[#EAF2FF] px-2.5 py-0.5 text-[10px] font-bold text-[#134B9A]">
+                          {rec.requiresPreparation
+                            ? 'Reserva al confirmar → Consume al preparar'
+                            : 'Sin preparación → Consume al entregar'}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 text-[#48606A]">
+                        Rendimiento: {rec.yieldPercent}% · Costo receta:{' '}
+                        <strong className="text-[#103D40]">
+                          {formatMxn(rec.computedCostCents)}
+                        </strong>
+                      </div>
+                      <ul className="mt-1.5 list-disc pl-4 text-[11px] text-[#162A32]">
+                        {rec.lines.map((l, idx) => {
+                          const ing = ingredients.find((i) => i.id === l.refId);
+                          return (
+                            <li key={idx}>
+                              {ing?.name ?? l.refId}: {l.quantityBase} {ing?.baseUnit ?? ''}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-white p-4">
+                <h2 className="text-sm font-extrabold text-[#162A32]">
+                  Subrecetas sin ciclos ({subRecipes.length})
+                </h2>
+                {subRecipes.map((s) => (
+                  <div
+                    key={s.id}
+                    className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-2.5 text-xs"
+                  >
+                    <strong>{s.name}</strong> · Rinde{' '}
+                    {formatBaseQuantity(s.yieldBaseQty, s.yieldUnit)} ({s.yieldPercent}%)
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Panel operativo de consumo idempotente */}
+            <section className="space-y-3 rounded-xl border-2 border-[#103D40] bg-white p-5 lg:col-span-6">
+              <h2 className="text-sm font-extrabold text-[#103D40]">
+                Control de consumo por pedido (idempotente + última porción)
+              </h2>
+              <p className="text-xs text-[#48606A]">
+                Ejecuta el ciclo real: <strong>1) Reservar al confirmar</strong> →{' '}
+                <strong>2) Consumir al iniciar preparación</strong> →{' '}
+                <strong>3) Cancelar post-preparación</strong> clasificando{' '}
+                <em>Recuperación</em> o <em>Merma</em>. Repetir con la misma clave no descuenta
+                dos veces.
+              </p>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <select
+                  value={evtProductId}
+                  onChange={(e) => setEvtProductId(e.target.value)}
+                  aria-label="Producto de receta"
+                  className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
+                >
+                  {recipes.map((r) => {
+                    const p = products.find((item) => item.id === r.productId);
+                    return (
+                      <option key={r.productId} value={r.productId}>
+                        {p?.name ?? r.productId}
+                      </option>
+                    );
+                  })}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  aria-label="Cantidad de porciones"
+                  value={evtQty}
+                  onChange={(e) => setEvtQty(e.target.value)}
+                  className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
+                />
+                <input
+                  type="text"
+                  aria-label="Clave idempotente de evento"
+                  value={evtKey}
+                  onChange={(e) => setEvtKey(e.target.value)}
+                  placeholder="Clave evento"
+                  className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleOrderEvent('confirm_reserve')}
+                  className="min-h-[40px] rounded-xl bg-[#103D40] px-3.5 text-xs font-bold text-white"
+                >
+                  1. Reservar al confirmar
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleOrderEvent('start_preparation_consume')}
+                  className="min-h-[40px] rounded-xl bg-[#BD400D] px-3.5 text-xs font-bold text-white"
+                >
+                  2. Consumir al iniciar prep.
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleOrderEvent('deliver_consume')}
+                  className="min-h-[40px] rounded-xl border border-[#103D40] bg-white px-3.5 text-xs font-bold text-[#103D40]"
+                >
+                  Entregar (sin prep.)
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleOrderEvent('cancel_before_prep')}
+                  className="min-h-[40px] rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs font-bold text-[#162A32]"
+                >
+                  Cancelar antes (liberar)
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleOrderEvent('cancel_after_prep', 'merma')}
+                  className="min-h-[40px] rounded-xl bg-[#9B1C1C] px-3 text-xs font-bold text-white"
+                >
+                  Cancelar después → Merma
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleOrderEvent('cancel_after_prep', 'recuperacion')}
+                  className="min-h-[40px] rounded-xl bg-[#0B6640] px-3 text-xs font-bold text-white"
+                >
+                  Cancelar después → Recuperación
+                </button>
+              </div>
+              <input
+                type="hidden"
+                value={evtFolio}
+                onChange={(e) => setEvtFolio(e.target.value)}
+              />
+            </section>
+          </div>
+        ) : activeTab === 'proveedores' ? (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Directorio y saldos */}
+            <section className="space-y-4 lg:col-span-6">
+              <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-white p-4">
+                <h2 className="text-sm font-extrabold text-[#162A32]">
+                  Proveedores y saldos ({suppliers.length})
+                </h2>
+                {suppliers.map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 text-xs"
+                  >
+                    <div>
+                      <strong className="text-sm text-[#162A32]">{s.name}</strong>
+                      <div className="text-[11px] text-[#48606A]">
+                        RFC: {s.rfc || '—'} · {s.phone || 'Sin teléfono'}
+                      </div>
+                    </div>
+                    <div className="text-right font-mono">
+                      <div className="text-[11px] text-[#48606A]">Saldo por pagar</div>
+                      <div className="text-sm font-extrabold text-[#BD400D]">
+                        {formatMxn(s.balanceCents)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <form
+                onSubmit={(e) => void handleCreateSupplier(e)}
+                className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-white p-4"
+              >
+                <h3 className="text-sm font-extrabold text-[#162A32]">Nuevo proveedor</h3>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={supName}
+                    onChange={(e) => setSupName(e.target.value)}
+                    placeholder="Razón social / Nombre"
+                    className="h-10 flex-1 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={supRfc}
+                    onChange={(e) => setSupRfc(e.target.value)}
+                    placeholder="RFC"
+                    className="h-10 w-36 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-10 rounded-lg bg-[#103D40] px-4 text-xs font-bold text-white"
+                >
+                  Guardar proveedor
+                </button>
+              </form>
+            </section>
+
+            {/* Registrar Compra o Devolución */}
+            <section className="space-y-4 lg:col-span-6">
+              <form
+                onSubmit={(e) => void handleRecordPurchase(e)}
+                className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4"
+              >
+                <div className="flex items-center gap-2">
+                  <ShoppingBag className="h-4 w-4 text-[#103D40]" aria-hidden="true" />
+                  <h2 className="text-sm font-extrabold text-[#162A32]">
+                    Registrar Compra o Devolución (actualiza existencias y CPP)
+                  </h2>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={purType}
+                    onChange={(e) => setPurType(e.target.value as 'compra' | 'devolucion')}
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-bold"
+                  >
+                    <option value="compra">Compra (entrada)</option>
+                    <option value="devolucion">Devolución a proveedor</option>
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={purInvoice}
+                    onChange={(e) => setPurInvoice(e.target.value)}
+                    placeholder="Folio factura"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
+                  />
+                </div>
+                <select
+                  value={purSupplierId}
+                  onChange={(e) => setPurSupplierId(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
+                >
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={purIngId}
+                  onChange={(e) => setPurIngId(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
+                >
+                  {ingredients.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name} ({i.baseUnit})
+                    </option>
+                  ))}
+                </select>
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={purQty}
+                    onChange={(e) => setPurQty(e.target.value)}
+                    placeholder="Cant."
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
+                  />
+                  <select
+                    value={purUnit}
+                    onChange={(e) => setPurUnit(e.target.value as InventoryInputUnit)}
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
+                  >
+                    {(Object.keys(INVENTORY_UNIT_LABELS) as InventoryInputUnit[]).map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={purUnitCostMxn}
+                    onChange={(e) => setPurUnitCostMxn(e.target.value)}
+                    placeholder="$/kg, $/L, $/pza"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#BD400D] px-4 text-xs font-bold text-white"
+                >
+                  Confirmar {purType === 'compra' ? 'compra' : 'devolución'}
+                </button>
+              </form>
+
+              {purchases.length > 0 && (
+                <div className="space-y-1.5 rounded-xl border border-[#DFE5E8] bg-white p-4 text-xs">
+                  <h3 className="font-extrabold text-[#162A32]">
+                    Compras y devoluciones recientes ({purchases.length})
+                  </h3>
+                  {purchases.slice(0, 6).map((p) => (
+                    <div key={p.id} className="flex justify-between gap-2 text-[#48606A]">
+                      <span>
+                        [{p.type.toUpperCase()}] {p.invoiceRef} · {p.supplierName}
+                      </span>
+                      <strong className="font-mono text-[#162A32]">
+                        {formatMxn(p.totalCents)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        ) : (
+          /* KARDEX */
+          <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-white p-4">
+            <h2 className="text-sm font-extrabold text-[#162A32]">
+              Kardex de movimientos ({movements.length})
+            </h2>
+            {movements.length === 0 ? (
+              <p className="text-xs text-[#48606A]">
+                Aún no hay movimientos registrados en esta sucursal.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#DFE5E8] text-[11px] uppercase text-[#48606A]">
+                    <tr>
+                      <th className="py-2 pr-3">Tipo</th>
+                      <th className="py-2 pr-3">Ingrediente</th>
+                      <th className="py-2 pr-3">Físico</th>
+                      <th className="py-2 pr-3">Reservado</th>
+                      <th className="py-2">Referencia / Motivo</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#DFE5E8]">
+                    {movements.slice(0, 25).map((m) => (
+                      <tr key={m.id}>
+                        <td className="py-2 pr-3 font-bold text-[#103D40]">
+                          {INVENTORY_MOVEMENT_LABELS[m.type]}
+                        </td>
+                        <td className="py-2 pr-3 font-semibold">{m.ingredientName}</td>
+                        <td className="py-2 pr-3 font-mono font-bold">
+                          {m.deltaOnHandBase >= 0 ? '+' : ''}
+                          {m.deltaOnHandBase}
+                        </td>
+                        <td className="py-2 pr-3 font-mono">
+                          {m.deltaReservedBase >= 0 ? '+' : ''}
+                          {m.deltaReservedBase}
+                        </td>
+                        <td className="py-2 text-[#48606A]">
+                          {m.reference} — {m.reason}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

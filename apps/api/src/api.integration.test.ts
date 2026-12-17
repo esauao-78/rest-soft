@@ -912,4 +912,171 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(200);
     expect(afterOrders.body.orders.length).toBe(initialCount + 2);
   });
+
+  it('Fase 08: 1kg arroz - 2 rollos (150g) = 700g, evento repetido no duplica, cancelación post-prep con merma mantiene 700g, concurrencia última porción, anti-ciclos y compra CPP idempotente', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerLogin.body.token as string;
+
+    // 1. Reservar 2 rollos California (300g) de 1,000g de arroz -> 700g disponibles
+    const resReserve = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/order-events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventKey: 'evt-cal-reserve-1',
+        action: 'confirm_reserve',
+        orderFolio: 'BP-0001',
+        productId: 'prod-california',
+        quantity: 2,
+      })
+      .expect(201);
+    expect(resReserve.body.affectedIngredients[0].onHandBaseQty).toBe(1000);
+    expect(resReserve.body.affectedIngredients[0].reservedBaseQty).toBe(300);
+    expect(resReserve.body.affectedIngredients[0].availableBaseQty).toBe(700);
+
+    // 2. Iniciar preparación consume una sola vez -> 700g físicos y 0 reservados
+    const resPrep = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/order-events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventKey: 'evt-cal-prep-1',
+        action: 'start_preparation_consume',
+        orderFolio: 'BP-0001',
+        productId: 'prod-california',
+        quantity: 2,
+      })
+      .expect(201);
+    expect(resPrep.body.affectedIngredients[0].onHandBaseQty).toBe(700);
+    expect(resPrep.body.affectedIngredients[0].reservedBaseQty).toBe(0);
+
+    // Repetir el mismo evento NO descuenta otra vez
+    const resPrepDup = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/order-events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventKey: 'evt-cal-prep-1',
+        action: 'start_preparation_consume',
+        orderFolio: 'BP-0001',
+        productId: 'prod-california',
+        quantity: 2,
+      })
+      .expect(201);
+    expect(resPrepDup.body.duplicateIgnored).toBe(true);
+
+    // 3. Cancelar 1 ya preparado sin clasificar -> 400
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/order-events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventKey: 'evt-cal-cancel-invalid',
+        action: 'cancel_after_prep',
+        orderFolio: 'BP-0001',
+        productId: 'prod-california',
+        quantity: 1,
+      })
+      .expect(400);
+
+    // Cancelar 1 ya preparado como MERMA -> saldo físico sigue en 700g
+    const resMerma = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/order-events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventKey: 'evt-cal-cancel-merma',
+        action: 'cancel_after_prep',
+        orderFolio: 'BP-0001',
+        productId: 'prod-california',
+        quantity: 1,
+        cancelDisposition: 'merma',
+        reason: 'Rollo caído al emplatar',
+      })
+      .expect(201);
+    expect(resMerma.body.affectedIngredients[0].onHandBaseQty).toBe(700);
+
+    // 4. Concurrencia por la última porción + alerta de stock mínimo (<= 300g)
+    const resLastPortions = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/order-events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventKey: 'evt-cal-last-4',
+        action: 'confirm_reserve',
+        orderFolio: 'BP-0002',
+        productId: 'prod-california',
+        quantity: 4, // 600g -> deja 100g disponibles
+      })
+      .expect(201);
+    expect(resLastPortions.body.affectedIngredients[0].availableBaseQty).toBe(100);
+    expect(resLastPortions.body.affectedIngredients[0].lowStockAlert).toBe(true);
+
+    // Segundo pedido compitiendo por 150g cuando solo quedan 100g -> 409 Conflict
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/order-events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventKey: 'evt-cal-conflict-1',
+        action: 'confirm_reserve',
+        orderFolio: 'BP-0003',
+        productId: 'prod-california',
+        quantity: 1,
+      })
+      .expect(409);
+
+    // 5. Artículo sin preparación (Refresco): consume al entregar (24 -> 23)
+    const resDeliver = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/order-events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventKey: 'evt-ref-deliver-1',
+        action: 'deliver_consume',
+        orderFolio: 'BP-0001',
+        productId: 'prod-refresco',
+        quantity: 1,
+      })
+      .expect(201);
+    expect(resDeliver.body.affectedIngredients[0].onHandBaseQty).toBe(23);
+
+    // 6. Subreceta con ciclo directo -> 400 Bad Request
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/subrecipes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        id: 'sub-arroz-sazonado',
+        name: 'Subreceta cíclica',
+        yieldBaseQty: 1000,
+        yieldUnit: 'g',
+        lines: [{ kind: 'subrecipe', refId: 'sub-arroz-sazonado', quantityBase: 500 }],
+      })
+      .expect(400);
+
+    // 7. Compra con CPP e idempotencia (repetir con misma clave no duplica existencias ni gasto)
+    const purchaseBody = {
+      type: 'compra',
+      supplierId: 'sup-mar-tierra',
+      invoiceRef: 'FAC-1001',
+      paidCents: 0,
+      items: [
+        {
+          ingredientId: 'ing-arroz-sushi',
+          quantityInput: 1,
+          unit: 'kg',
+          unitCostPerMajorCents: 6500, // $65/kg
+        },
+      ],
+    };
+    const pur1 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/purchases')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'pur-fac-1001')
+      .send(purchaseBody)
+      .expect(201);
+    const pur2 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/inventory/purchases')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'pur-fac-1001')
+      .send(purchaseBody)
+      .expect(201);
+    expect(pur2.body.purchase.id).toBe(pur1.body.purchase.id);
+    expect(pur1.body.supplierBalanceCents).toBe(6500);
+  });
 });

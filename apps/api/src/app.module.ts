@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
 import { ApiController } from './controllers/api.controller';
+import { InventoryService } from './inventory/inventory.service';
 import { KdsService } from './kds/kds.service';
 import { OrdersService } from './orders/orders.service';
 import { PrintingService } from './printing/printing.service';
@@ -16,6 +17,7 @@ import { TenantStoreService } from './store/tenant-store.service';
     OrdersService,
     CashService,
     PrintingService,
+    InventoryService,
   ],
 })
 export class AppModule {}
