@@ -609,4 +609,167 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(mesa1Order.items[0].name).toBe('Aguachile Verde');
     expect(mesa1Order.items[1].prepAreaName).toBe('Barra de Bebidas');
   });
+
+  it('Fase 06: apertura simultánea, cobro mixto $200+$135, retiro $50, arqueo ciego $1,140 (-$10), sin doble cobro/cierre, propina fuera de ventas y división $100/3', async () => {
+    const { splitAmountEvenlyCents } = await import('@mesa-norte/contracts');
+    const split100 = splitAmountEvenlyCents(10000, 3);
+    expect(split100.map((p) => p.amountCents)).toEqual([3334, 3333, 3333]);
+
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerLogin.body.token as string;
+
+    // 1. Abrir Caja Principal con $1,000 y Caja Terraza simultáneamente con $500
+    const openMain = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/cash/sessions')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'open-main-1')
+      .send({ registerId: 'reg-brisa-centro-1', openingFloatCents: 100000 })
+      .expect(201);
+    const mainSessionId = openMain.body.session.id as string;
+    // Arqueo ciego: esperado oculto mientras esté abierta
+    expect(openMain.body.session.expectedCashCents).toBeNull();
+    expect(openMain.body.session.totals.expectedCashCents).toBeNull();
+
+    // Bloquear abrir dos veces la misma caja
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/cash/sessions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ registerId: 'reg-brisa-centro-1', openingFloatCents: 50000 })
+      .expect(409);
+
+    // Permitir abrir segunda caja distinta simultáneamente
+    const openTerraza = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/cash/sessions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ registerId: 'reg-brisa-centro-2', openingFloatCents: 50000 })
+      .expect(201);
+    const terrazaSessionId = openTerraza.body.session.id as string;
+
+    // 2. Exigir referencia en tarjeta externa manual
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        cashSessionId: mainSessionId,
+        payments: [
+          { method: 'tarjeta_externa', amountAppliedCents: 13500, externalReference: '' },
+        ],
+      })
+      .expect(400);
+
+    // 3. Cobrar $335 con $200 efectivo + $135 tarjeta externa manual, sin propina
+    const payPayload = {
+      cashSessionId: mainSessionId,
+      payments: [
+        { method: 'efectivo', amountAppliedCents: 20000, tenderedCents: 20000, tipCents: 0 },
+        {
+          method: 'tarjeta_externa',
+          amountAppliedCents: 13500,
+          externalReference: 'CLIP-9921',
+          tipCents: 0,
+        },
+      ],
+    };
+    const payRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'pay-m3-once')
+      .send(payPayload)
+      .expect(201);
+    expect(payRes.body.paymentStatus).toBe('pagado');
+    expect(payRes.body.balanceDueCents).toBe(0);
+    expect(payRes.body.createdPayments[1].confirmationSource).toBe('manual');
+    expect(payRes.body.createdPayments[1].externalReference).toBe('CLIP-9921');
+
+    // Reintento con misma Idempotency-Key devuelve mismo resultado sin duplicar
+    const payRetry = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'pay-m3-once')
+      .send(payPayload)
+      .expect(201);
+    expect(payRetry.body.createdPayments[0].id).toBe(payRes.body.createdPayments[0].id);
+
+    // Impedir doble cobro con otra clave
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'pay-m3-duplicate')
+      .send(payPayload)
+      .expect(409);
+
+    // 4. Retirar $50 de Caja Principal
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cash/sessions/${mainSessionId}/movements`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ type: 'retiro', amountCents: 5000, reason: 'Pago hielo de emergencia' })
+      .expect(201);
+
+    // 5. Arqueo ciego: declarar $1,140 -> esperado $1,150, diferencia -$10
+    const closeRes = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cash/sessions/${mainSessionId}/close`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'close-main-1')
+      .send({ declaredCashCents: 114000, closeNote: 'Turno vespertino' })
+      .expect(201);
+    expect(closeRes.body.session.expectedCashCents).toBe(115000);
+    expect(closeRes.body.session.declaredCashCents).toBe(114000);
+    expect(closeRes.body.session.differenceCents).toBe(-1000);
+    expect(closeRes.body.session.totals.netSalesCents).toBe(33500);
+    expect(closeRes.body.session.totals.tipsCents).toBe(0);
+
+    // Impedir cierre duplicado
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cash/sessions/${mainSessionId}/close`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'close-main-duplicate')
+      .send({ declaredCashCents: 114000 })
+      .expect(409);
+
+    // Ajuste auditado post-cierre
+    const adjRes = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cash/sessions/${mainSessionId}/adjustments`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ deltaCents: 1000, reason: 'Moneda de $10 localizada bajo charola' })
+      .expect(201);
+    expect(adjRes.body.session.postCloseAdjustments.length).toBe(1);
+    expect(adjRes.body.session.differenceCents).toBe(-1000);
+
+    // 6. Verificar que propina NO incrementa ventas + reembolso en Caja Terraza
+    const tipOrder = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'mostrador',
+        items: [{ productId: 'prod-refresco', quantity: 1 }],
+      })
+      .expect(201);
+    const tipOrderId = tipOrder.body.order.id as string;
+
+    const tipPay = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/orders/${tipOrderId}/payments`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        cashSessionId: terrazaSessionId,
+        payments: [
+          { method: 'efectivo', amountAppliedCents: 3500, tenderedCents: 5000, tipCents: 1000 },
+        ],
+      })
+      .expect(201);
+    expect(tipPay.body.changeTotalCents).toBe(500); // $50 recibido - ($35 venta + $10 propina) = $5 cambio
+    expect(tipPay.body.ticket.netSalesTotalCents).toBe(3500);
+    expect(tipPay.body.ticket.tipsTotalCents).toBe(1000);
+
+    const closeTerraza = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cash/sessions/${terrazaSessionId}/close`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ declaredCashCents: 53500 })
+      .expect(201);
+    expect(closeTerraza.body.session.totals.netSalesCents).toBe(3500);
+    expect(closeTerraza.body.session.totals.tipsCents).toBe(1000);
+    expect(closeTerraza.body.session.differenceCents).toBe(0);
+  });
 });

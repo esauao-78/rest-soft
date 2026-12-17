@@ -34,6 +34,15 @@ import type {
   SessionContext,
 } from '@mesa-norte/contracts';
 import { AuthService } from '../auth/auth.service';
+import {
+  CashService,
+  type AddCashMovementInput,
+  type CloseCashSessionInput,
+  type OpenCashSessionInput,
+  type PayOrderInput,
+  type PostCloseAdjustmentInput,
+  type RefundOrderInput,
+} from '../cash/cash.service';
 import { KdsService } from '../kds/kds.service';
 import {
   OrdersService,
@@ -55,6 +64,7 @@ export class ApiController {
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(KdsService) private readonly kds: KdsService,
+    @Inject(CashService) private readonly cash: CashService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -858,6 +868,163 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-onboarding-save',
       onboarding: updated,
+    };
+  }
+
+  // ---------- Fase 06 · Caja y control de ventas ----------
+
+  @Get('branches/:branchId/cash')
+  getCashState(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-cash-state',
+      ...this.cash.listCashState(session.organization.id, branchId),
+    };
+  }
+
+  @Post('branches/:branchId/cash/sessions')
+  openCashSession(
+    @Headers('authorization') authHeader: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: OpenCashSessionInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const res = this.cash.openSession(
+      session.organization.id,
+      branchId,
+      body,
+      this.toActor(session),
+      idempotencyKey,
+    );
+    return { requestId: req.requestId ?? 'req-cash-open', ...res };
+  }
+
+  @Post('branches/:branchId/cash/sessions/:sessionId/movements')
+  addCashMovement(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('sessionId') sessionId: string,
+    @Body() body: AddCashMovementInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const res = this.cash.addMovement(
+      session.organization.id,
+      branchId,
+      sessionId,
+      body,
+      this.toActor(session),
+    );
+    return { requestId: req.requestId ?? 'req-cash-mov', ...res };
+  }
+
+  @Post('branches/:branchId/cash/sessions/:sessionId/close')
+  closeCashSession(
+    @Headers('authorization') authHeader: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('sessionId') sessionId: string,
+    @Body() body: CloseCashSessionInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const res = this.cash.closeSessionBlind(
+      session.organization.id,
+      branchId,
+      sessionId,
+      body,
+      this.toActor(session),
+      idempotencyKey,
+    );
+    return { requestId: req.requestId ?? 'req-cash-close', ...res };
+  }
+
+  @Post('branches/:branchId/cash/sessions/:sessionId/adjustments')
+  addCashPostCloseAdjustment(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('sessionId') sessionId: string,
+    @Body() body: PostCloseAdjustmentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const res = this.cash.addPostCloseAdjustment(
+      session.organization.id,
+      branchId,
+      sessionId,
+      body,
+      { ...this.toActor(session), role: session.role },
+    );
+    return { requestId: req.requestId ?? 'req-cash-adj', ...res };
+  }
+
+  @Post('branches/:branchId/orders/:orderId/payments')
+  payOrder(
+    @Headers('authorization') authHeader: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: PayOrderInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const res = this.cash.payOrder(
+      session.organization.id,
+      branchId,
+      orderId,
+      body,
+      this.toActor(session),
+      idempotencyKey,
+    );
+    return { requestId: req.requestId ?? 'req-cash-pay', ...res };
+  }
+
+  @Post('branches/:branchId/orders/:orderId/refunds')
+  refundOrder(
+    @Headers('authorization') authHeader: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: RefundOrderInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const res = this.cash.refundOrder(
+      session.organization.id,
+      branchId,
+      orderId,
+      body,
+      { ...this.toActor(session), role: session.role },
+      idempotencyKey,
+    );
+    return { requestId: req.requestId ?? 'req-cash-refund', ...res };
+  }
+
+  @Get('branches/:branchId/orders/:orderId/ticket')
+  getOrderTicket(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-order-ticket',
+      ticket: this.cash.getOrderTicket(session.organization.id, branchId, orderId),
     };
   }
 

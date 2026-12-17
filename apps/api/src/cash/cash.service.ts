@@ -1,0 +1,917 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import * as crypto from 'node:crypto';
+import {
+  ORDER_CHANNEL_LABELS,
+  calculatePersistedOrderSubtotalCents,
+  calculatePersistedOrderTotalCents,
+  type AppliedBenefit,
+  type CashMovement,
+  type CashMovementType,
+  type CashPostCloseAdjustment,
+  type CashSession,
+  type CashSessionTotals,
+  type CashSessionView,
+  type MembershipRole,
+  type OrderPaymentEntry,
+  type OrderRefundEntry,
+  type PaymentMethod,
+  type SaleTicketView,
+} from '@mesa-norte/contracts';
+import { TenantStoreService } from '../store/tenant-store.service';
+
+export interface OpenCashSessionInput {
+  registerId: string;
+  openingFloatCents: number;
+}
+
+export interface AddCashMovementInput {
+  type: CashMovementType;
+  amountCents: number;
+  reason: string;
+}
+
+export interface PaymentLineInput {
+  method: PaymentMethod;
+  /** Monto aplicado al saldo del pedido (sin propina) en centavos MXN */
+  amountAppliedCents: number;
+  /** Efectivo recibido del cliente (solo en efectivo; si se omite se asume exacto) */
+  tenderedCents?: number;
+  /** Propina voluntaria separada de ventas netas */
+  tipCents?: number;
+  /** Referencia obligatoria cuando method === 'tarjeta_externa' */
+  externalReference?: string | null;
+}
+
+export interface PayOrderInput {
+  cashSessionId: string;
+  payments: PaymentLineInput[];
+  /** Descuento opcional previo al cobro */
+  discountCents?: number;
+  appliedBenefit?: AppliedBenefit | null;
+}
+
+export interface RefundOrderInput {
+  cashSessionId: string;
+  method: PaymentMethod;
+  amountCents: number;
+  reason: string;
+  managerPin?: string;
+}
+
+export interface CloseCashSessionInput {
+  declaredCashCents: number;
+  closeNote?: string;
+}
+
+export interface PostCloseAdjustmentInput {
+  deltaCents: number;
+  reason: string;
+}
+
+const VALID_METHODS: PaymentMethod[] = ['efectivo', 'tarjeta_externa', 'transferencia'];
+const VALID_MOVEMENT_TYPES: CashMovementType[] = ['ingreso', 'retiro', 'gasto_caja'];
+
+@Injectable()
+export class CashService {
+  constructor(
+    @Inject(TenantStoreService) private readonly store: TenantStoreService,
+  ) {}
+
+  private executeIdempotent<T>(
+    organizationId: string,
+    operation: string,
+    idempotencyKey: string | undefined,
+    payload: unknown,
+    handler: () => T,
+  ): T {
+    if (!idempotencyKey || !idempotencyKey.trim()) {
+      return handler();
+    }
+
+    const db = this.store.getRawDatabase();
+    const compositeKey = `${organizationId}::${operation}::${idempotencyKey.trim()}`;
+    const requestHash = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(payload ?? {}))
+      .digest('hex');
+
+    const existing = db.idempotencyStore[compositeKey];
+    if (existing) {
+      if (existing.requestHash !== requestHash) {
+        throw new ConflictException(
+          'Conflicto de idempotencia: la misma Idempotency-Key fue enviada con datos distintos.',
+        );
+      }
+      return existing.response as T;
+    }
+
+    const result = handler();
+    db.idempotencyStore[compositeKey] = {
+      requestHash,
+      response: result,
+    };
+    this.store.persistAndAudit();
+    return result;
+  }
+
+  private computeSessionTotals(
+    branchId: string,
+    session: CashSession,
+    revealExpectedCash: boolean,
+  ): { totals: CashSessionTotals; actualExpectedCashCents: number } {
+    const db = this.store.getRawDatabase();
+    const payments = (db.paymentsByBranch[branchId] ?? []).filter(
+      (p) => p.cashSessionId === session.id,
+    );
+    const refunds = (db.refundsByBranch[branchId] ?? []).filter(
+      (r) => r.cashSessionId === session.id,
+    );
+
+    const cashPaymentsCents = payments
+      .filter((p) => p.method === 'efectivo')
+      .reduce((sum, p) => sum + p.amountAppliedCents, 0);
+    const externalCardPaymentsCents = payments
+      .filter((p) => p.method === 'tarjeta_externa')
+      .reduce((sum, p) => sum + p.amountAppliedCents, 0);
+    const transferPaymentsCents = payments
+      .filter((p) => p.method === 'transferencia')
+      .reduce((sum, p) => sum + p.amountAppliedCents, 0);
+
+    const cashRefundsCents = refunds
+      .filter((r) => r.method === 'efectivo')
+      .reduce((sum, r) => sum + r.amountCents, 0);
+    const otherRefundsCents = refunds
+      .filter((r) => r.method !== 'efectivo')
+      .reduce((sum, r) => sum + r.amountCents, 0);
+
+    // Ventas netas = pagos aplicados menos reembolsos (NUNCA incluye propinas voluntarias)
+    const grossAppliedCents =
+      cashPaymentsCents + externalCardPaymentsCents + transferPaymentsCents;
+    const netSalesCents = Math.max(
+      0,
+      grossAppliedCents - cashRefundsCents - otherRefundsCents,
+    );
+    const tipsCents = payments.reduce((sum, p) => sum + p.tipCents, 0);
+
+    const ingresosCents = session.movements
+      .filter((m) => m.type === 'ingreso')
+      .reduce((sum, m) => sum + m.amountCents, 0);
+    const retirosCents = session.movements
+      .filter((m) => m.type === 'retiro')
+      .reduce((sum, m) => sum + m.amountCents, 0);
+    const gastosCajaCents = session.movements
+      .filter((m) => m.type === 'gasto_caja')
+      .reduce((sum, m) => sum + m.amountCents, 0);
+
+    const actualExpectedCashCents =
+      session.openingFloatCents +
+      cashPaymentsCents +
+      ingresosCents -
+      retirosCents -
+      gastosCajaCents -
+      cashRefundsCents;
+
+    return {
+      actualExpectedCashCents,
+      totals: {
+        netSalesCents,
+        tipsCents,
+        cashPaymentsCents,
+        externalCardPaymentsCents,
+        transferPaymentsCents,
+        ingresosCents,
+        retirosCents,
+        gastosCajaCents,
+        cashRefundsCents,
+        otherRefundsCents,
+        expectedCashCents: revealExpectedCash ? actualExpectedCashCents : null,
+      },
+    };
+  }
+
+  private toSessionView(branchId: string, session: CashSession): CashSessionView {
+    const reveal = session.status === 'cerrada';
+    const { totals } = this.computeSessionTotals(branchId, session, reveal);
+    return {
+      ...session,
+      expectedCashCents: reveal ? session.expectedCashCents : null,
+      totals,
+    };
+  }
+
+  private syncBranchCashRegisterOpenFlag(branchId: string): void {
+    const db = this.store.getRawDatabase();
+    const sessions = db.cashSessionsByBranch[branchId] ?? [];
+    const hasOpen = sessions.some((s) => s.status === 'abierta');
+    const floor = db.floorsByBranch[branchId];
+    if (floor) {
+      floor.branch.cashRegisterOpen = hasOpen;
+    }
+  }
+
+  listCashState(organizationId: string, branchId: string) {
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada en tu empresa.');
+
+    const db = this.store.getRawDatabase();
+    const config = this.store.getBranchConfig(organizationId, branchId);
+    const sessions = (db.cashSessionsByBranch[branchId] ?? [])
+      .filter((s) => s.organizationId === organizationId)
+      .map((s) => this.toSessionView(branchId, s));
+
+    const openSessions = sessions.filter((s) => s.status === 'abierta');
+    const closedSessions = sessions.filter((s) => s.status === 'cerrada');
+    const payments = (db.paymentsByBranch[branchId] ?? []).filter(
+      (p) => p.organizationId === organizationId,
+    );
+    const refunds = (db.refundsByBranch[branchId] ?? []).filter(
+      (r) => r.organizationId === organizationId,
+    );
+
+    return {
+      branchId,
+      registers: config.registers.filter((r) => r.active),
+      openSessions,
+      closedSessions,
+      payments,
+      refunds,
+    };
+  }
+
+  openSession(
+    organizationId: string,
+    branchId: string,
+    input: OpenCashSessionInput,
+    actor: { userId: string; fullName: string },
+    idempotencyKey?: string,
+  ): { session: CashSessionView } {
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada en tu empresa.');
+
+    return this.executeIdempotent(
+      organizationId,
+      `cash.open.${branchId}`,
+      idempotencyKey,
+      input,
+      () => {
+        const config = this.store.getBranchConfig(organizationId, branchId);
+        const register = config.registers.find(
+          (r) => r.id === input.registerId && r.active,
+        );
+        if (!register) {
+          throw new BadRequestException(
+            'Selecciona una caja física activa de esta sucursal.',
+          );
+        }
+
+        const openingFloatCents = Math.round(Number(input.openingFloatCents));
+        if (!Number.isFinite(openingFloatCents) || openingFloatCents < 0) {
+          throw new BadRequestException(
+            'El fondo inicial de apertura debe ser igual o mayor a $0.00.',
+          );
+        }
+
+        const db = this.store.getRawDatabase();
+        const sessions = db.cashSessionsByBranch[branchId] ?? [];
+        const alreadyOpenSameRegister = sessions.find(
+          (s) =>
+            s.organizationId === organizationId &&
+            s.registerId === register.id &&
+            s.status === 'abierta',
+        );
+        if (alreadyOpenSameRegister) {
+          throw new ConflictException(
+            `La caja «${register.name}» ya tiene un turno abierto.`,
+          );
+        }
+
+        const now = new Date().toISOString();
+        const session: CashSession = {
+          id: `cash-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          organizationId,
+          branchId,
+          registerId: register.id,
+          registerName: register.name,
+          status: 'abierta',
+          openingFloatCents,
+          openedBy: actor.fullName,
+          openedAt: now,
+          closedBy: null,
+          closedAt: null,
+          expectedCashCents: null,
+          declaredCashCents: null,
+          differenceCents: null,
+          closeNote: null,
+          movements: [],
+          postCloseAdjustments: [],
+        };
+
+        db.cashSessionsByBranch[branchId] = [session, ...sessions];
+        this.syncBranchCashRegisterOpenFlag(branchId);
+        this.store.persistAndAudit({
+          organizationId,
+          branchId,
+          actorUserId: actor.userId,
+          actorName: actor.fullName,
+          action: 'cash.session_opened',
+          targetType: 'cash_session',
+          targetId: session.id,
+          reason: `Apertura de ${register.name} con fondo inicial de $${(openingFloatCents / 100).toFixed(2)}`,
+        });
+
+        return { session: this.toSessionView(branchId, session) };
+      },
+    );
+  }
+
+  addMovement(
+    organizationId: string,
+    branchId: string,
+    sessionId: string,
+    input: AddCashMovementInput,
+    actor: { userId: string; fullName: string },
+  ): { session: CashSessionView; movement: CashMovement } {
+    const db = this.store.getRawDatabase();
+    const session = (db.cashSessionsByBranch[branchId] ?? []).find(
+      (s) => s.id === sessionId && s.organizationId === organizationId,
+    );
+    if (!session) throw new NotFoundException('Sesión de caja no encontrada.');
+    if (session.status !== 'abierta') {
+      throw new ConflictException(
+        'No se pueden registrar movimientos en una caja ya cerrada. Usa un ajuste post-cierre auditado.',
+      );
+    }
+
+    if (!VALID_MOVEMENT_TYPES.includes(input.type)) {
+      throw new BadRequestException('Tipo de movimiento de caja no válido.');
+    }
+
+    const amountCents = Math.round(Number(input.amountCents));
+    if (!Number.isFinite(amountCents) || amountCents <= 0) {
+      throw new BadRequestException('El monto del movimiento debe ser mayor a $0.00.');
+    }
+
+    const reason = (input.reason ?? '').trim();
+    if (reason.length < 3) {
+      throw new BadRequestException(
+        'Indica un motivo claro (mínimo 3 caracteres) para el movimiento de caja.',
+      );
+    }
+
+    const movement: CashMovement = {
+      id: `cmov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      organizationId,
+      branchId,
+      cashSessionId: session.id,
+      type: input.type,
+      amountCents,
+      reason,
+      createdBy: actor.fullName,
+      createdAt: new Date().toISOString(),
+    };
+
+    session.movements.push(movement);
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: `cash.movement_${input.type}`,
+      targetType: 'cash_session',
+      targetId: session.id,
+      reason: `${input.type}: $${(amountCents / 100).toFixed(2)} — ${reason}`,
+    });
+
+    return {
+      session: this.toSessionView(branchId, session),
+      movement,
+    };
+  }
+
+  payOrder(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    input: PayOrderInput,
+    actor: { userId: string; fullName: string },
+    idempotencyKey?: string,
+  ): {
+    orderId: string;
+    paymentStatus: 'pendiente' | 'parcial' | 'pagado';
+    balanceDueCents: number;
+    changeTotalCents: number;
+    createdPayments: OrderPaymentEntry[];
+    ticket: SaleTicketView;
+  } {
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada en tu empresa.');
+
+    return this.executeIdempotent(
+      organizationId,
+      `cash.pay.${branchId}.${orderId}`,
+      idempotencyKey,
+      input,
+      () => {
+        const db = this.store.getRawDatabase();
+        const order = (db.ordersByBranch[branchId] ?? []).find(
+          (o) => o.id === orderId && o.organizationId === organizationId,
+        );
+        if (!order) throw new NotFoundException('Pedido no encontrado.');
+        if (order.elaborationStatus === 'cancelado') {
+          throw new ConflictException('No se puede cobrar un pedido cancelado.');
+        }
+
+        const session = (db.cashSessionsByBranch[branchId] ?? []).find(
+          (s) => s.id === input.cashSessionId && s.organizationId === organizationId,
+        );
+        if (!session || session.status !== 'abierta') {
+          throw new BadRequestException(
+            'Debes abrir una caja en esta sucursal antes de registrar cobros.',
+          );
+        }
+
+        if (!Array.isArray(input.payments) || input.payments.length === 0) {
+          throw new BadRequestException('Agrega al menos una línea de pago.');
+        }
+
+        // Aplicar descuento opcional si el pedido aún no está pagado
+        if (
+          order.paymentStatus !== 'pagado' &&
+          (input.discountCents !== undefined || input.appliedBenefit !== undefined)
+        ) {
+          if (input.appliedBenefit !== undefined) {
+            order.appliedBenefit = input.appliedBenefit;
+          }
+          if (input.discountCents !== undefined) {
+            const d = Math.max(0, Math.round(Number(input.discountCents) || 0));
+            order.discountCents = d;
+          }
+        }
+
+        const totalDueCents = calculatePersistedOrderTotalCents(order);
+        const existingPayments = (db.paymentsByBranch[branchId] ?? []).filter(
+          (p) => p.orderId === order.id,
+        );
+        const existingRefunds = (db.refundsByBranch[branchId] ?? []).filter(
+          (r) => r.orderId === order.id,
+        );
+        const alreadyPaidCents = existingPayments.reduce(
+          (sum, p) => sum + p.amountAppliedCents,
+          0,
+        );
+        const alreadyRefundedCents = existingRefunds.reduce(
+          (sum, r) => sum + r.amountCents,
+          0,
+        );
+        const currentBalanceCents = Math.max(
+          0,
+          totalDueCents - (alreadyPaidCents - alreadyRefundedCents),
+        );
+
+        if (order.paymentStatus === 'pagado' || currentBalanceCents <= 0) {
+          throw new ConflictException(
+            `El pedido ${order.folio} ya fue liquidado. Se bloqueó el doble cobro.`,
+          );
+        }
+
+        let totalAppliedNowCents = 0;
+        let changeTotalCents = 0;
+        const now = new Date().toISOString();
+        const createdPayments: OrderPaymentEntry[] = [];
+
+        for (const line of input.payments) {
+          if (!VALID_METHODS.includes(line.method)) {
+            throw new BadRequestException(`Método de pago no válido: ${String(line.method)}`);
+          }
+          const amountAppliedCents = Math.round(Number(line.amountAppliedCents));
+          const tipCents = Math.max(0, Math.round(Number(line.tipCents ?? 0)));
+          if (!Number.isFinite(amountAppliedCents) || amountAppliedCents <= 0) {
+            throw new BadRequestException('Cada pago debe aplicar un monto mayor a $0.00.');
+          }
+
+          let externalReference: string | null = null;
+          if (line.method === 'tarjeta_externa') {
+            externalReference = (line.externalReference ?? '').trim();
+            if (externalReference.length < 3) {
+              throw new BadRequestException(
+                'Para «Tarjeta externa (manual)» es obligatorio capturar el folio o referencia de la terminal (mín. 3 caracteres).',
+              );
+            }
+          } else if (line.method === 'transferencia') {
+            externalReference = (line.externalReference ?? '').trim() || null;
+          }
+
+          let tenderedCents = amountAppliedCents + tipCents;
+          let changeCents = 0;
+          if (line.method === 'efectivo') {
+            tenderedCents =
+              line.tenderedCents !== undefined
+                ? Math.round(Number(line.tenderedCents))
+                : amountAppliedCents + tipCents;
+            if (tenderedCents < amountAppliedCents + tipCents) {
+              throw new BadRequestException(
+                'El efectivo recibido es menor al monto a cobrar más propina.',
+              );
+            }
+            changeCents = tenderedCents - (amountAppliedCents + tipCents);
+          }
+
+          totalAppliedNowCents += amountAppliedCents;
+          changeTotalCents += changeCents;
+
+          createdPayments.push({
+            id: `pay-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            organizationId,
+            branchId,
+            orderId: order.id,
+            orderFolio: order.folio,
+            cashSessionId: session.id,
+            method: line.method,
+            confirmationSource: 'manual',
+            externalReference,
+            amountAppliedCents,
+            tenderedCents,
+            changeCents,
+            tipCents,
+            createdBy: actor.fullName,
+            createdAt: now,
+          });
+        }
+
+        if (totalAppliedNowCents > currentBalanceCents) {
+          throw new ConflictException(
+            `El monto aplicado ($${(totalAppliedNowCents / 100).toFixed(2)}) excede el saldo pendiente ($${(currentBalanceCents / 100).toFixed(2)}).`,
+          );
+        }
+
+        db.paymentsByBranch[branchId] = [
+          ...(db.paymentsByBranch[branchId] ?? []),
+          ...createdPayments,
+        ];
+
+        const newBalanceCents = currentBalanceCents - totalAppliedNowCents;
+        order.paymentStatus = newBalanceCents === 0 ? 'pagado' : 'parcial';
+        order.version += 1;
+        order.updatedAt = now;
+
+        // Si quedó pagado y es mesa, liberar mesa en el salón
+        if (order.paymentStatus === 'pagado' && order.channel === 'mesa') {
+          const floor = db.floorsByBranch[branchId];
+          if (floor) {
+            const table = floor.tables.find(
+              (t) => t.id === order.tableId || t.number === order.tableNumber,
+            );
+            if (table) {
+              table.status = 'libre';
+              table.guests = 0;
+              table.waiterName = null;
+              table.elapsedMinutes = null;
+              table.orderItems = [];
+              table.discountCents = 0;
+              table.appliedBenefit = null;
+              table.tipCents = 0;
+              table.updatedAt = now;
+            }
+          }
+        }
+
+        const tipsSummary = createdPayments.reduce((s, p) => s + p.tipCents, 0);
+        this.store.persistAndAudit({
+          organizationId,
+          branchId,
+          actorUserId: actor.userId,
+          actorName: actor.fullName,
+          action: 'cash.order_paid',
+          targetType: 'order',
+          targetId: order.id,
+          reason: `Cobro en ${order.folio}: $${(totalAppliedNowCents / 100).toFixed(2)} aplicado${tipsSummary > 0 ? ` + $${(tipsSummary / 100).toFixed(2)} propina` : ''} (${order.paymentStatus})`,
+        });
+
+        return {
+          orderId: order.id,
+          paymentStatus: order.paymentStatus,
+          balanceDueCents: newBalanceCents,
+          changeTotalCents,
+          createdPayments,
+          ticket: this.getOrderTicket(organizationId, branchId, order.id),
+        };
+      },
+    );
+  }
+
+  refundOrder(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    input: RefundOrderInput,
+    actor: { userId: string; fullName: string; role: MembershipRole },
+    idempotencyKey?: string,
+  ): { refund: OrderRefundEntry; ticket: SaleTicketView } {
+    const canAuthorize =
+      actor.role === 'owner' ||
+      actor.role === 'manager' ||
+      input.managerPin === '1234';
+    if (!canAuthorize) {
+      throw new ForbiddenException(
+        'Solo Dueño o Gerente (o PIN de autorización) pueden emitir reembolsos.',
+      );
+    }
+
+    return this.executeIdempotent(
+      organizationId,
+      `cash.refund.${branchId}.${orderId}`,
+      idempotencyKey,
+      input,
+      () => {
+        const db = this.store.getRawDatabase();
+        const order = (db.ordersByBranch[branchId] ?? []).find(
+          (o) => o.id === orderId && o.organizationId === organizationId,
+        );
+        if (!order) throw new NotFoundException('Pedido no encontrado.');
+
+        const session = (db.cashSessionsByBranch[branchId] ?? []).find(
+          (s) => s.id === input.cashSessionId && s.organizationId === organizationId,
+        );
+        if (!session || session.status !== 'abierta') {
+          throw new BadRequestException(
+            'Se requiere una caja abierta para registrar el reembolso.',
+          );
+        }
+
+        if (!VALID_METHODS.includes(input.method)) {
+          throw new BadRequestException('Método de reembolso no válido.');
+        }
+
+        const amountCents = Math.round(Number(input.amountCents));
+        if (!Number.isFinite(amountCents) || amountCents <= 0) {
+          throw new BadRequestException('El monto del reembolso debe ser mayor a $0.00.');
+        }
+
+        const reason = (input.reason ?? '').trim();
+        if (reason.length < 3) {
+          throw new BadRequestException('Indica el motivo del reembolso (mín. 3 caracteres).');
+        }
+
+        const paidCents = (db.paymentsByBranch[branchId] ?? [])
+          .filter((p) => p.orderId === order.id)
+          .reduce((sum, p) => sum + p.amountAppliedCents, 0);
+        const alreadyRefundedCents = (db.refundsByBranch[branchId] ?? [])
+          .filter((r) => r.orderId === order.id)
+          .reduce((sum, r) => sum + r.amountCents, 0);
+        const refundableCents = Math.max(0, paidCents - alreadyRefundedCents);
+
+        if (amountCents > refundableCents) {
+          throw new ConflictException(
+            `El reembolso ($${(amountCents / 100).toFixed(2)}) excede el monto cobrado disponible ($${(refundableCents / 100).toFixed(2)}).`,
+          );
+        }
+
+        const refund: OrderRefundEntry = {
+          id: `ref-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          organizationId,
+          branchId,
+          orderId: order.id,
+          orderFolio: order.folio,
+          cashSessionId: session.id,
+          method: input.method,
+          amountCents,
+          reason,
+          authorizedBy: actor.fullName,
+          createdAt: new Date().toISOString(),
+        };
+
+        db.refundsByBranch[branchId] = [
+          ...(db.refundsByBranch[branchId] ?? []),
+          refund,
+        ];
+
+        const netPaidAfter = paidCents - (alreadyRefundedCents + amountCents);
+        const totalDue = calculatePersistedOrderTotalCents(order);
+        order.paymentStatus =
+          netPaidAfter <= 0
+            ? 'pendiente'
+            : netPaidAfter >= totalDue
+              ? 'pagado'
+              : 'parcial';
+        order.version += 1;
+        order.updatedAt = refund.createdAt;
+
+        this.store.persistAndAudit({
+          organizationId,
+          branchId,
+          actorUserId: actor.userId,
+          actorName: actor.fullName,
+          action: 'cash.order_refunded',
+          targetType: 'order',
+          targetId: order.id,
+          reason: `Reembolso ${input.method} de $${(amountCents / 100).toFixed(2)} en ${order.folio}: ${reason}`,
+        });
+
+        return {
+          refund,
+          ticket: this.getOrderTicket(organizationId, branchId, order.id),
+        };
+      },
+    );
+  }
+
+  closeSessionBlind(
+    organizationId: string,
+    branchId: string,
+    sessionId: string,
+    input: CloseCashSessionInput,
+    actor: { userId: string; fullName: string },
+    idempotencyKey?: string,
+  ): { session: CashSessionView } {
+    return this.executeIdempotent(
+      organizationId,
+      `cash.close.${branchId}.${sessionId}`,
+      idempotencyKey,
+      input,
+      () => {
+        const db = this.store.getRawDatabase();
+        const session = (db.cashSessionsByBranch[branchId] ?? []).find(
+          (s) => s.id === sessionId && s.organizationId === organizationId,
+        );
+        if (!session) throw new NotFoundException('Sesión de caja no encontrada.');
+        if (session.status === 'cerrada') {
+          throw new ConflictException(
+            'Esta sesión de caja ya fue cerrada. Se bloqueó el cierre duplicado.',
+          );
+        }
+
+        const declaredCashCents = Math.round(Number(input.declaredCashCents));
+        if (!Number.isFinite(declaredCashCents) || declaredCashCents < 0) {
+          throw new BadRequestException(
+            'El efectivo contado declarado debe ser igual o mayor a $0.00.',
+          );
+        }
+
+        const { actualExpectedCashCents } = this.computeSessionTotals(
+          branchId,
+          session,
+          true,
+        );
+        const differenceCents = declaredCashCents - actualExpectedCashCents;
+        const now = new Date().toISOString();
+
+        session.status = 'cerrada';
+        session.closedBy = actor.fullName;
+        session.closedAt = now;
+        session.expectedCashCents = actualExpectedCashCents;
+        session.declaredCashCents = declaredCashCents;
+        session.differenceCents = differenceCents;
+        session.closeNote = (input.closeNote ?? '').trim() || null;
+
+        this.syncBranchCashRegisterOpenFlag(branchId);
+        this.store.persistAndAudit({
+          organizationId,
+          branchId,
+          actorUserId: actor.userId,
+          actorName: actor.fullName,
+          action: 'cash.session_closed',
+          targetType: 'cash_session',
+          targetId: session.id,
+          reason: `Arqueo ciego ${session.registerName}: esperado $${(actualExpectedCashCents / 100).toFixed(2)}, declarado $${(declaredCashCents / 100).toFixed(2)}, diferencia $${(differenceCents / 100).toFixed(2)}`,
+        });
+
+        return { session: this.toSessionView(branchId, session) };
+      },
+    );
+  }
+
+  addPostCloseAdjustment(
+    organizationId: string,
+    branchId: string,
+    sessionId: string,
+    input: PostCloseAdjustmentInput,
+    actor: { userId: string; fullName: string; role: MembershipRole },
+  ): { session: CashSessionView; adjustment: CashPostCloseAdjustment } {
+    if (actor.role !== 'owner' && actor.role !== 'manager') {
+      throw new ForbiddenException(
+        'Solo Dueño o Gerente pueden registrar ajustes auditados sobre un cierre confirmado.',
+      );
+    }
+
+    const db = this.store.getRawDatabase();
+    const session = (db.cashSessionsByBranch[branchId] ?? []).find(
+      (s) => s.id === sessionId && s.organizationId === organizationId,
+    );
+    if (!session) throw new NotFoundException('Sesión de caja no encontrada.');
+    if (session.status !== 'cerrada') {
+      throw new BadRequestException(
+        'Los ajustes post-cierre solo aplican a cierres ya confirmados.',
+      );
+    }
+
+    const deltaCents = Math.round(Number(input.deltaCents));
+    if (!Number.isFinite(deltaCents) || deltaCents === 0) {
+      throw new BadRequestException('El monto de ajuste debe ser distinto de $0.00.');
+    }
+    const reason = (input.reason ?? '').trim();
+    if (reason.length < 3) {
+      throw new BadRequestException(
+        'Indica un motivo obligatorio (mín. 3 caracteres) para el ajuste post-cierre.',
+      );
+    }
+
+    const adjustment: CashPostCloseAdjustment = {
+      id: `cadj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      organizationId,
+      branchId,
+      cashSessionId: session.id,
+      deltaCents,
+      reason,
+      authorizedBy: actor.fullName,
+      createdAt: new Date().toISOString(),
+    };
+
+    session.postCloseAdjustments.push(adjustment);
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'cash.post_close_adjustment',
+      targetType: 'cash_session',
+      targetId: session.id,
+      reason: `Ajuste post-cierre ${deltaCents > 0 ? '+' : ''}$${(deltaCents / 100).toFixed(2)}: ${reason}`,
+    });
+
+    return {
+      session: this.toSessionView(branchId, session),
+      adjustment,
+    };
+  }
+
+  getOrderTicket(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+  ): SaleTicketView {
+    const db = this.store.getRawDatabase();
+    const order = (db.ordersByBranch[branchId] ?? []).find(
+      (o) => o.id === orderId && o.organizationId === organizationId,
+    );
+    if (!order) throw new NotFoundException('Pedido no encontrado.');
+
+    const org = this.store.findOrganizationById(organizationId);
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    const payments = (db.paymentsByBranch[branchId] ?? []).filter(
+      (p) => p.orderId === order.id,
+    );
+    const refunds = (db.refundsByBranch[branchId] ?? []).filter(
+      (r) => r.orderId === order.id,
+    );
+
+    const activeItems = order.items.filter((i) => i.elaborationStatus !== 'cancelado');
+    const subtotalCents = calculatePersistedOrderSubtotalCents(activeItems);
+    const netSalesTotalCents = calculatePersistedOrderTotalCents(order);
+    const discountCents = Math.max(0, subtotalCents - netSalesTotalCents);
+    const paidAppliedCents = payments.reduce((sum, p) => sum + p.amountAppliedCents, 0);
+    const refundedCents = refunds.reduce((sum, r) => sum + r.amountCents, 0);
+    const tipsTotalCents = payments.reduce((sum, p) => sum + p.tipCents, 0);
+    const changeTotalCents = payments.reduce((sum, p) => sum + p.changeCents, 0);
+    const balanceDueCents = Math.max(
+      0,
+      netSalesTotalCents - (paidAppliedCents - refundedCents),
+    );
+
+    return {
+      orderId: order.id,
+      folio: order.folio,
+      organizationName: org?.name ?? 'Mesa Norte',
+      branchName: branch?.name ?? branchId,
+      channelLabel: ORDER_CHANNEL_LABELS[order.channel],
+      tableNumber: order.tableNumber,
+      waiterName: order.waiterName,
+      subtotalCents,
+      discountCents,
+      netSalesTotalCents,
+      tipsTotalCents,
+      grandTotalWithTipsCents: netSalesTotalCents + tipsTotalCents,
+      paidAppliedCents,
+      refundedCents,
+      balanceDueCents,
+      changeTotalCents,
+      paymentStatus: order.paymentStatus,
+      items: activeItems.map((i) => ({
+        name: i.name,
+        quantity: i.quantity,
+        unitPriceCents: i.unitPriceCents,
+        lineTotalCents: i.unitPriceCents * i.quantity,
+        note: i.note,
+      })),
+      payments,
+      refunds,
+      generatedAt: new Date().toISOString(),
+    };
+  }
+}

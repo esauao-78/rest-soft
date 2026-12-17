@@ -1,9 +1,15 @@
 import type {
   ApiErrorBody,
+  AppliedBenefit,
   AuditLogEntry,
   BranchFloorResponse,
   BranchOperationalConfig,
   BranchSummary,
+  CashMovement,
+  CashMovementType,
+  CashPostCloseAdjustment,
+  CashRegisterConfig,
+  CashSessionView,
   CatalogCategory,
   CatalogProduct,
   CsvImportCommitResponse,
@@ -20,9 +26,13 @@ import type {
   OnboardingState,
   OrderChannel,
   OrderCustomerInfo,
+  OrderPaymentEntry,
+  OrderRefundEntry,
   OrganizationSummary,
+  PaymentMethod,
   PersistedOrder,
   PrepAreaConfig,
+  SaleTicketView,
   SalesChannel,
   SessionContext,
   SplitPart,
@@ -510,5 +520,151 @@ export const apiClient = {
     const token = getStoredToken();
     if (!token) return null;
     return `${API_BASE}/branches/${encodeURIComponent(branchId)}/kds/stream?token=${encodeURIComponent(token)}`;
+  },
+
+  getCashState(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      branchId: string;
+      registers: CashRegisterConfig[];
+      openSessions: CashSessionView[];
+      closedSessions: CashSessionView[];
+      payments: OrderPaymentEntry[];
+      refunds: OrderRefundEntry[];
+    }>(`/branches/${encodeURIComponent(branchId)}/cash`);
+  },
+
+  openCashSession(
+    branchId: string,
+    payload: { registerId: string; openingFloatCents: number },
+    idempotencyKey?: string,
+  ) {
+    return apiFetch<{ requestId: string; session: CashSessionView }>(
+      `/branches/${encodeURIComponent(branchId)}/cash/sessions`,
+      {
+        method: 'POST',
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  addCashMovement(
+    branchId: string,
+    sessionId: string,
+    payload: { type: CashMovementType; amountCents: number; reason: string },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      session: CashSessionView;
+      movement: CashMovement;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/cash/sessions/${encodeURIComponent(sessionId)}/movements`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  closeCashSession(
+    branchId: string,
+    sessionId: string,
+    payload: { declaredCashCents: number; closeNote?: string },
+    idempotencyKey?: string,
+  ) {
+    return apiFetch<{ requestId: string; session: CashSessionView }>(
+      `/branches/${encodeURIComponent(branchId)}/cash/sessions/${encodeURIComponent(sessionId)}/close`,
+      {
+        method: 'POST',
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  addCashPostCloseAdjustment(
+    branchId: string,
+    sessionId: string,
+    payload: { deltaCents: number; reason: string },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      session: CashSessionView;
+      adjustment: CashPostCloseAdjustment;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/cash/sessions/${encodeURIComponent(sessionId)}/adjustments`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  payOrder(
+    branchId: string,
+    orderId: string,
+    payload: {
+      cashSessionId: string;
+      payments: Array<{
+        method: PaymentMethod;
+        amountAppliedCents: number;
+        tenderedCents?: number;
+        tipCents?: number;
+        externalReference?: string | null;
+      }>;
+      discountCents?: number;
+      appliedBenefit?: AppliedBenefit | null;
+    },
+    idempotencyKey?: string,
+  ) {
+    return apiFetch<{
+      requestId: string;
+      orderId: string;
+      paymentStatus: 'pendiente' | 'parcial' | 'pagado';
+      balanceDueCents: number;
+      changeTotalCents: number;
+      createdPayments: OrderPaymentEntry[];
+      ticket: SaleTicketView;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/payments`,
+      {
+        method: 'POST',
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  refundOrder(
+    branchId: string,
+    orderId: string,
+    payload: {
+      cashSessionId: string;
+      method: PaymentMethod;
+      amountCents: number;
+      reason: string;
+      managerPin?: string;
+    },
+    idempotencyKey?: string,
+  ) {
+    return apiFetch<{
+      requestId: string;
+      refund: OrderRefundEntry;
+      ticket: SaleTicketView;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/refunds`,
+      {
+        method: 'POST',
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  getOrderTicket(branchId: string, orderId: string) {
+    return apiFetch<{ requestId: string; ticket: SaleTicketView }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/ticket`,
+    );
   },
 };

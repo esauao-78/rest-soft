@@ -1,0 +1,158 @@
+export type PaymentMethod = 'efectivo' | 'tarjeta_externa' | 'transferencia';
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  efectivo: 'Efectivo',
+  tarjeta_externa: 'Tarjeta externa (manual)',
+  transferencia: 'Transferencia',
+};
+
+export type PaymentConfirmationSource = 'manual' | 'automatica';
+
+export type CashSessionStatus = 'abierta' | 'cerrada';
+
+export type CashMovementType = 'ingreso' | 'retiro' | 'gasto_caja';
+
+export const CASH_MOVEMENT_LABELS: Record<CashMovementType, string> = {
+  ingreso: 'Ingreso de efectivo',
+  retiro: 'Retiro de efectivo',
+  gasto_caja: 'Gasto de caja',
+};
+
+export interface CashMovement {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  cashSessionId: string;
+  type: CashMovementType;
+  amountCents: number;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface OrderPaymentEntry {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  orderId: string;
+  orderFolio: string;
+  cashSessionId: string;
+  method: PaymentMethod;
+  /** Distingue registro manual de tarjeta externa frente a confirmación bancaria automática */
+  confirmationSource: PaymentConfirmationSource;
+  /** Referencia obligatoria cuando method === 'tarjeta_externa' */
+  externalReference: string | null;
+  /** Monto aplicado al saldo de la venta (sin propina) en centavos MXN */
+  amountAppliedCents: number;
+  /** Efectivo recibido del cliente (solo aplica en efectivo) */
+  tenderedCents: number;
+  /** Cambio entregado al cliente (tenderedCents - (amountAppliedCents + tipCents)) */
+  changeCents: number;
+  /** Propina voluntaria registrada aparte; NUNCA suma a ventas netas */
+  tipCents: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface OrderRefundEntry {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  orderId: string;
+  orderFolio: string;
+  cashSessionId: string;
+  method: PaymentMethod;
+  amountCents: number;
+  reason: string;
+  authorizedBy: string;
+  createdAt: string;
+}
+
+export interface CashPostCloseAdjustment {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  cashSessionId: string;
+  /** Delta en centavos MXN (+ o -) auditado sobre un cierre ya confirmado */
+  deltaCents: number;
+  reason: string;
+  authorizedBy: string;
+  createdAt: string;
+}
+
+export interface CashSessionTotals {
+  /** Ventas netas cobradas (EXCLUYE propinas voluntarias) */
+  netSalesCents: number;
+  /** Propinas voluntarias acumuladas aparte */
+  tipsCents: number;
+  cashPaymentsCents: number;
+  externalCardPaymentsCents: number;
+  transferPaymentsCents: number;
+  ingresosCents: number;
+  retirosCents: number;
+  gastosCajaCents: number;
+  cashRefundsCents: number;
+  otherRefundsCents: number;
+  /** Efectivo esperado en caja física (solo se revela al cerrar para garantizar arqueo ciego) */
+  expectedCashCents: number | null;
+}
+
+export interface CashSession {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  registerId: string;
+  registerName: string;
+  status: CashSessionStatus;
+  openingFloatCents: number;
+  openedBy: string;
+  openedAt: string;
+  closedBy: string | null;
+  closedAt: string | null;
+  /** Solo presente tras confirmar el arqueo ciego */
+  expectedCashCents: number | null;
+  declaredCashCents: number | null;
+  /** declaredCashCents - expectedCashCents (negativo = faltante, positivo = sobrante) */
+  differenceCents: number | null;
+  closeNote: string | null;
+  movements: CashMovement[];
+  postCloseAdjustments: CashPostCloseAdjustment[];
+}
+
+export interface CashSessionView extends CashSession {
+  /** Totales calculados; expectedCashCents viene en null mientras status === 'abierta' (arqueo ciego) */
+  totals: CashSessionTotals;
+}
+
+export interface SaleTicketView {
+  orderId: string;
+  folio: string;
+  organizationName: string;
+  branchName: string;
+  channelLabel: string;
+  tableNumber: number | null;
+  waiterName: string;
+  subtotalCents: number;
+  discountCents: number;
+  /** Total de ventas netas (sin propina) */
+  netSalesTotalCents: number;
+  /** Propina voluntaria total */
+  tipsTotalCents: number;
+  /** Total desembolsado por el cliente (netSalesTotalCents + tipsTotalCents) */
+  grandTotalWithTipsCents: number;
+  paidAppliedCents: number;
+  refundedCents: number;
+  balanceDueCents: number;
+  changeTotalCents: number;
+  paymentStatus: 'pendiente' | 'parcial' | 'pagado';
+  items: Array<{
+    name: string;
+    quantity: number;
+    unitPriceCents: number;
+    lineTotalCents: number;
+    note: string;
+  }>;
+  payments: OrderPaymentEntry[];
+  refunds: OrderRefundEntry[];
+  generatedAt: string;
+}

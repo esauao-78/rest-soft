@@ -15,6 +15,7 @@ import {
   Send,
   Split,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -392,6 +393,13 @@ export default function PedidosComandasPage() {
           >
             <Monitor className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">Cocina KDS</span>
+          </Link>
+          <Link
+            href="/operacion/caja"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/25"
+          >
+            <Wallet className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Caja</span>
           </Link>
           <button
             type="button"

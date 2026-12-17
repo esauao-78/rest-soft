@@ -3,6 +3,7 @@ import type {
   AuthUserProfile,
   BranchOperationalConfig,
   BranchSummary,
+  CashSession,
   CatalogCategory,
   CatalogProduct,
   DemoCoupon,
@@ -13,6 +14,8 @@ import type {
   MemberRecord,
   ModifierGroup,
   OnboardingState,
+  OrderPaymentEntry,
+  OrderRefundEntry,
   OrganizationSummary,
   OutboxEvent,
   PersistedOrder,
@@ -41,6 +44,9 @@ export interface PersistedTenantDatabase {
   ordersByBranch: Record<string, PersistedOrder[]>;
   kdsTicketsByBranch: Record<string, KdsTicket[]>;
   notificationsByBranch: Record<string, WaiterNotification[]>;
+  cashSessionsByBranch: Record<string, CashSession[]>;
+  paymentsByBranch: Record<string, OrderPaymentEntry[]>;
+  refundsByBranch: Record<string, OrderRefundEntry[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];
@@ -628,6 +634,9 @@ export function createSeedDatabase(): PersistedTenantDatabase {
     idempotencyStore: {},
     kdsTicketsByBranch: {},
     notificationsByBranch: {},
+    cashSessionsByBranch: {},
+    paymentsByBranch: {},
+    refundsByBranch: {},
     outboxEvents: [],
     auditLogs,
   };
