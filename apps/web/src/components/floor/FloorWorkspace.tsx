@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BellRing,
+  Check,
   ChevronLeft,
   ChevronRight,
   HardDrive,
@@ -12,6 +13,7 @@ import {
   LayoutGrid,
   List,
   MapPin,
+  Pencil,
   RotateCcw,
   Search,
   User,
@@ -26,6 +28,8 @@ import {
   type FloorDataSource,
   type FloorState,
   type ProductCatalogItem,
+  type TableShape,
+  type TableSize,
   type TableStatus,
 } from '@mesa-norte/contracts';
 import { defaultFloorDataSource } from '@/lib/floor-data-source';
@@ -33,19 +37,25 @@ import {
   addProductToTable,
   changeOrderItemQuantity,
   countTablesByStatus,
+  createTableAtCell,
+  deleteFreeTable,
   getAttentionTables,
+  getNextAvailableTableNumber,
   openTable,
   releaseTableToFree,
   removeOrderItem,
   reopenTableToOccupied,
   requestCheck,
   updateOrderItemNote,
+  updateTableConfig,
   updateTableGuests,
 } from '@/lib/floor-actions';
 import { TABLE_STATUS_META } from './status-meta';
 import { TableCard } from './TableCard';
 import { AttentionPanel } from './AttentionPanel';
 import { TableDetailPanel } from './TableDetailPanel';
+import { FloorGridCanvas, type SelectedEmptyCell } from './FloorGridCanvas';
+import { TableConfigPanel } from './TableConfigPanel';
 import { GuideModal, ResetConfirmModal } from './DemoModals';
 
 interface FloorWorkspaceProps {
@@ -64,7 +74,15 @@ export function FloorWorkspace({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('plano');
+  const [isEditMode, setIsEditMode] = useState(false);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [selectedEmptyCell, setSelectedEmptyCell] = useState<SelectedEmptyCell | null>(
+    null,
+  );
+  const [draftPreview, setDraftPreview] = useState<{
+    number: string;
+    shape: TableShape;
+  } | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isMobileAttentionOpen, setIsMobileAttentionOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -197,10 +215,77 @@ export function FloorWorkspace({
   }, [floorState, selectedTableId]);
 
   const handleSelectTable = useCallback((table: DiningTable) => {
+    setSelectedEmptyCell(null);
+    setDraftPreview(null);
     setSelectedTableId(table.id);
     setIsDrawerOpen(true);
     setIsMobileAttentionOpen(false);
   }, []);
+
+  const handleSelectEmptyCell = useCallback((cell: SelectedEmptyCell) => {
+    setSelectedTableId(null);
+    setSelectedEmptyCell(cell);
+    setIsDrawerOpen(true);
+    setIsMobileAttentionOpen(false);
+  }, []);
+
+  const handleCreateTable = useCallback(
+    (data: {
+      number: number;
+      areaId: AreaId;
+      shape: TableShape;
+      size: TableSize;
+    }): string | null => {
+      if (!floorState || !selectedEmptyCell) return 'Casilla no seleccionada.';
+      const res = createTableAtCell(floorState, {
+        ...data,
+        areaId: selectedEmptyCell.areaId,
+        gridCol: selectedEmptyCell.gridCol,
+        gridRow: selectedEmptyCell.gridRow,
+      });
+      if (!res.ok || !res.data) return res.error ?? 'No se pudo crear la mesa.';
+      commitState(res.data.state);
+      setSelectedEmptyCell(null);
+      setDraftPreview(null);
+      setSelectedTableId(res.data.created.id);
+      showToast(
+        `Mesa ${res.data.created.number} (${data.shape === 'round' ? 'Redonda' : 'Cuadrada'}) agregada al plano.`,
+      );
+      return null;
+    },
+    [floorState, selectedEmptyCell, commitState, showToast],
+  );
+
+  const handleUpdateTableConfig = useCallback(
+    (data: {
+      number: number;
+      areaId: AreaId;
+      shape: TableShape;
+      size: TableSize;
+    }): string | null => {
+      if (!floorState || !selectedTableId) return 'Mesa no seleccionada.';
+      const res = updateTableConfig(floorState, selectedTableId, data);
+      if (!res.ok || !res.data) return res.error ?? 'No se pudo actualizar la mesa.';
+      commitState(res.data);
+      showToast(`Mesa ${data.number} actualizada.`);
+      return null;
+    },
+    [floorState, selectedTableId, commitState, showToast],
+  );
+
+  const handleDeleteTable = useCallback(
+    (tableId: string): string | null => {
+      if (!floorState) return 'Estado no disponible.';
+      const res = deleteFreeTable(floorState, tableId);
+      if (!res.ok || !res.data) return res.error ?? 'No se pudo eliminar la mesa.';
+      commitState(res.data);
+      setSelectedTableId(null);
+      setIsDrawerOpen(false);
+      showToast('Mesa eliminada del plano.');
+      return null;
+    },
+    [floorState, commitState, showToast],
+  );
 
   const handleJumpToCrossZoneTable = useCallback((table: DiningTable) => {
     setActiveArea(table.areaId);
@@ -306,6 +391,9 @@ export function FloorWorkspace({
     setShowResetModal(false);
     setSearchQuery('');
     setStatusFilter('todos');
+    setSelectedEmptyCell(null);
+    setDraftPreview(null);
+    setIsEditMode(false);
     showToast('Demostración restablecida al estado inicial.');
   }, [dataSource, showToast]);
 
@@ -326,37 +414,97 @@ export function FloorWorkspace({
     );
   }
 
-  const renderDetailOrAttention = (isMobileSheet = false) =>
-    selectedTable ? (
-      <TableDetailPanel
-        table={selectedTable}
-        areaName={areaNameMap.get(selectedTable.areaId) ?? selectedTable.areaId}
-        catalog={floorState.catalog}
-        waiters={floorState.waiters}
-        isMobileSheet={isMobileSheet}
-        onClose={() => {
-          setIsDrawerOpen(false);
-          if (!isMobileSheet) {
-            setSelectedTableId(null);
-          }
-        }}
-        onOpenTable={handleOpenTable}
-        onUpdateGuests={handleUpdateGuests}
-        onAddProduct={handleAddProduct}
-        onChangeItemQty={handleChangeItemQty}
-        onRemoveItem={handleRemoveItem}
-        onUpdateItemNote={handleUpdateItemNote}
-        onRequestCheck={handleRequestCheck}
-        onReopenToOccupied={handleReopenToOccupied}
-        onReleaseTable={handleReleaseTable}
-      />
-    ) : (
+  const visibleTableIdSet = new Set(visibleTables.map((t) => t.id));
+  const nextSuggestedNumber = getNextAvailableTableNumber(floorState.tables);
+
+  const renderDetailOrAttention = (isMobileSheet = false) => {
+    if (selectedEmptyCell) {
+      return (
+        <TableConfigPanel
+          mode="create"
+          areas={floorState.areas}
+          initialNumber={nextSuggestedNumber}
+          initialAreaId={selectedEmptyCell.areaId}
+          initialShape="square"
+          initialSize="mediana"
+          gridPosition={{
+            gridRow: selectedEmptyCell.gridRow,
+            gridCol: selectedEmptyCell.gridCol,
+          }}
+          isMobileSheet={isMobileSheet}
+          onDraftChange={setDraftPreview}
+          onCancel={() => {
+            setSelectedEmptyCell(null);
+            setDraftPreview(null);
+            setIsDrawerOpen(false);
+          }}
+          onSave={handleCreateTable}
+        />
+      );
+    }
+
+    if (selectedTable && isEditMode) {
+      return (
+        <TableConfigPanel
+          mode="edit"
+          areas={floorState.areas}
+          initialNumber={selectedTable.number}
+          initialAreaId={selectedTable.areaId}
+          initialShape={selectedTable.shape}
+          initialSize={selectedTable.size}
+          editingTable={selectedTable}
+          gridPosition={{
+            gridRow: selectedTable.gridRow,
+            gridCol: selectedTable.gridCol,
+          }}
+          isMobileSheet={isMobileSheet}
+          onCancel={() => {
+            setIsDrawerOpen(false);
+            if (!isMobileSheet) {
+              setSelectedTableId(null);
+            }
+          }}
+          onSave={handleUpdateTableConfig}
+          onDelete={handleDeleteTable}
+        />
+      );
+    }
+
+    if (selectedTable) {
+      return (
+        <TableDetailPanel
+          table={selectedTable}
+          areaName={areaNameMap.get(selectedTable.areaId) ?? selectedTable.areaId}
+          catalog={floorState.catalog}
+          waiters={floorState.waiters}
+          isMobileSheet={isMobileSheet}
+          onClose={() => {
+            setIsDrawerOpen(false);
+            if (!isMobileSheet) {
+              setSelectedTableId(null);
+            }
+          }}
+          onOpenTable={handleOpenTable}
+          onUpdateGuests={handleUpdateGuests}
+          onAddProduct={handleAddProduct}
+          onChangeItemQty={handleChangeItemQty}
+          onRemoveItem={handleRemoveItem}
+          onUpdateItemNote={handleUpdateItemNote}
+          onRequestCheck={handleRequestCheck}
+          onReopenToOccupied={handleReopenToOccupied}
+          onReleaseTable={handleReleaseTable}
+        />
+      );
+    }
+
+    return (
       <AttentionPanel
         tables={floorState.tables}
         areas={floorState.areas}
         onSelectTable={handleSelectTable}
       />
     );
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-[#162A32]">
@@ -574,19 +722,19 @@ export function FloorWorkspace({
 
           {/* Controles: Zonas, Buscador y Alternador Plano/Lista */}
           <div className="space-y-3 border-b border-[#DFE5E8] bg-[#F6F7F9] px-3 py-3 sm:px-5">
-            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Selector Salón / Terraza / Todo el local */}
               <div
                 role="tablist"
                 aria-label="Zonas del restaurante"
-                className="flex flex-wrap gap-1.5 rounded-xl border border-[#DFE5E8] bg-white p-1"
+                className="flex shrink-0 flex-nowrap gap-1 rounded-xl border border-[#DFE5E8] bg-white p-1"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeArea === 'salon'}
                   onClick={() => setActiveArea('salon')}
-                  className={`min-h-[44px] flex-1 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors tabular-nums sm:flex-none ${
+                  className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors tabular-nums ${
                     activeArea === 'salon'
                       ? 'bg-[#103D40] text-white'
                       : 'text-[#162A32] hover:bg-[#F6F7F9]'
@@ -599,7 +747,7 @@ export function FloorWorkspace({
                   role="tab"
                   aria-selected={activeArea === 'terraza'}
                   onClick={() => setActiveArea('terraza')}
-                  className={`min-h-[44px] flex-1 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors tabular-nums sm:flex-none ${
+                  className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors tabular-nums ${
                     activeArea === 'terraza'
                       ? 'bg-[#103D40] text-white'
                       : 'text-[#162A32] hover:bg-[#F6F7F9]'
@@ -612,7 +760,7 @@ export function FloorWorkspace({
                   role="tab"
                   aria-selected={activeArea === 'todas'}
                   onClick={() => setActiveArea('todas')}
-                  className={`min-h-[44px] flex-1 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors tabular-nums sm:flex-none ${
+                  className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors tabular-nums ${
                     activeArea === 'todas'
                       ? 'bg-[#103D40] text-white'
                       : 'text-[#162A32] hover:bg-[#F6F7F9]'
@@ -623,8 +771,8 @@ export function FloorWorkspace({
               </div>
 
               {/* Buscador + Vista Plano/Lista */}
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div className="relative w-full sm:w-60">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <div className="relative w-full sm:w-44">
                   <Search
                     className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#48606A]"
                     aria-hidden="true"
@@ -633,7 +781,7 @@ export function FloorWorkspace({
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Buscar mesa (ej. 3, 10)..."
+                    placeholder="Buscar mesa..."
                     aria-label="Buscar mesa por número o responsable"
                     className="h-11 w-full rounded-xl border border-[#DFE5E8] bg-white pl-9 pr-9 text-sm text-[#162A32] placeholder:text-[#48606A]"
                   />
@@ -682,6 +830,38 @@ export function FloorWorkspace({
                     <span>Lista</span>
                   </button>
                 </div>
+                {/* Botón Editar plano / Salir de edición */}
+                <button
+                  type="button"
+                  aria-pressed={isEditMode}
+                  onClick={() => {
+                    const nextEdit = !isEditMode;
+                    setIsEditMode(nextEdit);
+                    if (nextEdit) {
+                      setViewMode('plano');
+                    } else {
+                      setSelectedEmptyCell(null);
+                      setDraftPreview(null);
+                    }
+                  }}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                    isEditMode
+                      ? 'border-[#BD400D] bg-[#BD400D] text-white hover:bg-[#9F350A]'
+                      : 'border-[#DFE5E8] bg-white text-[#162A32] hover:bg-[#F6F7F9]'
+                  }`}
+                >
+                  {isEditMode ? (
+                    <>
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                      <span>Salir de edición</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                      <span>Editar plano</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
 
@@ -809,40 +989,28 @@ export function FloorWorkspace({
                 </button>
               </div>
             ) : viewMode === 'plano' ? (
-              <div className="space-y-6">
+              <div className="space-y-5">
                 {(activeArea === 'todas'
                   ? floorState.areas
                   : floorState.areas.filter((a) => a.id === activeArea)
                 ).map((area) => {
-                  const areaTables = visibleTables.filter((t) => t.areaId === area.id);
-                  if (areaTables.length === 0) return null;
+                  const allAreaTables = floorState.tables.filter(
+                    (t) => t.areaId === area.id,
+                  );
 
                   return (
-                    <section key={area.id} aria-label={`Plano de ${area.name}`}>
-                      <div className="mb-3 flex items-center justify-between">
-                        <h2 className="text-sm font-bold uppercase tracking-wide text-[#48606A]">
-                          {area.name}
-                        </h2>
-                        <span className="text-xs text-[#48606A] tabular-nums">
-                          {areaTables.length}{' '}
-                          {areaTables.length === 1 ? 'mesa' : 'mesas'} · Posiciones fijas
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                        {areaTables.map((table) => (
-                          <TableCard
-                            key={table.id}
-                            table={table}
-                            areaName={area.name}
-                            selected={selectedTableId === table.id}
-                            viewMode="plano"
-                            showAreaBadge={activeArea === 'todas'}
-                            onSelect={handleSelectTable}
-                          />
-                        ))}
-                      </div>
-                    </section>
+                    <FloorGridCanvas
+                      key={area.id}
+                      area={area}
+                      allAreaTables={allAreaTables}
+                      visibleTableIds={visibleTableIdSet}
+                      selectedTableId={selectedTableId}
+                      selectedEmptyCell={selectedEmptyCell}
+                      draftPreview={draftPreview}
+                      isEditMode={isEditMode}
+                      onSelectTable={handleSelectTable}
+                      onSelectEmptyCell={handleSelectEmptyCell}
+                    />
                   );
                 })}
               </div>
@@ -869,7 +1037,13 @@ export function FloorWorkspace({
           aria-label="Detalle de mesa y atención"
           className="hidden w-[360px] shrink-0 border-l border-[#DFE5E8] bg-white xl:block"
         >
-          <div className="sticky top-16 h-[calc(100vh-4rem)]">
+          <div
+            className={`sticky top-16 ${
+              !floorState.branch.cashRegisterOpen && !dismissedCashNotice
+                ? 'h-[calc(100vh-6.5rem)]'
+                : 'h-[calc(100vh-4rem)]'
+            }`}
+          >
             {renderDetailOrAttention(false)}
           </div>
         </aside>
@@ -892,13 +1066,17 @@ export function FloorWorkspace({
         </div>
       )}
 
-      {/* DETALLE A PANTALLA COMPLETA EN CELULAR (< 768px) */}
-      {isDrawerOpen && selectedTable && (
+      {/* DETALLE / CONFIGURACIÓN A PANTALLA COMPLETA EN CELULAR (< 768px) */}
+      {isDrawerOpen && (selectedTable || selectedEmptyCell) && (
         <div
           className="fixed inset-0 z-40 bg-white md:hidden"
           role="dialog"
           aria-modal="true"
-          aria-label={`Detalle Mesa ${selectedTable.number}`}
+          aria-label={
+            selectedEmptyCell
+              ? 'Crear nueva mesa'
+              : `Detalle Mesa ${selectedTable?.number ?? ''}`
+          }
         >
           {renderDetailOrAttention(true)}
         </div>

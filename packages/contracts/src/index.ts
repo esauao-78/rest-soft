@@ -1,6 +1,8 @@
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 
-export type TableShape = 'square' | 'round' | 'rectangle';
+export type TableShape = 'square' | 'round';
+
+export type TableSize = 'chica' | 'mediana' | 'grande';
 
 export type AreaId = 'salon' | 'terraza';
 
@@ -54,7 +56,8 @@ export interface DiningTable {
   areaId: AreaId;
   capacity: number;
   shape: TableShape;
-  /** Posición fija en rejilla del plano (columnas 1-4, filas 1-3) */
+  size: TableSize;
+  /** Posición fija en rejilla del plano (columnas 1-6, filas 1-4) */
   gridCol: number;
   gridRow: number;
   status: TableStatus;

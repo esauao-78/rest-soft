@@ -4,9 +4,11 @@ import { createInitialDemoState } from './demo-seed';
 import {
   addProductToTable,
   countTablesByStatus,
+  createTableAtCell,
   openTable,
   requestCheck,
   updateOrderItemNote,
+  updateTableConfig,
 } from './floor-actions';
 import { LocalDemoDataSource } from './floor-data-source';
 
@@ -82,5 +84,46 @@ describe('Fase 01 · Datos iniciales y acciones del salón', () => {
     const resetMesa3 = resetState.tables.find((t) => t.number === 3)!;
     expect(resetMesa3.status).toBe('ocupada');
     expect(calculateOrderTotalCents(resetMesa3)).toBe(33500);
+  });
+
+  it('crea mesas cuadradas o redondas en casillas vacías y evita duplicados en la misma sala', () => {
+    const state = createInitialDemoState();
+    const createdRes = createTableAtCell(state, {
+      number: 21,
+      areaId: 'salon',
+      shape: 'round',
+      size: 'grande',
+      gridCol: 5,
+      gridRow: 1,
+    });
+
+    expect(createdRes.ok).toBe(true);
+    const created = createdRes.data!.created;
+    expect(created.number).toBe(21);
+    expect(created.shape).toBe('round');
+    expect(created.capacity).toBe(6);
+
+    const dupRes = createTableAtCell(createdRes.data!.state, {
+      number: 21,
+      areaId: 'salon',
+      shape: 'square',
+      size: 'chica',
+      gridCol: 6,
+      gridRow: 1,
+    });
+    expect(dupRes.ok).toBe(false);
+    expect(dupRes.error).toMatch(/Ya existe la mesa 21/i);
+
+    const editedRes = updateTableConfig(createdRes.data!.state, created.id, {
+      number: 22,
+      areaId: 'salon',
+      shape: 'square',
+      size: 'chica',
+    });
+    expect(editedRes.ok).toBe(true);
+    const updated = editedRes.data!.tables.find((t) => t.id === created.id)!;
+    expect(updated.number).toBe(22);
+    expect(updated.shape).toBe('square');
+    expect(updated.capacity).toBe(2);
   });
 });

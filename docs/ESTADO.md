@@ -38,6 +38,7 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
 3. **Fuente de datos local intercambiable:** `LocalDemoDataSource` persiste cambios en `localStorage` (`mesa-norte:floor:demo:v1`) e implementa `FloorDataSource`, lista para sustituirse en Fase 02 por la API REST `/api/v1` sin reescribir la UI.
 4. **Cero enlaces muertos:** La navegación solo expone las funciones activas de la Fase 01 (`Mesas`, `Guía rápida`, `Restablecer demo`). No hay indicadores ficticios de sincronización ni simulación de cobros.
 5. **Entorno local y comandos raíz:** Expuestos `pnpm dev`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` y `pnpm build`. Se incluyó `.env.example` sin secretos y Git local inicializado sin publicación remota.
+6. **Ajuste solicitado en revisión de Fase 01 (Plano en cuadrícula interactiva):** A solicitud del propietario, la vista `Plano` ahora renderiza una cuadrícula de celdas con formas reales (**Cuadrada** y **Redonda**) y tamaños (`Chica`, `Mediana`, `Grande`). Al seleccionar cualquier cuadrado vacío se abre el panel lateral para crear una nueva mesa con número, sala, forma y tamaño; el botón **«Editar plano»** permite editar o eliminar mesas libres existentes. Todo persiste en `localStorage` y se restablece con **«Restablecer demo»**.
 
 ## Errores encontrados y solucionados (Fase 01)
 

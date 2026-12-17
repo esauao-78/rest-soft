@@ -85,4 +85,36 @@ describe('FloorWorkspace · Prueba guiada Fase 01', () => {
       '$335.00',
     );
   });
+
+  it('permite seleccionar un cuadrado vacío en el plano y crear una mesa redonda nueva', async () => {
+    const user = userEvent.setup();
+    render(<FloorWorkspace dataSource={dataSource} />);
+
+    expect(await screen.findByText(/6 libres en el local/i)).toBeInTheDocument();
+
+    // Seleccionar casilla vacía (Salón, fila 1, columna 5)
+    const emptyCell = screen.getByRole('button', {
+      name: /Crear mesa en Salón, fila 1, columna 5/i,
+    });
+    await user.click(emptyCell);
+
+    // Cambiar número a 21 y elegir forma Redonda
+    const numInput = screen.getAllByLabelText(/Número/i)[0]!;
+    await user.clear(numInput);
+    await user.type(numInput, '21');
+
+    const roundRadio = screen.getAllByRole('radio', { name: /Redonda/i })[0]!;
+    await user.click(roundRadio);
+
+    // Guardar
+    const saveBtn = screen.getAllByRole('button', { name: /^Guardar$/i })[0]!;
+    await user.click(saveBtn);
+
+    // Verificar que aparece Mesa 21 con forma redonda en Salón y aumentan las libres a 7
+    expect(
+      screen.getAllByRole('button', { name: /Mesa 21, Salón, Libre, forma redonda/i })
+        .length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByText(/7 libres en el local/i)).toBeInTheDocument();
+  });
 });

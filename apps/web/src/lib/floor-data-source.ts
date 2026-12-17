@@ -1,7 +1,7 @@
 import type { FloorDataSource, FloorState } from '@mesa-norte/contracts';
 import { createInitialDemoState } from './demo-seed';
 
-export const DEMO_STORAGE_KEY = 'mesa-norte:floor:demo:v1';
+export const DEMO_STORAGE_KEY = 'mesa-norte:floor:demo:v2';
 
 /**
  * Fuente de datos local intercambiable para Fase 01.

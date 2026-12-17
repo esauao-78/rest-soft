@@ -4,6 +4,8 @@ import type {
   FloorState,
   OrderItem,
   ProductCatalogItem,
+  TableShape,
+  TableSize,
   TableStatus,
 } from '@mesa-norte/contracts';
 
@@ -255,4 +257,162 @@ export function releaseTableToFree(state: FloorState, tableId: string): FloorSta
     tipCents: 0,
     reservation: null,
   }));
+}
+
+export function sizeToDefaultCapacity(size: TableSize): number {
+  if (size === 'chica') return 2;
+  if (size === 'grande') return 6;
+  return 4;
+}
+
+export function getNextAvailableTableNumber(tables: readonly DiningTable[]): number {
+  if (tables.length === 0) return 1;
+  const maxNum = tables.reduce((max, t) => Math.max(max, t.number), 0);
+  return maxNum + 1;
+}
+
+export interface CreateTableInput {
+  number: number;
+  areaId: AreaId;
+  shape: TableShape;
+  size: TableSize;
+  gridCol: number;
+  gridRow: number;
+}
+
+export function createTableAtCell(
+  state: FloorState,
+  input: CreateTableInput,
+): ActionResult<{ state: FloorState; created: DiningTable }> {
+  if (!Number.isInteger(input.number) || input.number <= 0) {
+    return { ok: false, error: 'Ingresa un número de mesa válido mayor a cero.' };
+  }
+
+  const duplicateInArea = state.tables.some(
+    (t) => t.areaId === input.areaId && t.number === input.number,
+  );
+  if (duplicateInArea) {
+    return {
+      ok: false,
+      error: `Ya existe la mesa ${input.number} en esta sala. Elige otro número.`,
+    };
+  }
+
+  const cellOccupied = state.tables.some(
+    (t) =>
+      t.areaId === input.areaId &&
+      t.gridCol === input.gridCol &&
+      t.gridRow === input.gridRow,
+  );
+  if (cellOccupied) {
+    return {
+      ok: false,
+      error: 'Esa casilla ya tiene una mesa asignada.',
+    };
+  }
+
+  const now = new Date().toISOString();
+  const created: DiningTable = {
+    id: `mesa-${input.number}-${Date.now()}`,
+    number: input.number,
+    areaId: input.areaId,
+    capacity: sizeToDefaultCapacity(input.size),
+    shape: input.shape,
+    size: input.size,
+    gridCol: input.gridCol,
+    gridRow: input.gridRow,
+    status: 'libre',
+    guests: 0,
+    waiterName: null,
+    elapsedMinutes: null,
+    orderItems: [],
+    discountCents: 0,
+    tipCents: 0,
+    reservation: null,
+    updatedAt: now,
+  };
+
+  return {
+    ok: true,
+    data: {
+      created,
+      state: {
+        ...state,
+        tables: [...state.tables, created].sort((a, b) => a.number - b.number),
+      },
+    },
+  };
+}
+
+export interface UpdateTableConfigInput {
+  number: number;
+  areaId: AreaId;
+  shape: TableShape;
+  size: TableSize;
+}
+
+export function updateTableConfig(
+  state: FloorState,
+  tableId: string,
+  input: UpdateTableConfigInput,
+): ActionResult<FloorState> {
+  if (!Number.isInteger(input.number) || input.number <= 0) {
+    return { ok: false, error: 'Ingresa un número de mesa válido mayor a cero.' };
+  }
+
+  const target = state.tables.find((t) => t.id === tableId);
+  if (!target) {
+    return { ok: false, error: 'No se encontró la mesa.' };
+  }
+
+  const duplicateInArea = state.tables.some(
+    (t) => t.id !== tableId && t.areaId === input.areaId && t.number === input.number,
+  );
+  if (duplicateInArea) {
+    return {
+      ok: false,
+      error: `Ya existe la mesa ${input.number} en esa sala.`,
+    };
+  }
+
+  const nextState = updateTable(state, tableId, (table) => ({
+    ...table,
+    number: input.number,
+    areaId: input.areaId,
+    shape: input.shape,
+    size: input.size,
+    capacity: sizeToDefaultCapacity(input.size),
+  }));
+
+  return {
+    ok: true,
+    data: {
+      ...nextState,
+      tables: [...nextState.tables].sort((a, b) => a.number - b.number),
+    },
+  };
+}
+
+export function deleteFreeTable(
+  state: FloorState,
+  tableId: string,
+): ActionResult<FloorState> {
+  const target = state.tables.find((t) => t.id === tableId);
+  if (!target) {
+    return { ok: false, error: 'No se encontró la mesa.' };
+  }
+  if (target.status !== 'libre') {
+    return {
+      ok: false,
+      error: 'Solo puedes eliminar mesas que estén libres.',
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      ...state,
+      tables: state.tables.filter((t) => t.id !== tableId),
+    },
+  };
 }

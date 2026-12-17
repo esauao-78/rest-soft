@@ -30,12 +30,7 @@ export function TableCard({
   const totalCents = calculateOrderTotalCents(table);
   const hasOrder = table.status === 'ocupada' || table.status === 'cuenta_solicitada';
 
-  const shapeLabel =
-    table.shape === 'round'
-      ? 'Redonda'
-      : table.shape === 'rectangle'
-        ? 'Rectangular'
-        : 'Cuadrada';
+  const shapeLabel = table.shape === 'round' ? 'Redonda' : 'Cuadrada';
 
   if (viewMode === 'lista') {
     return (
