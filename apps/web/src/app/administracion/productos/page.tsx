@@ -6,8 +6,10 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  Clock,
   FileSpreadsheet,
   Layers,
+  Pencil,
   Plus,
   Search,
   SlidersHorizontal,
@@ -25,6 +27,7 @@ import {
   type SalesChannel,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+import { ProductEditorView } from '@/components/catalog/ProductEditorView';
 
 const SAMPLE_CSV = [
   'sku,nombre,categoria,precio,combo',
@@ -67,6 +70,10 @@ export default function ProductosCatalogoPage() {
   const [csvText, setCsvText] = useState(SAMPLE_CSV);
   const [csvPreview, setCsvPreview] = useState<CsvImportPreviewResponse | null>(null);
   const [csvResultMsg, setCsvResultMsg] = useState<string | null>(null);
+
+  // Editor completo de producto (estilo 2 columnas tras capturar/seleccionar producto)
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [savingProduct, setSavingProduct] = useState(false);
 
   // Panel Probador de Variantes y Extras
   const [testingProduct, setTestingProduct] = useState<CatalogProduct | null>(null);
@@ -192,11 +199,12 @@ export default function ProductosCatalogoPage() {
         : [];
 
     try {
-      await apiClient.createProduct(branchId, {
+      const createdRes = await apiClient.createProduct(branchId, {
         name: newName,
         sku: newSku || undefined,
         categoryId: newCategoryId,
         basePriceCents: baseCents,
+        platformMarkupPercent: Number.parseFloat(newPlatformPercent) || 30,
         costMode: newCostMode,
         costCents,
         branchChannelPrices,
@@ -212,10 +220,43 @@ export default function ProductosCatalogoPage() {
       setNewCostMode('manual');
       setNewCostPesos('');
       setNewIsCombo(false);
-      setNotice('Producto guardado en el catálogo.');
       await loadCatalog(branchId);
+      // Abrir automáticamente la ficha completa del producto recién capturado (foto, tiempo prep, stock, modificadores)
+      setEditingProductId(createdRes.product.id);
+      setNotice('Producto creado. Ahora puedes subir su foto, tiempo de preparación y extras.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo crear el producto.');
+    }
+  };
+
+  const handleSaveEditedProduct = async (payload: Partial<CatalogProduct>) => {
+    if (!branchId || !editingProductId) return;
+    setSavingProduct(true);
+    setError(null);
+    try {
+      await apiClient.updateProduct(branchId, editingProductId, payload);
+      await loadCatalog(branchId);
+      setEditingProductId(null);
+      setNotice('Cambios del producto guardados correctamente.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron guardar los cambios.');
+    } finally {
+      setSavingProduct(false);
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    if (!branchId) return;
+    setSavingProduct(true);
+    try {
+      await apiClient.deleteProduct(branchId, productId);
+      await loadCatalog(branchId);
+      setEditingProductId(null);
+      setNotice('Producto eliminado del catálogo.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar el producto.');
+    } finally {
+      setSavingProduct(false);
     }
   };
 
@@ -265,6 +306,26 @@ export default function ProductosCatalogoPage() {
       });
     }
   };
+
+  const editingProduct = editingProductId
+    ? products.find((p) => p.id === editingProductId) ?? null
+    : null;
+
+  if (editingProduct && branchId) {
+    return (
+      <ProductEditorView
+        product={editingProduct}
+        branchId={branchId}
+        categories={categories}
+        prepAreas={prepAreas}
+        allProducts={products}
+        saving={savingProduct}
+        onBack={() => setEditingProductId(null)}
+        onSave={handleSaveEditedProduct}
+        onDelete={handleDeleteProduct}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
@@ -428,24 +489,34 @@ export default function ProductosCatalogoPage() {
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-[#F0F3F5] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#48606A]">
-                            {product.sku}
-                          </span>
-                          <span className="text-[11px] font-semibold text-[#48606A]">
-                            {categoryMap.get(product.categoryId) ?? 'General'}
-                          </span>
-                          {product.isCombo && (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-[#F3EEFF] px-1.5 py-0.5 text-[10px] font-bold text-[#5B21B6]">
-                              <Layers className="h-3 w-3" aria-hidden="true" />
-                              Combo
+                      <div className="flex min-w-0 items-start gap-3">
+                        {product.imageUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={product.imageUrl}
+                            alt={product.name}
+                            className="h-14 w-14 shrink-0 rounded-xl border border-[#DFE5E8] object-cover"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-[#F0F3F5] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#48606A]">
+                              {product.sku}
                             </span>
-                          )}
+                            <span className="text-[11px] font-semibold text-[#48606A]">
+                              {categoryMap.get(product.categoryId) ?? 'General'}
+                            </span>
+                            {product.isCombo && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-[#F3EEFF] px-1.5 py-0.5 text-[10px] font-bold text-[#5B21B6]">
+                                <Layers className="h-3 w-3" aria-hidden="true" />
+                                Combo
+                              </span>
+                            )}
+                          </div>
+                          <h2 className="mt-1 text-base font-bold text-[#162A32]">
+                            {product.name}
+                          </h2>
                         </div>
-                        <h2 className="mt-1 text-base font-bold text-[#162A32]">
-                          {product.name}
-                        </h2>
                       </div>
 
                       <button
@@ -521,6 +592,13 @@ export default function ProductosCatalogoPage() {
                     </div>
 
                     <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-[#48606A]">
+                      {product.prepTimeMinutes !== null &&
+                        product.prepTimeMinutes !== undefined && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[#F0F7F7] px-2 py-0.5 font-semibold text-[#103D40] tabular-nums">
+                            <Clock className="h-3 w-3" aria-hidden="true" />
+                            {product.prepTimeMinutes} min prep.
+                          </span>
+                        )}
                       {product.variants.length > 0 && (
                         <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 font-medium">
                           {product.variants.length} variantes
@@ -547,22 +625,33 @@ export default function ProductosCatalogoPage() {
                       {product.available ? 'Disponible' : 'Agotado'}
                     </button>
 
-                    {(product.modifierGroups.length > 0 ||
-                      product.variants.length > 0) && (
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => {
-                          setTestingProduct(product);
-                          setSelectedVariantId(product.variants[0]?.id ?? null);
-                          setSelectedExtras([]);
-                          setSelectionValidation(null);
-                        }}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#103D40] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B2D30]"
+                        onClick={() => setEditingProductId(product.id)}
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#103D40]/30 bg-[#F0F7F7] px-2.5 py-1.5 text-xs font-bold text-[#103D40] hover:bg-[#E1EFEF]"
                       >
-                        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Probar extras</span>
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Configurar</span>
                       </button>
-                    )}
+
+                      {(product.modifierGroups.length > 0 ||
+                        product.variants.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTestingProduct(product);
+                            setSelectedVariantId(product.variants[0]?.id ?? null);
+                            setSelectedExtras([]);
+                            setSelectionValidation(null);
+                          }}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#103D40] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0B2D30]"
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Extras</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </article>
               );

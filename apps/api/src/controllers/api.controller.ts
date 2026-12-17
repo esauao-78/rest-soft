@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Headers,
@@ -237,6 +238,26 @@ export class ApiController {
     );
     if (!res.ok) throw new BadRequestException(res.error);
     return { requestId: req.requestId ?? 'req-prod-update', product: res.product };
+  }
+
+  @Delete('branches/:branchId/catalog/products/:productId')
+  deleteProduct(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('productId') productId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    const res = this.store.deleteProduct(
+      session.organization.id,
+      productId,
+      this.toActor(session),
+    );
+    if (!res.ok) throw new NotFoundException(res.error);
+    return { requestId: req.requestId ?? 'req-prod-delete', ok: true };
   }
 
   @Post('branches/:branchId/catalog/import-csv/preview')

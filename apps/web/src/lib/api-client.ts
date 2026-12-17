@@ -257,6 +257,13 @@ export const apiClient = {
     );
   },
 
+  deleteProduct(branchId: string, productId: string) {
+    return apiFetch<{ requestId: string; ok: boolean }>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/products/${encodeURIComponent(productId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
   previewCsvImport(branchId: string, csvText: string) {
     return apiFetch<CsvImportPreviewResponse>(
       `/branches/${encodeURIComponent(branchId)}/catalog/import-csv/preview`,

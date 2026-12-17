@@ -269,6 +269,18 @@ export class TenantStoreService {
       branchChannelPrices: input.branchChannelPrices ?? existing?.branchChannelPrices ?? [],
       description: input.description ?? existing?.description ?? '',
       imageUrl: input.imageUrl !== undefined ? input.imageUrl : (existing?.imageUrl ?? null),
+      prepTimeMinutes:
+        input.prepTimeMinutes !== undefined
+          ? input.prepTimeMinutes
+          : (existing?.prepTimeMinutes ?? null),
+      platformMarkupPercent:
+        input.platformMarkupPercent !== undefined
+          ? input.platformMarkupPercent
+          : (existing?.platformMarkupPercent ?? 30),
+      allowSellAlone: input.allowSellAlone ?? existing?.allowSellAlone ?? true,
+      onlineVisibility: input.onlineVisibility ?? existing?.onlineVisibility ?? 'by_category',
+      trackStock: input.trackStock ?? existing?.trackStock ?? false,
+      sellWithoutStock: input.sellWithoutStock ?? existing?.sellWithoutStock ?? true,
       isCombo: input.isCombo ?? existing?.isCombo ?? false,
       comboItems: input.comboItems ?? existing?.comboItems ?? [],
       isFavorite: input.isFavorite ?? existing?.isFavorite ?? false,
@@ -295,6 +307,31 @@ export class TenantStoreService {
     });
     this.saveToDisk(this.db);
     return { ok: true, product: nextProduct };
+  }
+
+  deleteProduct(
+    organizationId: string,
+    productId: string,
+    actor: { userId: string; fullName: string },
+  ): { ok: boolean; error?: string } {
+    const list = this.db.productsByOrg[organizationId] ?? [];
+    const target = list.find((p) => p.id === productId);
+    if (!target) {
+      return { ok: false, error: 'Producto no encontrado en tu catálogo.' };
+    }
+    this.db.productsByOrg[organizationId] = list.filter((p) => p.id !== productId);
+    this.appendAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'catalog.product_deleted',
+      targetType: 'product',
+      targetId: productId,
+      reason: `Producto eliminado: ${target.name} (${target.sku})`,
+    });
+    this.saveToDisk(this.db);
+    return { ok: true };
   }
 
   previewCsvImport(organizationId: string, csvText: string): CsvImportPreviewRow[] {
@@ -427,6 +464,12 @@ export class TenantStoreService {
           branchChannelPrices: [],
           description: 'Importado mediante CSV',
           imageUrl: null,
+          prepTimeMinutes: null,
+          platformMarkupPercent: 30,
+          allowSellAlone: true,
+          onlineVisibility: 'by_category',
+          trackStock: false,
+          sellWithoutStock: true,
           isCombo,
           comboItems: [],
           isFavorite: false,

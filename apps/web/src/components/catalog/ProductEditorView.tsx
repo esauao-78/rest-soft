@@ -1,0 +1,930 @@
+'use client';
+
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  ChefHat,
+  Clock,
+  ImagePlus,
+  Layers,
+  Plus,
+  Save,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  formatMxn,
+  resolveProductBasePriceCents,
+  type CatalogCategory,
+  type CatalogProduct,
+  type ModifierGroup,
+  type OnlineVisibility,
+  type PrepAreaConfig,
+  type ProductCostMode,
+} from '@mesa-norte/contracts';
+
+interface ProductEditorViewProps {
+  product: CatalogProduct;
+  branchId: string;
+  categories: readonly CatalogCategory[];
+  prepAreas: readonly PrepAreaConfig[];
+  allProducts: readonly CatalogProduct[];
+  saving: boolean;
+  onBack: () => void;
+  onSave: (payload: Partial<CatalogProduct>) => Promise<void>;
+  onDelete: (productId: string) => Promise<void>;
+}
+
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
+
+export function ProductEditorView({
+  product,
+  branchId,
+  categories,
+  prepAreas,
+  allProducts,
+  saving,
+  onBack,
+  onSave,
+  onDelete,
+}: ProductEditorViewProps) {
+  const initialPlatformCents = resolveProductBasePriceCents(
+    product,
+    branchId,
+    'domicilio',
+  );
+  const hasExplicitPlatformPrice = product.branchChannelPrices.some(
+    (p) => p.branchId === branchId && p.channel === 'domicilio',
+  );
+
+  // Detalles básicos
+  const [name, setName] = useState(product.name);
+  const [sku, setSku] = useState(product.sku);
+  const [categoryId, setCategoryId] = useState(product.categoryId);
+  const [basePricePesos, setBasePricePesos] = useState(
+    String((product.basePriceCents / 100).toFixed(2).replace(/\.00$/, '')),
+  );
+  const [platformPercent, setPlatformPercent] = useState(
+    String(product.platformMarkupPercent ?? 30),
+  );
+  const [platformPricePesos, setPlatformPricePesos] = useState(
+    hasExplicitPlatformPrice
+      ? String((initialPlatformCents / 100).toFixed(2).replace(/\.00$/, ''))
+      : String(
+          Math.round(
+            (product.basePriceCents / 100) *
+              (1 + (product.platformMarkupPercent ?? 30) / 100),
+          ),
+        ),
+  );
+  const [costMode, setCostMode] = useState<ProductCostMode>(product.costMode);
+  const [costPesos, setCostPesos] = useState(
+    product.costCents !== null && product.costCents !== undefined
+      ? String((product.costCents / 100).toFixed(2).replace(/\.00$/, ''))
+      : '',
+  );
+  const [prepAreaId, setPrepAreaId] = useState(product.prepAreaId ?? '');
+
+  // Venta y visibilidad menú en línea
+  const [allowSellAlone, setAllowSellAlone] = useState(product.allowSellAlone);
+  const [onlineVisibility, setOnlineVisibility] = useState<OnlineVisibility>(
+    product.onlineVisibility,
+  );
+  const [description, setDescription] = useState(product.description);
+  const [imageUrl, setImageUrl] = useState<string | null>(product.imageUrl);
+  const [imageError, setImageError] = useState<string | null>(null);
+
+  // Stock y Monitor de cocina (KDS)
+  const [trackStock, setTrackStock] = useState(product.trackStock);
+  const [sellWithoutStock, setSellWithoutStock] = useState(product.sellWithoutStock);
+  const [prepTimeMinutes, setPrepTimeMinutes] = useState(
+    product.prepTimeMinutes !== null && product.prepTimeMinutes !== undefined
+      ? String(product.prepTimeMinutes)
+      : '',
+  );
+
+  // Personalización derecha: Productos asociados (combo) y Grupos modificadores
+  const [isCombo, setIsCombo] = useState(product.isCombo);
+  const [comboItems, setComboItems] = useState<string[]>(product.comboItems);
+  const [associateProductName, setAssociateProductName] = useState('');
+
+  const [modifierGroups, setModifierGroups] = useState<ModifierGroup[]>(
+    product.modifierGroups,
+  );
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupRequired, setNewGroupRequired] = useState(false);
+  const [newGroupMax, setNewGroupMax] = useState('2');
+  const [newOptionDrafts, setNewOptionDrafts] = useState<
+    Record<string, { name: string; price: string }>
+  >({});
+
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setImageError(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setImageError('Formato no soportado. Usa JPG, PNG o WebP.');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setImageError('La imagen supera el límite de 2 MB.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAddModifierGroup = () => {
+    const clean = newGroupName.trim();
+    if (clean.length < 2) return;
+    const maxSelect = Math.max(1, Number.parseInt(newGroupMax, 10) || 1);
+    const created: ModifierGroup = {
+      id: `grp-${Date.now().toString(36)}`,
+      name: clean,
+      required: newGroupRequired,
+      minSelect: newGroupRequired ? 1 : 0,
+      maxSelect,
+      options: [],
+    };
+    setModifierGroups((prev) => [...prev, created]);
+    setNewGroupName('');
+    setNewGroupRequired(false);
+    setNewGroupMax('2');
+  };
+
+  const handleAddOptionToGroup = (groupId: string) => {
+    const draft = newOptionDrafts[groupId];
+    const optName = draft?.name?.trim() ?? '';
+    if (optName.length < 1) return;
+    const pricePesos = Number.parseFloat(draft?.price || '0');
+    const priceCents =
+      !Number.isNaN(pricePesos) && pricePesos > 0 ? Math.round(pricePesos * 100) : 0;
+
+    setModifierGroups((prev) =>
+      prev.map((g) =>
+        g.id === groupId
+          ? {
+              ...g,
+              options: [
+                ...g.options,
+                {
+                  id: `opt-${Date.now().toString(36)}-${g.options.length + 1}`,
+                  name: optName,
+                  priceCents,
+                  available: true,
+                },
+              ],
+            }
+          : g,
+      ),
+    );
+    setNewOptionDrafts((prev) => ({ ...prev, [groupId]: { name: '', price: '' } }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const baseCents = Math.max(0, Math.round(Number.parseFloat(basePricePesos || '0') * 100));
+    const platPesos = Number.parseFloat(platformPricePesos);
+    const pctNum = Number.parseFloat(platformPercent);
+    const parsedCost = Number.parseFloat(costPesos);
+    const parsedPrep = Number.parseInt(prepTimeMinutes, 10);
+
+    const otherChannelPrices = product.branchChannelPrices.filter(
+      (p) => !(p.branchId === branchId && p.channel === 'domicilio'),
+    );
+    const nextChannelPrices =
+      !Number.isNaN(platPesos) && platPesos > 0
+        ? [
+            ...otherChannelPrices,
+            {
+              branchId,
+              channel: 'domicilio' as const,
+              priceCents: Math.round(platPesos * 100),
+            },
+          ]
+        : otherChannelPrices;
+
+    await onSave({
+      name: name.trim(),
+      sku: sku.trim().toUpperCase(),
+      categoryId,
+      basePriceCents: baseCents,
+      platformMarkupPercent: !Number.isNaN(pctNum) && pctNum >= 0 ? pctNum : 30,
+      branchChannelPrices: nextChannelPrices,
+      costMode,
+      costCents:
+        costMode === 'auto_recipe' || Number.isNaN(parsedCost) || parsedCost < 0
+          ? null
+          : Math.round(parsedCost * 100),
+      prepAreaId: prepAreaId || null,
+      allowSellAlone,
+      onlineVisibility,
+      description: description.trim(),
+      imageUrl,
+      trackStock,
+      sellWithoutStock,
+      prepTimeMinutes:
+        !Number.isNaN(parsedPrep) && parsedPrep >= 0 ? parsedPrep : null,
+      isCombo,
+      comboItems,
+      modifierGroups,
+    });
+  };
+
+  const otherProducts = allProducts.filter((p) => p.id !== product.id);
+
+  return (
+    <form onSubmit={(e) => void handleSubmit(e)} className="flex min-h-screen flex-col bg-[#F6F7F9]">
+      {/* Barra superior del editor */}
+      <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-[#DFE5E8] bg-white px-4 shadow-2xs">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#DFE5E8] bg-white px-3 py-2 text-xs font-semibold text-[#162A32] hover:bg-[#F6F7F9]"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Catálogo</span>
+          </button>
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-bold text-[#162A32]">
+              Producto: {name || product.name}
+            </h1>
+            <p className="text-xs text-[#48606A]">
+              Configura imagen para menú en línea, tiempo de preparación, stock y extras
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {confirmDelete ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void onDelete(product.id)}
+                className="min-h-[40px] rounded-xl bg-[#9B1C1C] px-3 py-1.5 text-xs font-bold text-white"
+              >
+                Confirmar borrar
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="min-h-[40px] rounded-xl border border-[#DFE5E8] bg-white px-3 py-1.5 text-xs font-semibold"
+              >
+                No
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              aria-label="Eliminar producto"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#DFE5E8] text-[#9B1C1C] hover:bg-[#FFF2F2]"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Contenido en 2 columnas estilo editor profesional */}
+      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-6 p-4 pb-24 sm:p-6 lg:grid-cols-12">
+        {/* COLUMNA IZQUIERDA (Detalles, Venta, Foto, Stock, KDS) */}
+        <div className="space-y-5 lg:col-span-6">
+          {/* Detalles */}
+          <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+            <h2 className="text-base font-bold text-[#162A32]">Detalles</h2>
+            <div className="mt-4 space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-[#162A32]">
+                  Nombre <span className="text-[#BD400D]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm font-medium"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold text-[#162A32]">
+                    Categoría <span className="text-[#BD400D]">*</span>
+                  </label>
+                  <select
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#162A32]">
+                    Código / SKU
+                  </label>
+                  <input
+                    type="text"
+                    value={sku}
+                    onChange={(e) => setSku(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 font-mono text-sm uppercase"
+                  />
+                </div>
+              </div>
+
+              {/* Precios: Mesa/Domicilio + Plataformas con % automático */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold text-[#162A32]">
+                    Precio Mesa / Domicilio ($ MXN) *
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    required
+                    value={basePricePesos}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setBasePricePesos(next);
+                      const base = Number.parseFloat(next);
+                      const pct = Number.parseFloat(platformPercent);
+                      if (!Number.isNaN(base) && base > 0 && !Number.isNaN(pct) && pct >= 0) {
+                        setPlatformPricePesos(String(Math.round(base * (1 + pct / 100))));
+                      }
+                    }}
+                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm font-bold tabular-nums"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="block text-xs font-bold text-[#162A32]">
+                      Precio Plataformas ($)
+                    </label>
+                    <label className="flex items-center gap-1 rounded-md bg-[#FFF5E0] px-1.5 py-0.5 text-[10px] font-bold text-[#8C4300]">
+                      <span>+</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={200}
+                        aria-label="Porcentaje automático plataformas"
+                        value={platformPercent}
+                        onChange={(e) => {
+                          const nextPct = e.target.value;
+                          setPlatformPercent(nextPct);
+                          const base = Number.parseFloat(basePricePesos);
+                          const pct = Number.parseFloat(nextPct);
+                          if (!Number.isNaN(base) && base > 0 && !Number.isNaN(pct) && pct >= 0) {
+                            setPlatformPricePesos(String(Math.round(base * (1 + pct / 100))));
+                          }
+                        }}
+                        className="w-10 rounded bg-white px-1 py-0.5 text-center text-[11px] font-bold text-[#162A32] ring-1 ring-[#F5C065] tabular-nums"
+                      />
+                      <span>%</span>
+                    </label>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={platformPricePesos}
+                    onChange={(e) => setPlatformPricePesos(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm font-bold tabular-nums"
+                  />
+                </div>
+              </div>
+
+              {/* Costo */}
+              <div className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3">
+                <span className="block text-xs font-bold text-[#162A32]">Costo</span>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCostMode('manual')}
+                    className={`min-h-[38px] rounded-lg px-2 text-xs font-semibold ${
+                      costMode === 'manual'
+                        ? 'bg-[#103D40] text-white'
+                        : 'border border-[#DFE5E8] bg-white text-[#162A32]'
+                    }`}
+                  >
+                    Manual ($)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCostMode('auto_recipe')}
+                    className={`min-h-[38px] rounded-lg px-2 text-xs font-semibold ${
+                      costMode === 'auto_recipe'
+                        ? 'bg-[#103D40] text-white'
+                        : 'border border-[#DFE5E8] bg-white text-[#162A32]'
+                    }`}
+                  >
+                    Automático por receta
+                  </button>
+                </div>
+                {costMode === 'manual' ? (
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={costPesos}
+                    onChange={(e) => setCostPesos(e.target.value)}
+                    placeholder="Ej. 48.00 ($ MXN)"
+                    className="mt-2 h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-sm tabular-nums"
+                  />
+                ) : (
+                  <p className="mt-2 text-xs text-[#48606A]">
+                    Se calculará automáticamente con los ingredientes de la receta (Fase 08).
+                  </p>
+                )}
+              </div>
+
+              {/* Área de preparación / impresión */}
+              <div>
+                <label className="block text-xs font-bold text-[#162A32]">
+                  Área de preparación / impresión
+                </label>
+                <select
+                  value={prepAreaId}
+                  onChange={(e) => setPrepAreaId(e.target.value)}
+                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
+                >
+                  <option value="">Sin asignar</option>
+                  {prepAreas.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.kind})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </section>
+
+          {/* Venta y Qué verán tus clientes (Descripción + Foto) */}
+          <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+            <h2 className="text-base font-bold text-[#162A32]">
+              Venta y menú en línea
+            </h2>
+
+            <div className="mt-3 space-y-3.5">
+              <label className="flex min-h-[40px] cursor-pointer items-center gap-2.5 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={allowSellAlone}
+                  onChange={(e) => setAllowSellAlone(e.target.checked)}
+                  className="h-4 w-4 accent-[#BD400D]"
+                />
+                <span>Permitir vender solo</span>
+              </label>
+
+              <div>
+                <label className="block text-xs font-bold text-[#162A32]">
+                  Visible en menú en línea e integraciones
+                </label>
+                <select
+                  value={onlineVisibility}
+                  onChange={(e) =>
+                    setOnlineVisibility(e.target.value as OnlineVisibility)
+                  }
+                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
+                >
+                  <option value="by_category">Según categoría</option>
+                  <option value="visible">Siempre visible</option>
+                  <option value="hidden">Oculto en menú en línea</option>
+                </select>
+              </div>
+
+              <div className="border-t border-[#F0F3F5] pt-3">
+                <h3 className="text-sm font-bold text-[#162A32]">
+                  Qué verán tus clientes sobre el producto
+                </h3>
+
+                <div className="mt-2.5">
+                  <label className="block text-xs font-bold text-[#162A32]">
+                    Descripción
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Describe ingredientes, presentación o porción para tu menú en línea..."
+                    className="mt-1 w-full rounded-xl border border-[#DFE5E8] p-3 text-sm"
+                  />
+                </div>
+
+                {/* Subida de Foto para el menú en línea */}
+                <div className="mt-3">
+                  <span className="block text-xs font-bold text-[#162A32]">
+                    Foto del producto (menú en línea)
+                  </span>
+                  <div className="mt-2 flex flex-wrap items-center gap-4">
+                    <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#DFE5E8] bg-[#F6F7F9]">
+                      {imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={imageUrl}
+                          alt={`Foto de ${name}`}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <ImagePlus
+                          className="h-7 w-7 text-[#48606A]/60"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap gap-2">
+                        <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#103D40] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0B2D30]">
+                          <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                          <span>{imageUrl ? 'Cambiar imagen' : 'Establecer imagen'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handleImageUpload}
+                            className="sr-only"
+                          />
+                        </label>
+                        {imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setImageUrl(null)}
+                            className="min-h-[40px] rounded-xl border border-[#DFE5E8] px-3 py-2 text-xs font-semibold text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                          >
+                            Quitar foto
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#48606A]">
+                        Máx. 1 archivo JPG, PNG o WebP de hasta 2 MB.
+                      </p>
+                      {imageError && (
+                        <p role="alert" className="text-xs font-semibold text-[#9B1C1C]">
+                          {imageError}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Control de Stock y Monitor de cocina (KDS) */}
+          <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+            <h2 className="text-base font-bold text-[#162A32]">Control de Stock</h2>
+            <div className="mt-3 space-y-2.5">
+              <label className="flex min-h-[38px] cursor-pointer items-center gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={trackStock}
+                  onChange={(e) => setTrackStock(e.target.checked)}
+                  className="h-4 w-4 accent-[#103D40]"
+                />
+                <span>Controlar stock</span>
+              </label>
+              <label className="flex min-h-[38px] cursor-pointer items-center gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={sellWithoutStock}
+                  onChange={(e) => setSellWithoutStock(e.target.checked)}
+                  className="h-4 w-4 accent-[#103D40]"
+                />
+                <span>Vender sin stock</span>
+              </label>
+            </div>
+
+            <div className="mt-4 border-t border-[#F0F3F5] pt-4">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-[#103D40]" aria-hidden="true" />
+                <h2 className="text-base font-bold text-[#162A32]">
+                  Monitor de cocina (KDS)
+                </h2>
+              </div>
+              <div className="mt-2.5">
+                <label
+                  htmlFor="prep-time-input"
+                  className="block text-xs font-bold text-[#162A32]"
+                >
+                  Tiempo de preparación promedio (minutos)
+                </label>
+                <input
+                  id="prep-time-input"
+                  type="number"
+                  min={0}
+                  max={240}
+                  value={prepTimeMinutes}
+                  onChange={(e) => setPrepTimeMinutes(e.target.value)}
+                  placeholder="Ej. 12"
+                  className="mt-1.5 h-11 w-40 rounded-xl border border-[#DFE5E8] px-3 text-sm font-bold tabular-nums"
+                />
+                <p className="mt-1 text-xs text-[#48606A]">
+                  Se usará como referencia de alertas y tiempos en el monitor de cocina (Fase 05).
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* COLUMNA DERECHA (Receta, Productos asociados y Grupos modificadores) */}
+        <div className="space-y-5 lg:col-span-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {/* Tarjeta Receta */}
+            <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+              <div className="flex items-center gap-2 text-[#103D40]">
+                <ChefHat className="h-5 w-5" aria-hidden="true" />
+                <h2 className="text-base font-bold text-[#162A32]">Receta</h2>
+              </div>
+              <p className="mt-2 text-xs text-[#48606A]">
+                Vincula los ingredientes que componen este platillo para calcular el costo automáticamente y descontar inventario (Fase 08).
+              </p>
+              <button
+                type="button"
+                onClick={() => setCostMode('auto_recipe')}
+                className={`mt-3 min-h-[40px] w-full rounded-xl border px-3 py-2 text-xs font-bold ${
+                  costMode === 'auto_recipe'
+                    ? 'border-[#9AD8BC] bg-[#E8F7F0] text-[#0B6640]'
+                    : 'border-[#DFE5E8] bg-[#F6F7F9] text-[#162A32] hover:bg-white'
+                }`}
+              >
+                {costMode === 'auto_recipe'
+                  ? '✓ Costo automático por receta activado'
+                  : 'Activar costo automático por receta'}
+              </button>
+            </section>
+
+            {/* Tarjeta Productos asociados (Combo / Acompañamientos) */}
+            <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+              <div className="flex items-center gap-2 text-[#103D40]">
+                <Layers className="h-5 w-5" aria-hidden="true" />
+                <h2 className="text-base font-bold text-[#162A32]">
+                  Productos asociados
+                </h2>
+              </div>
+              <p className="mt-2 text-xs text-[#48606A]">
+                Asocia otros productos terminados que componen o acompañan a este platillo (combos).
+              </p>
+
+              <div className="mt-3 flex gap-1.5">
+                <select
+                  value={associateProductName}
+                  onChange={(e) => setAssociateProductName(e.target.value)}
+                  aria-label="Seleccionar producto para asociar"
+                  className="h-10 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs"
+                >
+                  <option value="">Elegir producto...</option>
+                  {otherProducts.map((p) => (
+                    <option key={p.id} value={`1× ${p.name}`}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!associateProductName) return;
+                    setComboItems((prev) => [...prev, associateProductName]);
+                    setIsCombo(true);
+                    setAssociateProductName('');
+                  }}
+                  className="flex h-10 items-center gap-1 rounded-lg bg-[#103D40] px-2.5 text-xs font-bold text-white"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {comboItems.length > 0 && (
+                <ul className="mt-2.5 space-y-1">
+                  {comboItems.map((item, idx) => (
+                    <li
+                      key={`${item}-${idx}`}
+                      className="flex items-center justify-between rounded-lg bg-[#F6F7F9] px-2.5 py-1.5 text-xs font-medium"
+                    >
+                      <span>{item}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setComboItems((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label={`Quitar ${item}`}
+                        className="text-[#9B1C1C]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+
+          {/* Grupos modificadores (Extras y opciones) */}
+          <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+            <div className="flex items-center gap-2 text-[#103D40]">
+              <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+              <h2 className="text-base font-bold text-[#162A32]">
+                Grupos modificadores ({modifierGroups.length})
+              </h2>
+            </div>
+            <p className="mt-1 text-xs text-[#48606A]">
+              Agrega extras obligatorios u opcionales (ej. «Queso crema extra +$15», «Término», «Salsas»).
+            </p>
+
+            {/* Lista de grupos existentes */}
+            <div className="mt-3 space-y-3">
+              {modifierGroups.map((group) => {
+                const draft = newOptionDrafts[group.id] ?? { name: '', price: '' };
+                return (
+                  <div
+                    key={group.id}
+                    className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-sm font-bold text-[#162A32]">
+                          {group.name}
+                        </span>
+                        <span className="ml-2 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#103D40]">
+                          {group.required ? 'Obligatorio' : 'Opcional'} · Máx. {group.maxSelect}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setModifierGroups((prev) =>
+                            prev.filter((g) => g.id !== group.id),
+                          )
+                        }
+                        aria-label={`Eliminar grupo ${group.name}`}
+                        className="text-[#9B1C1C] hover:underline"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    {group.options.length > 0 && (
+                      <ul className="mt-2 space-y-1">
+                        {group.options.map((opt) => (
+                          <li
+                            key={opt.id}
+                            className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs"
+                          >
+                            <span className="font-medium">{opt.name}</span>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold tabular-nums text-[#162A32]">
+                                {opt.priceCents > 0
+                                  ? `+${formatMxn(opt.priceCents)}`
+                                  : 'Incluido'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setModifierGroups((prev) =>
+                                    prev.map((g) =>
+                                      g.id === group.id
+                                        ? {
+                                            ...g,
+                                            options: g.options.filter(
+                                              (o) => o.id !== opt.id,
+                                            ),
+                                          }
+                                        : g,
+                                    ),
+                                  )
+                                }
+                                aria-label={`Quitar opción ${opt.name}`}
+                                className="text-[#9B1C1C]"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {/* Agregar opción al grupo */}
+                    <div className="mt-2.5 flex gap-1.5">
+                      <input
+                        type="text"
+                        value={draft.name}
+                        onChange={(e) =>
+                          setNewOptionDrafts((prev) => ({
+                            ...prev,
+                            [group.id]: { ...draft, name: e.target.value },
+                          }))
+                        }
+                        placeholder="Opción (ej. Queso extra)"
+                        className="h-9 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={draft.price}
+                        onChange={(e) =>
+                          setNewOptionDrafts((prev) => ({
+                            ...prev,
+                            [group.id]: { ...draft, price: e.target.value },
+                          }))
+                        }
+                        placeholder="+$ MXN"
+                        className="h-9 w-24 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleAddOptionToGroup(group.id)}
+                        className="h-9 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white"
+                      >
+                        + Opción
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Crear nuevo grupo modificador */}
+            <div className="mt-4 rounded-xl border border-dashed border-[#C5D1D6] p-3">
+              <div className="text-xs font-bold text-[#162A32]">
+                Agregar nuevo grupo modificador
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={newGroupName}
+                  onChange={(e) => setNewGroupName(e.target.value)}
+                  placeholder="Ej. Tipo de leche, Extras..."
+                  className="h-10 rounded-lg border border-[#DFE5E8] px-2.5 text-xs sm:col-span-2"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={newGroupMax}
+                  onChange={(e) => setNewGroupMax(e.target.value)}
+                  placeholder="Máx."
+                  aria-label="Máximo de opciones permitidas"
+                  className="h-10 rounded-lg border border-[#DFE5E8] px-2.5 text-xs tabular-nums"
+                />
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={newGroupRequired}
+                    onChange={(e) => setNewGroupRequired(e.target.checked)}
+                    className="h-4 w-4 accent-[#103D40]"
+                  />
+                  <span>Selección obligatoria</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleAddModifierGroup}
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#103D40] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0B2D30]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Agregar grupo</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      {/* Pie fijo Guardar / Cancelar */}
+      <footer className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-end gap-3 border-t border-[#DFE5E8] bg-white px-6 py-3 shadow-md">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[44px] rounded-xl border border-[#DFE5E8] bg-white px-5 py-2 text-sm font-semibold text-[#162A32] hover:bg-[#F6F7F9]"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={saving}
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#BD400D] px-6 py-2 text-sm font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
+        >
+          <Save className="h-4 w-4" aria-hidden="true" />
+          <span>{saving ? 'Guardando...' : 'Guardar cambios'}</span>
+        </button>
+      </footer>
+    </form>
+  );
+}

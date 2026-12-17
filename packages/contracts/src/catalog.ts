@@ -9,6 +9,8 @@ export const CHANNEL_LABELS: Record<SalesChannel, string> = {
 
 export type ProductCostMode = 'manual' | 'auto_recipe';
 
+export type OnlineVisibility = 'by_category' | 'visible' | 'hidden';
+
 export interface CatalogCategory {
   id: string;
   name: string;
@@ -60,6 +62,14 @@ export interface CatalogProduct {
   branchChannelPrices: BranchChannelPrice[];
   description: string;
   imageUrl: string | null;
+  /** Tiempo promedio de preparación en minutos (para KDS / cocina) */
+  prepTimeMinutes: number | null;
+  /** Porcentaje de incremento automático para Precio Plataformas */
+  platformMarkupPercent?: number;
+  allowSellAlone: boolean;
+  onlineVisibility: OnlineVisibility;
+  trackStock: boolean;
+  sellWithoutStock: boolean;
   isCombo: boolean;
   comboItems: string[];
   isFavorite: boolean;
