@@ -542,4 +542,71 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(r2Ticket.status).toBe('cancelado');
     expect(r2Ticket.items[0].canceled).toBe(true);
   });
+
+  it('sincroniza pedidos creados desde el salón de mesas hacia Pedidos y Comandas (/orders)', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerLogin.body.token as string;
+
+    const floorRes = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/floor')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    const updatedFloor = {
+      ...floorRes.body.floor,
+      tables: floorRes.body.floor.tables.map((t: { id: string; number: number }) =>
+        t.number === 1
+          ? {
+              ...t,
+              status: 'ocupada',
+              guests: 3,
+              waiterName: 'Ana Beltrán',
+              orderItems: [
+                {
+                  id: 'floor-item-m1-1',
+                  productId: 'prod-aguachile',
+                  name: 'Aguachile Verde',
+                  unitPriceCents: 21500,
+                  quantity: 2,
+                  note: 'Bien picoso',
+                  isDraft: true,
+                },
+                {
+                  id: 'floor-item-m1-2',
+                  productId: 'prod-refresco',
+                  name: 'Refresco',
+                  unitPriceCents: 4500,
+                  quantity: 1,
+                  note: '',
+                  isDraft: true,
+                },
+              ],
+            }
+          : t,
+      ),
+    };
+
+    await request(app.getHttpServer())
+      .put('/api/v1/branches/branch-brisa-centro/floor')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ floor: updatedFloor })
+      .expect(200);
+
+    const ordersRes = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    const mesa1Order = ordersRes.body.orders.find(
+      (o: { channel: string; tableNumber: number }) =>
+        o.channel === 'mesa' && o.tableNumber === 1,
+    );
+    expect(mesa1Order).toBeDefined();
+    expect(mesa1Order.items.length).toBe(2);
+    expect(mesa1Order.items[0].name).toBe('Aguachile Verde');
+    expect(mesa1Order.items[1].prepAreaName).toBe('Barra de Bebidas');
+  });
 });

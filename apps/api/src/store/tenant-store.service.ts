@@ -16,7 +16,9 @@ import {
   type MembershipRole,
   type ModifierGroup,
   type OnboardingState,
+  type OrderLineItem,
   type OrganizationSummary,
+  type PersistedOrder,
   type SalesChannel,
   type TestAccountSummary,
 } from '@mesa-norte/contracts';
@@ -203,6 +205,7 @@ export class TenantStoreService {
     };
 
     this.db.floorsByBranch[branch.id] = sanitized;
+    this.syncFloorOrdersToPersisted(organizationId, branch.id, sanitized, actor);
     this.appendAudit({
       organizationId,
       branchId: branch.id,
@@ -215,6 +218,174 @@ export class TenantStoreService {
     });
     this.saveToDisk(this.db);
     return { ok: true, floor: sanitized };
+  }
+
+  private resolvePrepAreaNameForFloorItem(
+    organizationId: string,
+    branchId: string,
+    productId: string,
+    itemName: string,
+  ): string {
+    const products = this.db.productsByOrg[organizationId] ?? [];
+    const config = this.getBranchConfig(organizationId, branchId);
+    const normalizedName = itemName.trim().toLowerCase();
+    const product =
+      products.find((p) => p.id === productId) ??
+      products.find(
+        (p) =>
+          p.name.trim().toLowerCase() === normalizedName ||
+          normalizedName.startsWith(p.name.trim().toLowerCase()),
+      );
+    const area = product
+      ? config.prepAreas.find((a) => a.id === product.prepAreaId)
+      : null;
+    if (area) return area.name;
+    if (/refresco|limonada|agua|cerveza|bebida|caf[eé]|jugo/i.test(itemName)) {
+      const barArea = config.prepAreas.find((a) => a.kind === 'barra');
+      if (barArea) return barArea.name;
+    }
+    return config.prepAreas[0]?.name ?? 'Cocina Principal';
+  }
+
+  private syncFloorOrdersToPersisted(
+    organizationId: string,
+    branchId: string,
+    floor: FloorState,
+    actor: { userId: string; fullName: string },
+  ): void {
+    const orders = this.db.ordersByBranch[branchId] ?? [];
+    const org = this.findOrganizationById(organizationId);
+    const prefix =
+      org?.name
+        .split(' ')
+        .map((w) => w[0])
+        .join('')
+        .toUpperCase()
+        .slice(0, 2) || 'MN';
+    const now = new Date().toISOString();
+
+    for (const table of floor.tables) {
+      const existing = orders.find(
+        (o) =>
+          o.channel === 'mesa' &&
+          o.elaborationStatus !== 'cancelado' &&
+          o.elaborationStatus !== 'entregado' &&
+          (o.tableId === table.id || o.tableNumber === table.number),
+      );
+
+      if (table.orderItems.length === 0) {
+        if (existing && existing.roundsSent === 0 && existing.elaborationStatus === 'borrador') {
+          const idx = orders.indexOf(existing);
+          if (idx >= 0) orders.splice(idx, 1);
+        }
+        continue;
+      }
+
+      if (!existing) {
+        const nextSeq = orders.length + 1;
+        const newOrder: PersistedOrder = {
+          id: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          folio: `${prefix}-${String(nextSeq).padStart(4, '0')}`,
+          organizationId,
+          branchId,
+          channel: 'mesa',
+          tableId: table.id,
+          tableNumber: table.number,
+          guests: table.guests || 2,
+          waiterName: table.waiterName || actor.fullName,
+          customer: null,
+          version: 1,
+          elaborationStatus: 'borrador',
+          paymentStatus: 'pendiente',
+          roundsSent: 0,
+          items: table.orderItems.map<OrderLineItem>((item) => ({
+            id: item.id,
+            productId: item.productId,
+            name: item.name,
+            unitPriceCents: item.unitPriceCents,
+            quantity: item.quantity,
+            note: item.note,
+            prepAreaName: this.resolvePrepAreaNameForFloorItem(
+              organizationId,
+              branchId,
+              item.productId,
+              item.name,
+            ),
+            isDraft: true,
+            roundNumber: null,
+            elaborationStatus: 'borrador',
+            sentAt: null,
+            canceledAt: null,
+            cancelReason: null,
+            canceledBy: null,
+          })),
+          kitchenTickets: [],
+          corrections: [],
+          discountCents: table.discountCents ?? 0,
+          appliedBenefit: table.appliedBenefit ?? null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        orders.unshift(newOrder);
+      } else {
+        const frozenItems = existing.items.filter((i) => !i.isDraft);
+        const frozenIds = new Set(frozenItems.map((i) => i.id));
+        const syncedDrafts: OrderLineItem[] = table.orderItems
+          .filter((item) => !frozenIds.has(item.id))
+          .map((item) => {
+            const prevDraft = existing.items.find((i) => i.id === item.id && i.isDraft);
+            return {
+              id: item.id,
+              productId: item.productId,
+              name: item.name,
+              unitPriceCents: item.unitPriceCents,
+              quantity: item.quantity,
+              note: item.note,
+              prepAreaName:
+                prevDraft?.prepAreaName ??
+                this.resolvePrepAreaNameForFloorItem(
+                  organizationId,
+                  branchId,
+                  item.productId,
+                  item.name,
+                ),
+              isDraft: true,
+              roundNumber: null,
+              elaborationStatus: 'borrador',
+              sentAt: null,
+              canceledAt: null,
+              cancelReason: null,
+              canceledBy: null,
+            };
+          });
+
+        // Solo sobreescribir borradores si el salón trae ítems distintos o adicionales
+        if (frozenItems.length === 0) {
+          existing.items = syncedDrafts;
+        } else {
+          // Mantener congelados + cualquier borrador nuevo del salón que no sea copia de un congelado
+          const frozenSignature = new Set(
+            frozenItems.map((f) => `${f.productId}::${f.name}::${f.note}`),
+          );
+          const extraDrafts = syncedDrafts.filter(
+            (d) => !frozenSignature.has(`${d.productId}::${d.name}::${d.note}`),
+          );
+          const existingPureDrafts = existing.items.filter((i) => i.isDraft);
+          const mergedDraftMap = new Map<string, OrderLineItem>();
+          for (const d of existingPureDrafts) mergedDraftMap.set(d.id, d);
+          for (const d of extraDrafts) mergedDraftMap.set(d.id, d);
+          existing.items = [...frozenItems, ...mergedDraftMap.values()];
+        }
+
+        existing.guests = table.guests || existing.guests;
+        existing.waiterName = table.waiterName || existing.waiterName;
+        existing.discountCents = table.discountCents ?? existing.discountCents;
+        existing.appliedBenefit = table.appliedBenefit ?? existing.appliedBenefit;
+        existing.updatedAt = now;
+      }
+    }
+
+    this.db.ordersByBranch[branchId] = orders;
   }
 
   getBranchCatalog(organizationId: string, branchId: string) {
