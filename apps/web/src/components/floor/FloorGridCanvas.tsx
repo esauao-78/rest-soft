@@ -30,9 +30,11 @@ interface FloorGridCanvasProps {
     shape: TableShape;
   } | null;
   isEditMode: boolean;
+  movingTableId?: string | null;
   canDeleteArea?: boolean;
   onSelectTable: (table: DiningTable) => void;
   onSelectEmptyCell: (cell: SelectedEmptyCell) => void;
+  onMoveTableByKey?: (table: DiningTable, dCol: number, dRow: number) => void;
   onDeleteArea?: (areaId: AreaId) => void;
 }
 
@@ -46,9 +48,11 @@ export function FloorGridCanvas({
   selectedEmptyCell,
   draftPreview,
   isEditMode,
+  movingTableId = null,
   canDeleteArea = false,
   onSelectTable,
   onSelectEmptyCell,
+  onMoveTableByKey,
   onDeleteArea,
 }: FloorGridCanvasProps) {
   const defaultRows = area.id === 'terraza' ? 3 : 4;
@@ -141,6 +145,22 @@ export function FloorGridCanvas({
                   <button
                     type="button"
                     onClick={() => onSelectTable(table)}
+                    onKeyDown={(e) => {
+                      if (!isEditMode || !onMoveTableByKey) return;
+                      if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        onMoveTableByKey(table, 1, 0);
+                      } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        onMoveTableByKey(table, -1, 0);
+                      } else if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        onMoveTableByKey(table, 0, 1);
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        onMoveTableByKey(table, 0, -1);
+                      }
+                    }}
                     aria-pressed={isSelected}
                     aria-label={`Mesa ${table.number}, ${area.name}, ${meta.label}, forma ${isRound ? 'redonda' : 'cuadrada'}, capacidad ${table.capacity} personas${hasOrder ? `, ${table.guests} ocupando, ${table.elapsedMinutes ?? 0} minutos, total ${formatMxn(totalCents)}` : ''}`}
                     className={`group relative flex flex-col items-center justify-center border-2 transition-all ${sizeClasses} ${
@@ -234,6 +254,10 @@ export function FloorGridCanvas({
                         Nueva
                       </span>
                     </>
+                  ) : movingTableId ? (
+                    <span className="text-[10px] font-bold text-[#BD400D]">
+                      Mover aquí
+                    </span>
                   ) : (
                     <>
                       <Plus className="h-5 w-5" aria-hidden="true" />

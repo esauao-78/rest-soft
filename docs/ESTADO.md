@@ -5,18 +5,18 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
 
 ## Resumen de avance
 
-- **Fase activa:** Fase 02 · Identidad, datos y aislamiento
+- **Fase activa:** Fase 03 · Catálogo, salón y configuración
 - **Estado de la fase activa:** **Lista para revisión** (esperando aprobación expresa del propietario)
-- **Última instrucción de aprobación registrada:** `Apruebo fase 01. Inicia fase 02.` (2026-12-16)
-- **Próximo paso autorizado:** Esperar revisión de Fase 02. Solo avanzar a Fase 03 al recibir la instrucción expresa `Apruebo fase 02. Inicia fase 03.`
+- **Última instrucción de aprobación registrada:** `Apruebo fase 02. Inicia fase 03` (2026-12-16)
+- **Próximo paso autorizado:** Esperar revisión de Fase 03. Solo avanzar a Fase 04 al recibir la instrucción expresa `Apruebo fase 03. Inicia fase 04.`
 
 ## Matriz de las 16 fases
 
 | Fase | Nombre | Dependencias | Estado | Reporte |
 |---|---|---|---|---|
 | 01 | Prototipo navegable del salón | Ninguna | **Aprobada** | [docs/fases/01.md](./fases/01.md) |
-| 02 | Identidad, datos y aislamiento | Fase 01 aprobada | **Lista para revisión** | [docs/fases/02.md](./fases/02.md) |
-| 03 | Catálogo, salón y configuración | Fase 02 aprobada | Pendiente | — |
+| 02 | Identidad, datos y aislamiento | Fase 01 aprobada | **Aprobada** | [docs/fases/02.md](./fases/02.md) |
+| 03 | Catálogo, salón y configuración | Fase 02 aprobada | **Lista para revisión** | [docs/fases/03.md](./fases/03.md) |
 | 04 | Pedidos y comandas persistentes | Fase 03 aprobada | Pendiente | — |
 | 05 | Cocina en tiempo real (KDS) | Fase 04 aprobada | Pendiente | — |
 | 06 | Caja y control de ventas | Fase 04 aprobada | Pendiente | — |
@@ -52,10 +52,9 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
    - Ajustado el buscador en móvil (`390×844`) a ancho completo para evitar recorte del placeholder.
    - Ocultado el badge de turno en el encabezado por debajo de `xl` para evitar compresión en tablet (`1024×768`).
 
-## Funcionalidades pendientes (fuera del alcance de Fases 01–02)
+## Funcionalidades pendientes (fuera del alcance de Fases 01–03)
 
-- Verificación en vivo de migraciones SQL + RLS sobre PostgreSQL 16 (requiere iniciar Docker Desktop) y verificación real con credenciales de Clerk Organizations (pendientes de entorno/credenciales de Fase 02).
-- Catálogo editable, importación CSV y editor visual de planos persistente por permisos (Fase 03).
+- Verificación en vivo de migraciones SQL (`0001` y `0002`) + RLS sobre PostgreSQL 16 (requiere iniciar Docker Desktop) y verificación real con credenciales de Clerk Organizations.
 - Comandas persistentes, envío por rondas, traslado/unión y división de cuenta (Fase 04).
 - Monitor de cocina KDS en tiempo real (Fase 05).
 - Apertura/cierre de caja, arqueo ciego y registro de cobros (Fase 06).

@@ -1,7 +1,10 @@
 import type {
   AuditLogEntry,
   AuthUserProfile,
+  BranchOperationalConfig,
   BranchSummary,
+  CatalogCategory,
+  CatalogProduct,
   DemoCoupon,
   DemoPromotion,
   FloorState,
@@ -11,6 +14,11 @@ import type {
   OrganizationSummary,
   ProductCatalogItem,
 } from '@mesa-norte/contracts';
+import {
+  createInitialCategoriesByOrg,
+  createInitialConfigByBranch,
+  createInitialProductsByOrg,
+} from './catalog-seed';
 
 export interface PersistedTenantDatabase {
   organizations: OrganizationSummary[];
@@ -20,6 +28,9 @@ export interface PersistedTenantDatabase {
   invitations: InvitationRecord[];
   floorsByBranch: Record<string, FloorState>;
   onboardingByOrg: Record<string, OnboardingState>;
+  categoriesByOrg: Record<string, CatalogCategory[]>;
+  productsByOrg: Record<string, CatalogProduct[]>;
+  configByBranch: Record<string, BranchOperationalConfig>;
   auditLogs: AuditLogEntry[];
 }
 
@@ -523,6 +534,9 @@ export function createSeedDatabase(): PersistedTenantDatabase {
     invitations: [],
     floorsByBranch,
     onboardingByOrg,
+    categoriesByOrg: createInitialCategoriesByOrg(),
+    productsByOrg: createInitialProductsByOrg(),
+    configByBranch: createInitialConfigByBranch(),
     auditLogs,
   };
 }

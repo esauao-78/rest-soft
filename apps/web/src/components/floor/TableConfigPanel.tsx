@@ -5,6 +5,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Circle,
+  Move,
   Square,
   Trash2,
   X,
@@ -35,6 +36,8 @@ interface TableConfigPanelProps {
     shape: TableShape;
     size: TableSize;
   }) => string | null;
+  onStartMove?: (tableId: string) => void;
+  isMoving?: boolean;
   onDelete?: (tableId: string) => string | null;
 }
 
@@ -51,6 +54,8 @@ export function TableConfigPanel({
   onDraftChange,
   onCancel,
   onSave,
+  onStartMove,
+  isMoving = false,
   onDelete,
 }: TableConfigPanelProps) {
   const [numberInput, setNumberInput] = useState(String(initialNumber));
@@ -295,22 +300,42 @@ export function TableConfigPanel({
           </select>
         </div>
 
-        {/* Eliminar mesa (solo al editar una mesa libre) */}
-        {mode === 'edit' && editingTable && onDelete && (
-          <div className="border-t border-[#DFE5E8] pt-3">
-            <button
-              type="button"
-              onClick={handleDelete}
-              disabled={editingTable.status !== 'libre'}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#F5B5B5] bg-[#FFF2F2] px-4 py-2.5 text-sm font-semibold text-[#9B1C1C] hover:bg-[#FEE4E4] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
-              <span>
-                {editingTable.status === 'libre'
-                  ? 'Eliminar mesa del plano'
-                  : 'Libera la mesa para poder eliminarla'}
-              </span>
-            </button>
+        {/* Mover posición (táctil o teclado) y eliminar mesa */}
+        {mode === 'edit' && editingTable && (
+          <div className="space-y-2 border-t border-[#DFE5E8] pt-3">
+            {onStartMove && (
+              <button
+                type="button"
+                onClick={() => onStartMove(editingTable.id)}
+                className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold ${
+                  isMoving
+                    ? 'border-[#BD400D] bg-[#FFF5F0] text-[#BD400D]'
+                    : 'border-[#103D40]/30 bg-[#F0F7F7] text-[#103D40] hover:bg-[#E1EFEF]'
+                }`}
+              >
+                <Move className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {isMoving
+                    ? 'Toca una casilla vacía en el plano...'
+                    : 'Mover de casilla (o usa flechas ↑↓←→)'}
+                </span>
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={editingTable.status !== 'libre'}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#F5B5B5] bg-[#FFF2F2] px-4 py-2.5 text-sm font-semibold text-[#9B1C1C] hover:bg-[#FEE4E4] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {editingTable.status === 'libre'
+                    ? 'Eliminar mesa del plano'
+                    : 'Libera la mesa para poder eliminarla'}
+                </span>
+              </button>
+            )}
           </div>
         )}
       </form>

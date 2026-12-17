@@ -1,0 +1,211 @@
+export type SalesChannel = 'mesa' | 'mostrador' | 'domicilio' | 'tienda';
+
+export const CHANNEL_LABELS: Record<SalesChannel, string> = {
+  mesa: 'Mesa',
+  mostrador: 'Mostrador',
+  domicilio: 'Domicilio',
+  tienda: 'Tienda en línea',
+};
+
+export interface CatalogCategory {
+  id: string;
+  name: string;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface ProductVariant {
+  id: string;
+  name: string;
+  /** Diferencia de precio en centavos MXN enteros respecto al precio base */
+  priceDeltaCents: number;
+}
+
+export interface ModifierOption {
+  id: string;
+  name: string;
+  /** Precio adicional en centavos MXN enteros */
+  priceCents: number;
+  available: boolean;
+}
+
+export interface ModifierGroup {
+  id: string;
+  name: string;
+  required: boolean;
+  minSelect: number;
+  maxSelect: number;
+  options: ModifierOption[];
+}
+
+export interface BranchChannelPrice {
+  branchId: string;
+  channel: SalesChannel;
+  priceCents: number;
+}
+
+export interface CatalogProduct {
+  id: string;
+  sku: string;
+  name: string;
+  categoryId: string;
+  /** Precio base en centavos MXN enteros */
+  basePriceCents: number;
+  branchChannelPrices: BranchChannelPrice[];
+  description: string;
+  imageUrl: string | null;
+  isCombo: boolean;
+  comboItems: string[];
+  isFavorite: boolean;
+  available: boolean;
+  prepAreaId: string | null;
+  variants: ProductVariant[];
+  modifierGroups: ModifierGroup[];
+  updatedAt: string;
+}
+
+export interface CashRegisterConfig {
+  id: string;
+  branchId: string;
+  name: string;
+  active: boolean;
+}
+
+export interface ShiftConfig {
+  id: string;
+  branchId: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface PrepAreaConfig {
+  id: string;
+  branchId: string;
+  name: string;
+  kind: 'cocina' | 'barra' | 'postres' | 'otro';
+}
+
+export interface BranchOperationalConfig {
+  branchId: string;
+  registers: CashRegisterConfig[];
+  shifts: ShiftConfig[];
+  prepAreas: PrepAreaConfig[];
+}
+
+export interface CsvImportPreviewRow {
+  rowNumber: number;
+  sku: string;
+  name: string;
+  categoryName: string;
+  pricePesosRaw: string;
+  isComboRaw: string;
+  valid: boolean;
+  errors: string[];
+  parsedPriceCents: number | null;
+}
+
+export interface CsvImportPreviewResponse {
+  requestId: string;
+  totalRows: number;
+  validRows: number;
+  invalidRows: number;
+  rows: CsvImportPreviewRow[];
+}
+
+export interface CsvImportCommitResponse {
+  requestId: string;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  errors: Array<{ rowNumber: number; errors: string[] }>;
+}
+
+export interface ProductSelectionResult {
+  ok: boolean;
+  error?: string;
+  unitPriceCents?: number;
+  summaryNote?: string;
+}
+
+/**
+ * Resuelve el precio unitario de un producto para una sucursal y canal específicos.
+ */
+export function resolveProductBasePriceCents(
+  product: CatalogProduct,
+  branchId?: string,
+  channel: SalesChannel = 'mesa',
+): number {
+  if (branchId) {
+    const specific = product.branchChannelPrices.find(
+      (p) => p.branchId === branchId && p.channel === channel,
+    );
+    if (specific) return specific.priceCents;
+  }
+  return product.basePriceCents;
+}
+
+/**
+ * Valida variantes y extras (obligatorios, mínimos y máximos) y calcula el precio exacto en centavos MXN.
+ */
+export function evaluateProductSelection(
+  product: CatalogProduct,
+  params: {
+    branchId?: string;
+    channel?: SalesChannel;
+    variantId?: string | null;
+    selectedOptionIds: readonly string[];
+  },
+): ProductSelectionResult {
+  let totalCents = resolveProductBasePriceCents(
+    product,
+    params.branchId,
+    params.channel ?? 'mesa',
+  );
+  const noteParts: string[] = [];
+
+  if (params.variantId) {
+    const variant = product.variants.find((v) => v.id === params.variantId);
+    if (!variant) {
+      return { ok: false, error: 'La variante seleccionada no pertenece a este producto.' };
+    }
+    totalCents += variant.priceDeltaCents;
+    noteParts.push(variant.name);
+  }
+
+  const selectedSet = new Set(params.selectedOptionIds);
+  for (const group of product.modifierGroups) {
+    const chosen = group.options.filter((opt) => selectedSet.has(opt.id));
+    const minRequired = group.required ? Math.max(1, group.minSelect) : group.minSelect;
+
+    if (chosen.length < minRequired) {
+      return {
+        ok: false,
+        error: `Selecciona al menos ${minRequired} opción(es) en «${group.name}».`,
+      };
+    }
+    if (chosen.length > group.maxSelect) {
+      return {
+        ok: false,
+        error: `Solo puedes elegir máximo ${group.maxSelect} extra(s) en «${group.name}».`,
+      };
+    }
+
+    for (const opt of chosen) {
+      if (!opt.available) {
+        return {
+          ok: false,
+          error: `El extra «${opt.name}» no está disponible actualmente.`,
+        };
+      }
+      totalCents += opt.priceCents;
+      noteParts.push(opt.priceCents > 0 ? `+ ${opt.name}` : opt.name);
+    }
+  }
+
+  return {
+    ok: true,
+    unitPriceCents: Math.max(0, totalCents),
+    summaryNote: noteParts.join(' · '),
+  };
+}

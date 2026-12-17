@@ -532,3 +532,37 @@ export function removeBenefitFromTable(
     discountCents: 0,
   }));
 }
+
+export function moveTableToCell(
+  state: FloorState,
+  tableId: string,
+  gridCol: number,
+  gridRow: number,
+): ActionResult<FloorState> {
+  if (gridCol < 1 || gridCol > 6 || gridRow < 1 || gridRow > 6) {
+    return { ok: false, error: 'Posición fuera de los límites del plano.' };
+  }
+  const target = state.tables.find((t) => t.id === tableId);
+  if (!target) {
+    return { ok: false, error: 'Mesa no encontrada.' };
+  }
+  const occupied = state.tables.some(
+    (t) =>
+      t.id !== tableId &&
+      t.areaId === target.areaId &&
+      t.gridCol === gridCol &&
+      t.gridRow === gridRow,
+  );
+  if (occupied) {
+    return { ok: false, error: 'Esa casilla ya está ocupada por otra mesa.' };
+  }
+
+  return {
+    ok: true,
+    data: updateTable(state, tableId, (table) => ({
+      ...table,
+      gridCol,
+      gridRow,
+    })),
+  };
+}

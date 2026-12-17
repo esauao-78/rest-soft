@@ -1,0 +1,903 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  FileSpreadsheet,
+  Layers,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Star,
+  X,
+} from 'lucide-react';
+import {
+  CHANNEL_LABELS,
+  formatMxn,
+  resolveProductBasePriceCents,
+  type CatalogCategory,
+  type CatalogProduct,
+  type CsvImportPreviewResponse,
+  type PrepAreaConfig,
+  type SalesChannel,
+} from '@mesa-norte/contracts';
+import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+
+const SAMPLE_CSV = [
+  'sku,nombre,categoria,precio,combo',
+  'CSV-001,Rollo Camarón Especial,Sushi y Rollos,180,no',
+  'CSV-002,Tostada de Pulpo,Mariscos,abc,no',
+  'CSV-003,Agua de Jamaica,Bebidas,40,no',
+].join('\n');
+
+export default function ProductosCatalogoPage() {
+  const [branchId, setBranchId] = useState<string | null>(null);
+  const [branchName, setBranchName] = useState('');
+  const [categories, setCategories] = useState<CatalogCategory[]>([]);
+  const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [prepAreas, setPrepAreas] = useState<PrepAreaConfig[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Filtros
+  const [selectedCategory, setSelectedCategory] = useState<string>('todas');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [channelPreview, setChannelPreview] = useState<SalesChannel>('mesa');
+  const [search, setSearch] = useState('');
+
+  // Modal Nuevo Producto
+  const [showNewModal, setShowNewModal] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newSku, setNewSku] = useState('');
+  const [newCategoryId, setNewCategoryId] = useState('');
+  const [newPricePesos, setNewPricePesos] = useState('150');
+  const [newDomicilioPesos, setNewDomicilioPesos] = useState('');
+  const [newIsCombo, setNewIsCombo] = useState(false);
+  const [newPrepAreaId, setNewPrepAreaId] = useState('');
+
+  // Modal Importar CSV
+  const [showCsvModal, setShowCsvModal] = useState(false);
+  const [csvText, setCsvText] = useState(SAMPLE_CSV);
+  const [csvPreview, setCsvPreview] = useState<CsvImportPreviewResponse | null>(null);
+  const [csvResultMsg, setCsvResultMsg] = useState<string | null>(null);
+
+  // Panel Probador de Variantes y Extras
+  const [testingProduct, setTestingProduct] = useState<CatalogProduct | null>(null);
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+  const [selectedExtras, setSelectedExtras] = useState<string[]>([]);
+  const [selectionValidation, setSelectionValidation] = useState<{
+    ok: boolean;
+    message: string;
+    totalCents?: number;
+  } | null>(null);
+
+  const loadCatalog = useCallback(async (targetBranchId: string) => {
+    const res = await apiClient.getBranchCatalog(targetBranchId);
+    setCategories(res.categories);
+    setProducts(res.products);
+    setPrepAreas(res.prepAreas);
+    setNewCategoryId((prev) => prev || res.categories[0]?.id || '');
+    setNewPrepAreaId((prev) => prev || res.prepAreas[0]?.id || '');
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .getMe()
+      .then(async (me) => {
+        if (!active) return;
+        const stored = getStoredBranchId();
+        const branch =
+          me.session.allowedBranches.find((b) => b.id === stored) ??
+          me.session.allowedBranches[0];
+        if (!branch) {
+          setError('No tienes sucursales asignadas.');
+          setLoading(false);
+          return;
+        }
+        setBranchId(branch.id);
+        setBranchName(`${me.session.organization.name} · ${branch.name}`);
+        await loadCatalog(branch.id);
+        if (active) setLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(
+          err instanceof ApiClientError
+            ? err.message
+            : 'Inicia sesión para administrar el catálogo.',
+        );
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadCatalog]);
+
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories],
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      const catOk = selectedCategory === 'todas' || p.categoryId === selectedCategory;
+      const favOk = !onlyFavorites || p.isFavorite;
+      const qOk =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q);
+      return catOk && favOk && qOk;
+    });
+  }, [products, selectedCategory, onlyFavorites, search]);
+
+  const handleToggleFavorite = async (product: CatalogProduct) => {
+    if (!branchId) return;
+    try {
+      await apiClient.updateProduct(branchId, product.id, {
+        isFavorite: !product.isFavorite,
+      });
+      await loadCatalog(branchId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo actualizar favorito.');
+    }
+  };
+
+  const handleToggleAvailable = async (product: CatalogProduct) => {
+    if (!branchId) return;
+    try {
+      await apiClient.updateProduct(branchId, product.id, {
+        available: !product.available,
+      });
+      await loadCatalog(branchId);
+      setNotice(
+        `${product.name} marcado como ${!product.available ? 'Disponible' : 'Agotado'}.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'No se pudo cambiar disponibilidad.',
+      );
+    }
+  };
+
+  const handleCreateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId) return;
+    setError(null);
+    const baseCents = Math.round(Number.parseFloat(newPricePesos) * 100);
+    const domPesos = Number.parseFloat(newDomicilioPesos);
+    const branchChannelPrices =
+      !Number.isNaN(domPesos) && domPesos > 0
+        ? [
+            {
+              branchId,
+              channel: 'domicilio' as const,
+              priceCents: Math.round(domPesos * 100),
+            },
+          ]
+        : [];
+
+    try {
+      await apiClient.createProduct(branchId, {
+        name: newName,
+        sku: newSku || undefined,
+        categoryId: newCategoryId,
+        basePriceCents: baseCents,
+        branchChannelPrices,
+        isCombo: newIsCombo,
+        prepAreaId: newPrepAreaId || null,
+      });
+      setShowNewModal(false);
+      setNewName('');
+      setNewSku('');
+      setNewDomicilioPesos('');
+      setNewIsCombo(false);
+      setNotice('Producto guardado en el catálogo.');
+      await loadCatalog(branchId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo crear el producto.');
+    }
+  };
+
+  const handlePreviewCsv = async () => {
+    if (!branchId) return;
+    setCsvResultMsg(null);
+    try {
+      const res = await apiClient.previewCsvImport(branchId, csvText);
+      setCsvPreview(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al analizar CSV.');
+    }
+  };
+
+  const handleCommitCsv = async () => {
+    if (!branchId) return;
+    try {
+      const res = await apiClient.commitCsvImport(branchId, csvText);
+      setCsvResultMsg(
+        `Importación aplicada: ${res.createdCount} creado(s), ${res.updatedCount} actualizado(s) sin duplicar, ${res.skippedCount} fila(s) omitida(s) con error.`,
+      );
+      await loadCatalog(branchId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al importar CSV.');
+    }
+  };
+
+  const handleValidateSelection = async () => {
+    if (!branchId || !testingProduct) return;
+    try {
+      const res = await apiClient.validateProductSelection(branchId, {
+        productId: testingProduct.id,
+        channel: channelPreview,
+        variantId: selectedVariantId,
+        selectedOptionIds: selectedExtras,
+      });
+      setSelectionValidation({
+        ok: true,
+        totalCents: res.unitPriceCents,
+        message: `Precio validado en servidor: ${formatMxn(res.unitPriceCents)}${res.summaryNote ? ` (${res.summaryNote})` : ''}`,
+      });
+    } catch (err) {
+      setSelectionValidation({
+        ok: false,
+        message:
+          err instanceof Error ? err.message : 'Selección de extras rechazada.',
+      });
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
+      <header className="flex h-16 items-center justify-between gap-2 bg-[#103D40] px-4 text-white">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            href="/operacion/mesas"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/25"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Volver a Mesas</span>
+          </Link>
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-bold">
+              Catálogo de Productos · Fase 03
+            </h1>
+            {branchName && (
+              <p className="truncate text-xs text-white/80">{branchName}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowCsvModal(true);
+              setCsvPreview(null);
+              setCsvResultMsg(null);
+            }}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
+          >
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Importar CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowNewModal(true)}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Nuevo producto</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-[#F5B5B5] bg-[#FFF2F2] p-4 text-sm font-semibold text-[#9B1C1C]"
+          >
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {notice && (
+          <div
+            role="status"
+            className="rounded-xl border border-[#9AD8BC] bg-[#E8F7F0] p-3.5 text-sm font-semibold text-[#0B6640]"
+          >
+            {notice}
+          </div>
+        )}
+
+        {/* Controles y filtros */}
+        <div className="flex flex-col gap-3 rounded-xl border border-[#DFE5E8] bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('todas')}
+              className={`min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-bold ${
+                selectedCategory === 'todas'
+                  ? 'bg-[#103D40] text-white'
+                  : 'border border-[#DFE5E8] bg-[#F6F7F9] text-[#162A32]'
+              }`}
+            >
+              Todas ({products.length})
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-bold ${
+                  selectedCategory === cat.id
+                    ? 'bg-[#103D40] text-white'
+                    : 'border border-[#DFE5E8] bg-[#F6F7F9] text-[#162A32]'
+                }`}
+              >
+                {cat.name}
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-pressed={onlyFavorites}
+              onClick={() => setOnlyFavorites((prev) => !prev)}
+              className={`inline-flex min-h-[40px] items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold ${
+                onlyFavorites
+                  ? 'bg-[#FFF5E0] text-[#8C4300] ring-1 ring-[#F5C065]'
+                  : 'border border-[#DFE5E8] bg-white text-[#48606A]'
+              }`}
+            >
+              <Star className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Favoritos</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-[#48606A]">
+              <span>Canal:</span>
+              <select
+                value={channelPreview}
+                onChange={(e) => setChannelPreview(e.target.value as SalesChannel)}
+                className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-bold text-[#162A32]"
+              >
+                {(Object.keys(CHANNEL_LABELS) as SalesChannel[]).map((ch) => (
+                  <option key={ch} value={ch}>
+                    {CHANNEL_LABELS[ch]}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="relative flex-1 sm:w-52 sm:flex-none">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#48606A]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar SKU o nombre..."
+                aria-label="Buscar producto"
+                className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white pl-9 pr-3 text-xs"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Lista de productos */}
+        {loading ? (
+          <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
+            Cargando catálogo...
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {filteredProducts.map((product) => {
+              const displayPrice = resolveProductBasePriceCents(
+                product,
+                branchId ?? undefined,
+                channelPreview,
+              );
+
+              return (
+                <article
+                  key={product.id}
+                  className="flex flex-col justify-between rounded-xl border border-[#DFE5E8] bg-white p-4 shadow-2xs"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-[#F0F3F5] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#48606A]">
+                            {product.sku}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#48606A]">
+                            {categoryMap.get(product.categoryId) ?? 'General'}
+                          </span>
+                          {product.isCombo && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-[#F3EEFF] px-1.5 py-0.5 text-[10px] font-bold text-[#5B21B6]">
+                              <Layers className="h-3 w-3" aria-hidden="true" />
+                              Combo
+                            </span>
+                          )}
+                        </div>
+                        <h2 className="mt-1 text-base font-bold text-[#162A32]">
+                          {product.name}
+                        </h2>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleFavorite(product)}
+                        aria-label={
+                          product.isFavorite
+                            ? `Quitar ${product.name} de favoritos`
+                            : `Marcar ${product.name} como favorito`
+                        }
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                          product.isFavorite
+                            ? 'border-[#F5C065] bg-[#FFF5E0] text-[#8C4300]'
+                            : 'border-[#DFE5E8] text-[#48606A] hover:bg-[#F6F7F9]'
+                        }`}
+                      >
+                        <Star
+                          className="h-4 w-4"
+                          fill={product.isFavorite ? 'currentColor' : 'none'}
+                        />
+                      </button>
+                    </div>
+
+                    {product.description && (
+                      <p className="mt-1.5 text-xs text-[#48606A]">
+                        {product.description}
+                      </p>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-lg font-extrabold text-[#162A32] tabular-nums">
+                        {formatMxn(displayPrice)}
+                      </span>
+                      <span className="text-[11px] text-[#48606A]">
+                        ({CHANNEL_LABELS[channelPreview]})
+                      </span>
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-[#48606A]">
+                      {product.variants.length > 0 && (
+                        <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 font-medium">
+                          {product.variants.length} variantes
+                        </span>
+                      )}
+                      {product.modifierGroups.length > 0 && (
+                        <span className="rounded-md bg-[#EAF2FF] px-2 py-0.5 font-semibold text-[#134B9A]">
+                          {product.modifierGroups.length} grupo(s) de extras
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#F0F3F5] pt-3">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleAvailable(product)}
+                      className={`min-h-[38px] rounded-lg px-2.5 py-1 text-xs font-bold ${
+                        product.available
+                          ? 'bg-[#E8F7F0] text-[#0B6640]'
+                          : 'bg-[#FFF2F2] text-[#9B1C1C]'
+                      }`}
+                    >
+                      {product.available ? 'Disponible' : 'Agotado'}
+                    </button>
+
+                    {(product.modifierGroups.length > 0 ||
+                      product.variants.length > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTestingProduct(product);
+                          setSelectedVariantId(product.variants[0]?.id ?? null);
+                          setSelectedExtras([]);
+                          setSelectionValidation(null);
+                        }}
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#103D40] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B2D30]"
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Probar extras</span>
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* MODAL: PROBAR VARIANTES Y EXTRAS (validación en servidor) */}
+      {testingProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#162A32]/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="extras-modal-title"
+        >
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-[#DFE5E8] bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 id="extras-modal-title" className="text-lg font-bold">
+                  {testingProduct.name} · Extras y variantes
+                </h2>
+                <p className="text-xs text-[#48606A]">
+                  Base ({CHANNEL_LABELS[channelPreview]}):{' '}
+                  {formatMxn(
+                    resolveProductBasePriceCents(
+                      testingProduct,
+                      branchId ?? undefined,
+                      channelPreview,
+                    ),
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTestingProduct(null)}
+                aria-label="Cerrar probador"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#48606A] hover:bg-[#F6F7F9]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {testingProduct.variants.length > 0 && (
+              <div className="mt-4">
+                <span className="block text-xs font-bold uppercase text-[#48606A]">
+                  Variante
+                </span>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {testingProduct.variants.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedVariantId(v.id);
+                        setSelectionValidation(null);
+                      }}
+                      className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                        selectedVariantId === v.id
+                          ? 'border-[#103D40] bg-[#103D40] text-white'
+                          : 'border-[#DFE5E8] bg-white text-[#162A32]'
+                      }`}
+                    >
+                      {v.name}{' '}
+                      {v.priceDeltaCents !== 0
+                        ? `(${v.priceDeltaCents > 0 ? '+' : ''}${formatMxn(v.priceDeltaCents)})`
+                        : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {testingProduct.modifierGroups.map((group) => (
+              <div key={group.id} className="mt-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase text-[#48606A]">
+                    {group.name}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#103D40]">
+                    {group.required ? 'Obligatorio' : 'Opcional'} · Máx. {group.maxSelect}
+                  </span>
+                </div>
+                <div className="mt-2 space-y-1.5">
+                  {group.options.map((opt) => {
+                    const checked = selectedExtras.includes(opt.id);
+                    return (
+                      <label
+                        key={opt.id}
+                        className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3 py-2 text-sm"
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              setSelectedExtras((prev) =>
+                                checked
+                                  ? prev.filter((id) => id !== opt.id)
+                                  : [...prev, opt.id],
+                              );
+                              setSelectionValidation(null);
+                            }}
+                            className="h-4 w-4 accent-[#103D40]"
+                          />
+                          <span className="font-medium">{opt.name}</span>
+                        </span>
+                        <span className="text-xs font-bold tabular-nums text-[#162A32]">
+                          {opt.priceCents > 0 ? `+${formatMxn(opt.priceCents)}` : 'Incluido'}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+
+            {selectionValidation && (
+              <div
+                role={selectionValidation.ok ? 'status' : 'alert'}
+                className={`mt-4 rounded-xl border p-3 text-sm font-semibold ${
+                  selectionValidation.ok
+                    ? 'border-[#9AD8BC] bg-[#E8F7F0] text-[#0B6640]'
+                    : 'border-[#F5B5B5] bg-[#FFF2F2] text-[#9B1C1C]'
+                }`}
+              >
+                {selectionValidation.message}
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setTestingProduct(null)}
+                className="min-h-[44px] rounded-xl border border-[#DFE5E8] px-4 py-2 text-sm font-semibold"
+              >
+                Cerrar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleValidateSelection()}
+                className="min-h-[44px] rounded-xl bg-[#BD400D] px-5 py-2 text-sm font-bold text-white hover:bg-[#9F350A]"
+              >
+                Validar y calcular precio
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: IMPORTAR CSV CON VISTA PREVIA Y ERRORES POR FILA */}
+      {showCsvModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#162A32]/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="csv-modal-title"
+        >
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-[#DFE5E8] bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 id="csv-modal-title" className="text-lg font-bold">
+                  Importación CSV con vista previa
+                </h2>
+                <p className="text-xs text-[#48606A]">
+                  Formato: <code>sku,nombre,categoria,precio,combo</code>. Reimportar un SKU corregido actualiza sin duplicar.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCsvModal(false)}
+                aria-label="Cerrar importación CSV"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#48606A] hover:bg-[#F6F7F9]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <textarea
+              rows={5}
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              aria-label="Contenido CSV de productos"
+              className="mt-3 w-full rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 font-mono text-xs text-[#162A32]"
+            />
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handlePreviewCsv()}
+                className="min-h-[44px] rounded-xl bg-[#103D40] px-4 py-2 text-xs font-bold text-white hover:bg-[#0B2D30]"
+              >
+                Ver vista previa y errores
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCommitCsv()}
+                className="min-h-[44px] rounded-xl bg-[#BD400D] px-4 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+              >
+                Importar filas válidas
+              </button>
+            </div>
+
+            {csvResultMsg && (
+              <div
+                role="status"
+                className="mt-3 flex items-center gap-2 rounded-xl border border-[#9AD8BC] bg-[#E8F7F0] p-3 text-xs font-semibold text-[#0B6640]"
+              >
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{csvResultMsg}</span>
+              </div>
+            )}
+
+            {csvPreview && (
+              <div className="mt-4 overflow-x-auto rounded-xl border border-[#DFE5E8]">
+                <div className="bg-[#F6F7F9] px-3 py-2 text-xs font-bold text-[#162A32]">
+                  Total: {csvPreview.totalRows} · Válidas: {csvPreview.validRows} · Con error:{' '}
+                  {csvPreview.invalidRows}
+                </div>
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#DFE5E8] bg-white text-[#48606A]">
+                    <tr>
+                      <th className="px-3 py-2">Fila</th>
+                      <th className="px-3 py-2">SKU</th>
+                      <th className="px-3 py-2">Producto</th>
+                      <th className="px-3 py-2">Precio</th>
+                      <th className="px-3 py-2">Estado / Errores</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F0F3F5]">
+                    {csvPreview.rows.map((r) => (
+                      <tr key={r.rowNumber} className={r.valid ? 'bg-white' : 'bg-[#FFF2F2]'}>
+                        <td className="px-3 py-2 font-mono">{r.rowNumber}</td>
+                        <td className="px-3 py-2 font-mono font-bold">{r.sku}</td>
+                        <td className="px-3 py-2 font-semibold">{r.name}</td>
+                        <td className="px-3 py-2 tabular-nums">
+                          {r.parsedPriceCents !== null
+                            ? formatMxn(r.parsedPriceCents)
+                            : r.pricePesosRaw}
+                        </td>
+                        <td className="px-3 py-2">
+                          {r.valid ? (
+                            <span className="font-bold text-[#0B6640]">Válida</span>
+                          ) : (
+                            <span className="font-semibold text-[#9B1C1C]">
+                              {r.errors.join(' ')}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: NUEVO PRODUCTO */}
+      {showNewModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#162A32]/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="new-prod-title"
+        >
+          <div className="w-full max-w-md rounded-xl border border-[#DFE5E8] bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 id="new-prod-title" className="text-lg font-bold">
+                Nuevo producto
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowNewModal(false)}
+                aria-label="Cerrar"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#48606A] hover:bg-[#F6F7F9]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleCreateProduct(e)} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-bold">Nombre *</label>
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-bold">SKU</label>
+                  <input
+                    type="text"
+                    value={newSku}
+                    onChange={(e) => setNewSku(e.target.value)}
+                    placeholder="Ej. SUS-010"
+                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold">Categoría</label>
+                  <select
+                    value={newCategoryId}
+                    onChange={(e) => setNewCategoryId(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-bold">Precio Mesa ($ MXN) *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={newPricePesos}
+                    onChange={(e) => setNewPricePesos(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold">Precio Domicilio ($)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newDomicilioPesos}
+                    onChange={(e) => setNewDomicilioPesos(e.target.value)}
+                    placeholder="Opcional"
+                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm tabular-nums"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold">Área de preparación</label>
+                <select
+                  value={newPrepAreaId}
+                  onChange={(e) => setNewPrepAreaId(e.target.value)}
+                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                >
+                  {prepAreas.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={newIsCombo}
+                  onChange={(e) => setNewIsCombo(e.target.checked)}
+                  className="h-4 w-4 accent-[#103D40]"
+                />
+                <span>Es un combo</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewModal(false)}
+                  className="min-h-[44px] rounded-xl border border-[#DFE5E8] px-4 py-2 text-sm font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[44px] rounded-xl bg-[#BD400D] px-5 py-2 text-sm font-bold text-white hover:bg-[#9F350A]"
+                >
+                  Guardar producto
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

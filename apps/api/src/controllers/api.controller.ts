@@ -16,9 +16,12 @@ import {
 import type { Request } from 'express';
 import type {
   BranchFloorResponse,
+  BranchOperationalConfig,
+  CatalogProduct,
   FloorState,
   MembershipRole,
   OnboardingState,
+  SalesChannel,
   SessionContext,
 } from '@mesa-norte/contracts';
 import { AuthService } from '../auth/auth.service';
@@ -144,14 +147,230 @@ export class ApiController {
       body.floor,
       this.toActor(session),
     );
-    if (!branch || !saved) {
+    if (!saved.ok) {
+      throw new BadRequestException(
+        saved.error ?? 'No se pudo guardar el salón de esta sucursal.',
+      );
+    }
+    if (!branch || !saved.floor) {
       throw new NotFoundException('No se pudo guardar el salón de esta sucursal.');
     }
 
     return {
       requestId: req.requestId ?? 'req-floor-save',
       branch,
-      floor: saved,
+      floor: saved.floor,
+    };
+  }
+
+  @Get('branches/:branchId/catalog')
+  getBranchCatalog(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-catalog',
+      branchId,
+      ...this.store.getBranchCatalog(session.organization.id, branchId),
+    };
+  }
+
+  @Post('branches/:branchId/catalog/categories')
+  createCategory(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { name?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    const res = this.store.createCategory(
+      session.organization.id,
+      body?.name ?? '',
+      this.toActor(session),
+    );
+    if (!res.ok) throw new BadRequestException(res.error);
+    return { requestId: req.requestId ?? 'req-cat-create', category: res.category };
+  }
+
+  @Post('branches/:branchId/catalog/products')
+  createProduct(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: Partial<CatalogProduct>,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    const res = this.store.upsertProduct(
+      session.organization.id,
+      body ?? {},
+      this.toActor(session),
+    );
+    if (!res.ok) throw new BadRequestException(res.error);
+    return { requestId: req.requestId ?? 'req-prod-create', product: res.product };
+  }
+
+  @Patch('branches/:branchId/catalog/products/:productId')
+  updateProduct(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('productId') productId: string,
+    @Body() body: Partial<CatalogProduct>,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    const res = this.store.upsertProduct(
+      session.organization.id,
+      { ...(body ?? {}), id: productId },
+      this.toActor(session),
+    );
+    if (!res.ok) throw new BadRequestException(res.error);
+    return { requestId: req.requestId ?? 'req-prod-update', product: res.product };
+  }
+
+  @Post('branches/:branchId/catalog/import-csv/preview')
+  previewCsv(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { csvText?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    const rows = this.store.previewCsvImport(
+      session.organization.id,
+      body?.csvText ?? '',
+    );
+    const validRows = rows.filter((r) => r.valid).length;
+    return {
+      requestId: req.requestId ?? 'req-csv-preview',
+      totalRows: rows.length,
+      validRows,
+      invalidRows: rows.length - validRows,
+      rows,
+    };
+  }
+
+  @Post('branches/:branchId/catalog/import-csv/commit')
+  commitCsv(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { csvText?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    const summary = this.store.commitCsvImport(
+      session.organization.id,
+      body?.csvText ?? '',
+      this.toActor(session),
+    );
+    return {
+      requestId: req.requestId ?? 'req-csv-commit',
+      ...summary,
+    };
+  }
+
+  @Post('branches/:branchId/catalog/validate-selection')
+  validateSelection(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      productId?: string;
+      channel?: SalesChannel;
+      variantId?: string | null;
+      selectedOptionIds?: string[];
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+
+    if (!body?.productId) {
+      throw new BadRequestException('Debes indicar el producto a validar.');
+    }
+
+    const res = this.store.validateProductSelection(
+      session.organization.id,
+      branchId,
+      {
+        productId: body.productId,
+        channel: body.channel ?? 'mesa',
+        variantId: body.variantId ?? null,
+        selectedOptionIds: Array.isArray(body.selectedOptionIds)
+          ? body.selectedOptionIds
+          : [],
+      },
+    );
+
+    if (!res.ok) {
+      throw new BadRequestException(res.error ?? 'Selección de extras no válida.');
+    }
+
+    return {
+      requestId: req.requestId ?? 'req-validate-selection',
+      unitPriceCents: res.unitPriceCents,
+      summaryNote: res.summaryNote,
+    };
+  }
+
+  @Get('branches/:branchId/config')
+  getBranchConfig(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    return {
+      requestId: req.requestId ?? 'req-config-get',
+      config: this.store.getBranchConfig(session.organization.id, branchId),
+    };
+  }
+
+  @Put('branches/:branchId/config')
+  saveBranchConfig(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { config?: BranchOperationalConfig },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    if (!body?.config) {
+      throw new BadRequestException('Configuración operativa inválida.');
+    }
+
+    const saved = this.store.saveBranchConfig(
+      session.organization.id,
+      branchId,
+      body.config,
+      this.toActor(session),
+    );
+    if (!saved) throw new NotFoundException('Sucursal no encontrada.');
+    return {
+      requestId: req.requestId ?? 'req-config-save',
+      config: saved,
     };
   }
 

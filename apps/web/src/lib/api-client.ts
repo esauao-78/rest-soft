@@ -2,13 +2,20 @@ import type {
   ApiErrorBody,
   AuditLogEntry,
   BranchFloorResponse,
+  BranchOperationalConfig,
   BranchSummary,
+  CatalogCategory,
+  CatalogProduct,
+  CsvImportCommitResponse,
+  CsvImportPreviewResponse,
   FloorState,
   InvitationRecord,
   MemberRecord,
   MembershipRole,
   OnboardingState,
   OrganizationSummary,
+  PrepAreaConfig,
+  SalesChannel,
   SessionContext,
   TestAccountSummary,
 } from '@mesa-norte/contracts';
@@ -217,5 +224,82 @@ export const apiClient = {
 
   listAudit() {
     return apiFetch<{ requestId: string; logs: AuditLogEntry[] }>('/audit');
+  },
+
+  getBranchCatalog(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      branchId: string;
+      categories: CatalogCategory[];
+      products: CatalogProduct[];
+      prepAreas: PrepAreaConfig[];
+    }>(`/branches/${encodeURIComponent(branchId)}/catalog`);
+  },
+
+  createCategory(branchId: string, name: string) {
+    return apiFetch<{ requestId: string; category: CatalogCategory }>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/categories`,
+      { method: 'POST', body: JSON.stringify({ name }) },
+    );
+  },
+
+  createProduct(branchId: string, payload: Partial<CatalogProduct>) {
+    return apiFetch<{ requestId: string; product: CatalogProduct }>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/products`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  updateProduct(branchId: string, productId: string, payload: Partial<CatalogProduct>) {
+    return apiFetch<{ requestId: string; product: CatalogProduct }>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/products/${encodeURIComponent(productId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  previewCsvImport(branchId: string, csvText: string) {
+    return apiFetch<CsvImportPreviewResponse>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/import-csv/preview`,
+      { method: 'POST', body: JSON.stringify({ csvText }) },
+    );
+  },
+
+  commitCsvImport(branchId: string, csvText: string) {
+    return apiFetch<CsvImportCommitResponse>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/import-csv/commit`,
+      { method: 'POST', body: JSON.stringify({ csvText }) },
+    );
+  },
+
+  validateProductSelection(
+    branchId: string,
+    payload: {
+      productId: string;
+      channel?: SalesChannel;
+      variantId?: string | null;
+      selectedOptionIds: string[];
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      unitPriceCents: number;
+      summaryNote: string;
+    }>(`/branches/${encodeURIComponent(branchId)}/catalog/validate-selection`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getBranchConfig(branchId: string) {
+    return apiFetch<{ requestId: string; config: BranchOperationalConfig }>(
+      `/branches/${encodeURIComponent(branchId)}/config`,
+    );
+  },
+
+  saveBranchConfig(branchId: string, config: BranchOperationalConfig) {
+    return apiFetch<{ requestId: string; config: BranchOperationalConfig }>(
+      `/branches/${encodeURIComponent(branchId)}/config`,
+      { method: 'PUT', body: JSON.stringify({ config }) },
+    );
   },
 };

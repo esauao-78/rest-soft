@@ -19,10 +19,12 @@ import {
   List,
   LogOut,
   MapPin,
+  Package,
   Pencil,
   Plus,
   RotateCcw,
   Search,
+  Settings2,
   ShieldCheck,
   User,
   UtensilsCrossed,
@@ -55,6 +57,7 @@ import {
   deleteFreeTable,
   getAttentionTables,
   getNextAvailableTableNumber,
+  moveTableToCell,
   openTable,
   releaseTableToFree,
   removeBenefitFromTable,
@@ -111,6 +114,7 @@ export function FloorWorkspace({
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('plano');
   const [isEditMode, setIsEditMode] = useState(false);
+  const [movingTableId, setMovingTableId] = useState<string | null>(null);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [selectedEmptyCell, setSelectedEmptyCell] = useState<SelectedEmptyCell | null>(
     null,
@@ -264,12 +268,50 @@ export function FloorWorkspace({
     setIsMobileAttentionOpen(false);
   }, []);
 
-  const handleSelectEmptyCell = useCallback((cell: SelectedEmptyCell) => {
-    setSelectedTableId(null);
-    setSelectedEmptyCell(cell);
-    setIsDrawerOpen(true);
-    setIsMobileAttentionOpen(false);
-  }, []);
+  const handleSelectEmptyCell = useCallback(
+    (cell: SelectedEmptyCell) => {
+      if (movingTableId && floorState) {
+        const res = moveTableToCell(
+          floorState,
+          movingTableId,
+          cell.gridCol,
+          cell.gridRow,
+        );
+        if (!res.ok || !res.data) {
+          showToast(res.error ?? 'No se pudo mover la mesa.');
+        } else {
+          commitState(res.data);
+          showToast(`Mesa movida a fila ${cell.gridRow}, columna ${cell.gridCol}.`);
+        }
+        setMovingTableId(null);
+        return;
+      }
+      setSelectedTableId(null);
+      setSelectedEmptyCell(cell);
+      setIsDrawerOpen(true);
+      setIsMobileAttentionOpen(false);
+    },
+    [movingTableId, floorState, commitState, showToast],
+  );
+
+  const handleMoveTableByKey = useCallback(
+    (table: DiningTable, dCol: number, dRow: number) => {
+      if (!floorState) return;
+      const res = moveTableToCell(
+        floorState,
+        table.id,
+        table.gridCol + dCol,
+        table.gridRow + dRow,
+      );
+      if (res.ok && res.data) {
+        commitState(res.data);
+        showToast(
+          `Mesa ${table.number} movida a fila ${table.gridRow + dRow}, col. ${table.gridCol + dCol}.`,
+        );
+      }
+    },
+    [floorState, commitState, showToast],
+  );
 
   const handleCreateTable = useCallback(
     (data: {
@@ -560,12 +602,15 @@ export function FloorWorkspace({
           }}
           isMobileSheet={isMobileSheet}
           onCancel={() => {
+            setMovingTableId(null);
             setIsDrawerOpen(false);
             if (!isMobileSheet) {
               setSelectedTableId(null);
             }
           }}
           onSave={handleUpdateTableConfig}
+          onStartMove={(id) => setMovingTableId((prev) => (prev === id ? null : id))}
+          isMoving={movingTableId === selectedTable.id}
           onDelete={handleDeleteTable}
         />
       );
@@ -795,41 +840,79 @@ export function FloorWorkspace({
             </div>
 
             {isAuthenticated && canManageAdmin && (
-              <div>
-                {!sidebarCollapsed && (
-                  <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
-                    Configuración
-                  </div>
-                )}
-                <nav aria-label="Configuración habilitada" className="space-y-1">
-                  <Link
-                    href="/configuracion/equipo"
-                    title="Equipo y accesos"
-                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                      sidebarCollapsed ? 'justify-center px-0' : ''
-                    }`}
-                  >
-                    <ShieldCheck
-                      className="h-5 w-5 shrink-0 text-[#48606A]"
-                      aria-hidden="true"
-                    />
-                    {!sidebarCollapsed && <span>Equipo y accesos</span>}
-                  </Link>
-                  <Link
-                    href="/configuracion/alta-guiada"
-                    title="Alta guiada"
-                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                      sidebarCollapsed ? 'justify-center px-0' : ''
-                    }`}
-                  >
-                    <ClipboardCheck
-                      className="h-5 w-5 shrink-0 text-[#48606A]"
-                      aria-hidden="true"
-                    />
-                    {!sidebarCollapsed && <span>Alta guiada</span>}
-                  </Link>
-                </nav>
-              </div>
+              <>
+                <div>
+                  {!sidebarCollapsed && (
+                    <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
+                      Administración
+                    </div>
+                  )}
+                  <nav aria-label="Administración habilitada" className="space-y-1">
+                    <Link
+                      href="/administracion/productos"
+                      title="Productos y catálogo"
+                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                        sidebarCollapsed ? 'justify-center px-0' : ''
+                      }`}
+                    >
+                      <Package
+                        className="h-5 w-5 shrink-0 text-[#48606A]"
+                        aria-hidden="true"
+                      />
+                      {!sidebarCollapsed && <span>Productos</span>}
+                    </Link>
+                  </nav>
+                </div>
+
+                <div>
+                  {!sidebarCollapsed && (
+                    <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
+                      Configuración
+                    </div>
+                  )}
+                  <nav aria-label="Configuración habilitada" className="space-y-1">
+                    <Link
+                      href="/configuracion/operacion"
+                      title="Cajas, turnos y cocina"
+                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                        sidebarCollapsed ? 'justify-center px-0' : ''
+                      }`}
+                    >
+                      <Settings2
+                        className="h-5 w-5 shrink-0 text-[#48606A]"
+                        aria-hidden="true"
+                      />
+                      {!sidebarCollapsed && <span>Cajas y turnos</span>}
+                    </Link>
+                    <Link
+                      href="/configuracion/equipo"
+                      title="Equipo y accesos"
+                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                        sidebarCollapsed ? 'justify-center px-0' : ''
+                      }`}
+                    >
+                      <ShieldCheck
+                        className="h-5 w-5 shrink-0 text-[#48606A]"
+                        aria-hidden="true"
+                      />
+                      {!sidebarCollapsed && <span>Equipo y accesos</span>}
+                    </Link>
+                    <Link
+                      href="/configuracion/alta-guiada"
+                      title="Alta guiada"
+                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                        sidebarCollapsed ? 'justify-center px-0' : ''
+                      }`}
+                    >
+                      <ClipboardCheck
+                        className="h-5 w-5 shrink-0 text-[#48606A]"
+                        aria-hidden="true"
+                      />
+                      {!sidebarCollapsed && <span>Alta guiada</span>}
+                    </Link>
+                  </nav>
+                </div>
+              </>
             )}
           </div>
 
@@ -1010,14 +1093,16 @@ export function FloorWorkspace({
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowNewAreaModal(true)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#103D40]/30 bg-white px-3 py-2 text-xs font-bold text-[#103D40] hover:bg-[#F0F7F7]"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Nueva sala</span>
-                </button>
+                {(!isAuthenticated || canManageAdmin) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewAreaModal(true)}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#103D40]/30 bg-white px-3 py-2 text-xs font-bold text-[#103D40] hover:bg-[#F0F7F7]"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <span>Nueva sala</span>
+                  </button>
+                )}
               </div>
 
               {/* Buscador + Vista Plano/Lista */}
@@ -1080,38 +1165,41 @@ export function FloorWorkspace({
                     <span>Lista</span>
                   </button>
                 </div>
-                {/* Botón Editar plano / Salir de edición */}
-                <button
-                  type="button"
-                  aria-pressed={isEditMode}
-                  onClick={() => {
-                    const nextEdit = !isEditMode;
-                    setIsEditMode(nextEdit);
-                    if (nextEdit) {
-                      setViewMode('plano');
-                    } else {
-                      setSelectedEmptyCell(null);
-                      setDraftPreview(null);
-                    }
-                  }}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                    isEditMode
-                      ? 'border-[#BD400D] bg-[#BD400D] text-white hover:bg-[#9F350A]'
-                      : 'border-[#DFE5E8] bg-white text-[#162A32] hover:bg-[#F6F7F9]'
-                  }`}
-                >
-                  {isEditMode ? (
-                    <>
-                      <Check className="h-4 w-4" aria-hidden="true" />
-                      <span>Salir de edición</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pencil className="h-4 w-4" aria-hidden="true" />
-                      <span>Editar plano</span>
-                    </>
-                  )}
-                </button>
+                {/* Botón Editar plano / Salir de edición (solo con permiso en modo autenticado) */}
+                {(!isAuthenticated || canManageAdmin) && (
+                  <button
+                    type="button"
+                    aria-pressed={isEditMode}
+                    onClick={() => {
+                      const nextEdit = !isEditMode;
+                      setIsEditMode(nextEdit);
+                      setMovingTableId(null);
+                      if (nextEdit) {
+                        setViewMode('plano');
+                      } else {
+                        setSelectedEmptyCell(null);
+                        setDraftPreview(null);
+                      }
+                    }}
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                      isEditMode
+                        ? 'border-[#BD400D] bg-[#BD400D] text-white hover:bg-[#9F350A]'
+                        : 'border-[#DFE5E8] bg-white text-[#162A32] hover:bg-[#F6F7F9]'
+                    }`}
+                  >
+                    {isEditMode ? (
+                      <>
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                        <span>Salir de edición</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                        <span>Editar plano</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1259,9 +1347,11 @@ export function FloorWorkspace({
                       selectedEmptyCell={selectedEmptyCell}
                       draftPreview={draftPreview}
                       isEditMode={isEditMode}
+                      movingTableId={movingTableId}
                       canDeleteArea={area.id !== 'salon' && area.id !== 'terraza'}
                       onSelectTable={handleSelectTable}
                       onSelectEmptyCell={handleSelectEmptyCell}
+                      onMoveTableByKey={handleMoveTableByKey}
                       onDeleteArea={handleDeleteArea}
                     />
                   );

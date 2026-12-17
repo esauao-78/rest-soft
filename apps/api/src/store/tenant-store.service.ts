@@ -1,18 +1,29 @@
 import { Injectable } from '@nestjs/common';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type {
-  AuditLogEntry,
-  BranchSummary,
-  FloorState,
-  InvitationRecord,
-  MemberRecord,
-  MembershipRole,
-  OnboardingState,
-  OrganizationSummary,
-  TestAccountSummary,
+import {
+  evaluateProductSelection,
+  type AuditLogEntry,
+  type BranchOperationalConfig,
+  type BranchSummary,
+  type CatalogCategory,
+  type CatalogProduct,
+  type CsvImportPreviewRow,
+  type FloorState,
+  type InvitationRecord,
+  type MemberRecord,
+  type MembershipRole,
+  type OnboardingState,
+  type OrganizationSummary,
+  type SalesChannel,
+  type TestAccountSummary,
 } from '@mesa-norte/contracts';
 import { createSeedDatabase, type PersistedTenantDatabase } from './seed-data';
+import {
+  createInitialCategoriesByOrg,
+  createInitialConfigByBranch,
+  createInitialProductsByOrg,
+} from './catalog-seed';
 
 @Injectable()
 export class TenantStoreService {
@@ -34,9 +45,16 @@ export class TenantStoreService {
     try {
       if (fs.existsSync(this.persistPath)) {
         const raw = fs.readFileSync(this.persistPath, 'utf8');
-        const parsed = JSON.parse(raw) as PersistedTenantDatabase;
+        const parsed = JSON.parse(raw) as Partial<PersistedTenantDatabase>;
         if (parsed && Array.isArray(parsed.organizations) && Array.isArray(parsed.memberships)) {
-          return parsed;
+          const seed = createSeedDatabase();
+          return {
+            ...seed,
+            ...(parsed as PersistedTenantDatabase),
+            categoriesByOrg: parsed.categoriesByOrg ?? createInitialCategoriesByOrg(),
+            productsByOrg: parsed.productsByOrg ?? createInitialProductsByOrg(),
+            configByBranch: parsed.configByBranch ?? createInitialConfigByBranch(),
+          };
         }
       }
     } catch {
@@ -119,9 +137,24 @@ export class TenantStoreService {
     branchId: string,
     floor: FloorState,
     actor: { userId: string; fullName: string },
-  ): FloorState | null {
+  ): { ok: boolean; error?: string; floor?: FloorState } {
     const branch = this.findBranchScoped(organizationId, branchId);
-    if (!branch) return null;
+    if (!branch) return { ok: false, error: 'Sucursal no encontrada en tu empresa.' };
+
+    // Rechazar mesa repetida en la misma zona (invariante Fase 03)
+    const seen = new Set<string>();
+    for (const table of floor.tables) {
+      const key = `${table.areaId}::${table.number}`;
+      if (seen.has(key)) {
+        const areaName =
+          floor.areas.find((a) => a.id === table.areaId)?.name ?? table.areaId;
+        return {
+          ok: false,
+          error: `Mesa repetida: ya existe la mesa ${table.number} en ${areaName}.`,
+        };
+      }
+      seen.add(key);
+    }
 
     const org = this.findOrganizationById(organizationId);
     const sanitized: FloorState = {
@@ -147,6 +180,345 @@ export class TenantStoreService {
       targetType: 'branch_floor',
       targetId: branch.id,
       reason: `Actualización de salón (${sanitized.tables.length} mesas, ${sanitized.areas.length} salas)`,
+    });
+    this.saveToDisk(this.db);
+    return { ok: true, floor: sanitized };
+  }
+
+  getBranchCatalog(organizationId: string, branchId: string) {
+    const categories = this.db.categoriesByOrg[organizationId] ?? [];
+    const products = this.db.productsByOrg[organizationId] ?? [];
+    const config = this.getBranchConfig(organizationId, branchId);
+    return {
+      categories,
+      products,
+      prepAreas: config.prepAreas,
+    };
+  }
+
+  createCategory(
+    organizationId: string,
+    rawName: string,
+    actor: { userId: string; fullName: string },
+  ): { ok: boolean; error?: string; category?: CatalogCategory } {
+    const name = rawName.trim();
+    if (name.length < 2) {
+      return { ok: false, error: 'Escribe un nombre de categoría de al menos 2 caracteres.' };
+    }
+    const list = this.db.categoriesByOrg[organizationId] ?? [];
+    if (list.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+      return { ok: false, error: `Ya existe la categoría «${name}».` };
+    }
+
+    const category: CatalogCategory = {
+      id: `cat-${Date.now().toString(36)}`,
+      name,
+      sortOrder: list.length + 1,
+      active: true,
+    };
+    this.db.categoriesByOrg[organizationId] = [...list, category];
+    this.appendAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'catalog.category_created',
+      targetType: 'category',
+      targetId: category.id,
+      reason: `Categoría creada: ${category.name}`,
+    });
+    this.saveToDisk(this.db);
+    return { ok: true, category };
+  }
+
+  upsertProduct(
+    organizationId: string,
+    input: Partial<CatalogProduct> & { id?: string },
+    actor: { userId: string; fullName: string },
+  ): { ok: boolean; error?: string; product?: CatalogProduct } {
+    const list = this.db.productsByOrg[organizationId] ?? [];
+    const existing = input.id ? list.find((p) => p.id === input.id) : null;
+
+    const name = (input.name ?? existing?.name ?? '').trim();
+    if (name.length < 2) {
+      return { ok: false, error: 'El nombre del producto es obligatorio.' };
+    }
+    const basePriceCents = input.basePriceCents ?? existing?.basePriceCents ?? -1;
+    if (!Number.isInteger(basePriceCents) || basePriceCents < 0) {
+      return { ok: false, error: 'El precio base debe ser un importe válido en centavos.' };
+    }
+
+    const categories = this.db.categoriesByOrg[organizationId] ?? [];
+    const categoryId = input.categoryId ?? existing?.categoryId ?? categories[0]?.id ?? 'cat-general';
+    const sku = (input.sku ?? existing?.sku ?? `SKU-${Date.now().toString(36).toUpperCase()}`).trim().toUpperCase();
+
+    const now = new Date().toISOString();
+    const nextProduct: CatalogProduct = {
+      id: existing?.id ?? `prod-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      sku,
+      name,
+      categoryId,
+      basePriceCents,
+      branchChannelPrices: input.branchChannelPrices ?? existing?.branchChannelPrices ?? [],
+      description: input.description ?? existing?.description ?? '',
+      imageUrl: input.imageUrl !== undefined ? input.imageUrl : (existing?.imageUrl ?? null),
+      isCombo: input.isCombo ?? existing?.isCombo ?? false,
+      comboItems: input.comboItems ?? existing?.comboItems ?? [],
+      isFavorite: input.isFavorite ?? existing?.isFavorite ?? false,
+      available: input.available ?? existing?.available ?? true,
+      prepAreaId: input.prepAreaId !== undefined ? input.prepAreaId : (existing?.prepAreaId ?? null),
+      variants: input.variants ?? existing?.variants ?? [],
+      modifierGroups: input.modifierGroups ?? existing?.modifierGroups ?? [],
+      updatedAt: now,
+    };
+
+    this.db.productsByOrg[organizationId] = existing
+      ? list.map((p) => (p.id === existing.id ? nextProduct : p))
+      : [...list, nextProduct];
+
+    this.appendAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: existing ? 'catalog.product_updated' : 'catalog.product_created',
+      targetType: 'product',
+      targetId: nextProduct.id,
+      reason: `${existing ? 'Actualizado' : 'Creado'} producto ${nextProduct.name} (${nextProduct.sku})`,
+    });
+    this.saveToDisk(this.db);
+    return { ok: true, product: nextProduct };
+  }
+
+  previewCsvImport(organizationId: string, csvText: string): CsvImportPreviewRow[] {
+    const lines = csvText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+
+    if (lines.length === 0) return [];
+
+    // Detectar si la primera línea es encabezado
+    const firstLower = lines[0]!.toLowerCase();
+    const hasHeader =
+      firstLower.includes('sku') ||
+      firstLower.includes('nombre') ||
+      firstLower.includes('precio');
+    const dataLines = hasHeader ? lines.slice(1) : lines;
+
+    const categories = this.db.categoriesByOrg[organizationId] ?? [];
+    const seenSkus = new Set<string>();
+
+    return dataLines.map((line, index) => {
+      const cols = line.split(',').map((c) => c.trim());
+      const [skuRaw = '', name = '', categoryName = '', pricePesosRaw = '', isComboRaw = 'no'] = cols;
+      const sku = skuRaw.toUpperCase();
+      const errors: string[] = [];
+
+      if (!sku) errors.push('Falta el SKU.');
+      if (sku && seenSkus.has(sku)) errors.push(`SKU «${sku}» repetido dentro del archivo.`);
+      if (sku) seenSkus.add(sku);
+
+      if (name.length < 2) errors.push('Nombre de producto vacío o muy corto.');
+
+      const parsedPesos = Number.parseFloat(pricePesosRaw.replace('$', ''));
+      const parsedPriceCents =
+        !Number.isNaN(parsedPesos) && parsedPesos > 0
+          ? Math.round(parsedPesos * 100)
+          : null;
+
+      if (parsedPriceCents === null) {
+        errors.push(`Precio inválido («${pricePesosRaw || 'vacío'}»). Debe ser mayor a 0.`);
+      }
+
+      if (!categoryName) {
+        errors.push('Falta la categoría.');
+      } else if (
+        categories.length > 0 &&
+        !categories.some((c) => c.name.toLowerCase() === categoryName.toLowerCase())
+      ) {
+        // Permitimos crear categoría nueva si no existe, pero avisamos solo si está vacía
+      }
+
+      return {
+        rowNumber: hasHeader ? index + 2 : index + 1,
+        sku,
+        name,
+        categoryName,
+        pricePesosRaw,
+        isComboRaw,
+        valid: errors.length === 0,
+        errors,
+        parsedPriceCents,
+      };
+    });
+  }
+
+  commitCsvImport(
+    organizationId: string,
+    csvText: string,
+    actor: { userId: string; fullName: string },
+  ) {
+    const rows = this.previewCsvImport(organizationId, csvText);
+    const categories = [...(this.db.categoriesByOrg[organizationId] ?? [])];
+    const products = [...(this.db.productsByOrg[organizationId] ?? [])];
+
+    let createdCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const errors: Array<{ rowNumber: number; errors: string[] }> = [];
+    const now = new Date().toISOString();
+
+    for (const row of rows) {
+      if (!row.valid || row.parsedPriceCents === null) {
+        skippedCount += 1;
+        errors.push({ rowNumber: row.rowNumber, errors: row.errors });
+        continue;
+      }
+
+      let cat = categories.find(
+        (c) => c.name.toLowerCase() === row.categoryName.toLowerCase(),
+      );
+      if (!cat) {
+        cat = {
+          id: `cat-${Date.now().toString(36)}-${categories.length + 1}`,
+          name: row.categoryName,
+          sortOrder: categories.length + 1,
+          active: true,
+        };
+        categories.push(cat);
+      }
+
+      const existingIdx = products.findIndex(
+        (p) =>
+          p.sku.toLowerCase() === row.sku.toLowerCase() ||
+          p.name.toLowerCase() === row.name.toLowerCase(),
+      );
+      const isCombo = ['si', 'sí', 'true', '1'].includes(row.isComboRaw.toLowerCase());
+
+      if (existingIdx >= 0) {
+        const prev = products[existingIdx]!;
+        products[existingIdx] = {
+          ...prev,
+          sku: row.sku,
+          name: row.name,
+          categoryId: cat.id,
+          basePriceCents: row.parsedPriceCents,
+          isCombo,
+          updatedAt: now,
+        };
+        updatedCount += 1;
+      } else {
+        products.push({
+          id: `prod-csv-${Date.now().toString(36)}-${products.length + 1}`,
+          sku: row.sku,
+          name: row.name,
+          categoryId: cat.id,
+          basePriceCents: row.parsedPriceCents,
+          branchChannelPrices: [],
+          description: 'Importado mediante CSV',
+          imageUrl: null,
+          isCombo,
+          comboItems: [],
+          isFavorite: false,
+          available: true,
+          prepAreaId: null,
+          variants: [],
+          modifierGroups: [],
+          updatedAt: now,
+        });
+        createdCount += 1;
+      }
+    }
+
+    this.db.categoriesByOrg[organizationId] = categories;
+    this.db.productsByOrg[organizationId] = products;
+
+    this.appendAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'catalog.csv_imported',
+      targetType: 'catalog',
+      targetId: organizationId,
+      reason: `Importación CSV: ${createdCount} creados, ${updatedCount} actualizados, ${skippedCount} con error`,
+    });
+    this.saveToDisk(this.db);
+
+    return { createdCount, updatedCount, skippedCount, errors };
+  }
+
+  validateProductSelection(
+    organizationId: string,
+    branchId: string,
+    payload: {
+      productId: string;
+      channel?: SalesChannel;
+      variantId?: string | null;
+      selectedOptionIds: string[];
+    },
+  ) {
+    const products = this.db.productsByOrg[organizationId] ?? [];
+    const product = products.find((p) => p.id === payload.productId);
+    if (!product) {
+      return { ok: false, error: 'Producto no encontrado en el catálogo de tu empresa.' };
+    }
+    if (!product.available) {
+      return { ok: false, error: `El producto «${product.name}» está marcado como agotado.` };
+    }
+    return evaluateProductSelection(product, {
+      branchId,
+      channel: payload.channel ?? 'mesa',
+      variantId: payload.variantId,
+      selectedOptionIds: payload.selectedOptionIds,
+    });
+  }
+
+  getBranchConfig(organizationId: string, branchId: string): BranchOperationalConfig {
+    const branch = this.findBranchScoped(organizationId, branchId);
+    if (!branch) {
+      return { branchId, registers: [], shifts: [], prepAreas: [] };
+    }
+    const existing = this.db.configByBranch[branch.id];
+    if (existing) return existing;
+
+    const fresh: BranchOperationalConfig = {
+      branchId: branch.id,
+      registers: [{ id: `reg-${branch.id}-1`, branchId: branch.id, name: 'Caja Principal', active: true }],
+      shifts: [{ id: `shift-${branch.id}-1`, branchId: branch.id, name: 'Turno Único', startTime: '12:00', endTime: '23:00' }],
+      prepAreas: [{ id: `prep-${branch.id}-1`, branchId: branch.id, name: 'Cocina General', kind: 'cocina' }],
+    };
+    this.db.configByBranch[branch.id] = fresh;
+    return fresh;
+  }
+
+  saveBranchConfig(
+    organizationId: string,
+    branchId: string,
+    config: BranchOperationalConfig,
+    actor: { userId: string; fullName: string },
+  ): BranchOperationalConfig | null {
+    const branch = this.findBranchScoped(organizationId, branchId);
+    if (!branch) return null;
+
+    const sanitized: BranchOperationalConfig = {
+      branchId: branch.id,
+      registers: config.registers.map((r) => ({ ...r, branchId: branch.id })),
+      shifts: config.shifts.map((s) => ({ ...s, branchId: branch.id })),
+      prepAreas: config.prepAreas.map((p) => ({ ...p, branchId: branch.id })),
+    };
+
+    this.db.configByBranch[branch.id] = sanitized;
+    this.appendAudit({
+      organizationId,
+      branchId: branch.id,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'branch.config_updated',
+      targetType: 'branch_config',
+      targetId: branch.id,
+      reason: `Configuración operativa guardada (${sanitized.registers.length} cajas, ${sanitized.shifts.length} turnos, ${sanitized.prepAreas.length} áreas)`,
     });
     this.saveToDisk(this.db);
     return sanitized;

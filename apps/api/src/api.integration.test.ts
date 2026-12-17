@@ -150,4 +150,153 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(fetched.body.onboarding.openTime).toBe('11:30');
     expect(fetched.body.onboarding.completedSteps).toEqual([1, 2]);
   });
+
+  it('Fase 03: importa 3 productos CSV con 1 fila inválida, corrige y repite sin duplicar', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerLogin.body.token as string;
+
+    const csvWithError = [
+      'sku,nombre,categoria,precio,combo',
+      'CSV-001,Rollo Camarón Especial,Sushi y Rollos,180,no',
+      'CSV-002,Tostada de Pulpo,Mariscos,abc,no',
+      'CSV-003,Agua de Jamaica,Bebidas,40,no',
+    ].join('\n');
+
+    // Vista previa detecta 2 válidas y 1 inválida
+    const preview = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/catalog/import-csv/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ csvText: csvWithError })
+      .expect(201);
+    expect(preview.body.validRows).toBe(2);
+    expect(preview.body.invalidRows).toBe(1);
+
+    // Primera importación crea 2 y omite 1
+    const firstCommit = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/catalog/import-csv/commit')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ csvText: csvWithError })
+      .expect(201);
+    expect(firstCommit.body.createdCount).toBe(2);
+    expect(firstCommit.body.skippedCount).toBe(1);
+
+    // Corregir fila inválida y repetir importación -> NO duplica los 2 previos
+    const csvFixed = csvWithError.replace(',abc,', ',135,');
+    const secondCommit = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/catalog/import-csv/commit')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ csvText: csvFixed })
+      .expect(201);
+    expect(secondCommit.body.createdCount).toBe(1);
+    expect(secondCommit.body.updatedCount).toBe(2);
+    expect(secondCommit.body.skippedCount).toBe(0);
+
+    const catalog = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/catalog')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const matchingCsv001 = catalog.body.products.filter(
+      (p: { sku: string }) => p.sku === 'CSV-001',
+    );
+    expect(matchingCsv001.length).toBe(1);
+  });
+
+  it('Fase 03: extra de $15 convierte California de $150 en $165, rechaza exceso de extras y mesa repetida, y persiste plano entre dispositivos', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const ownerToken = ownerLogin.body.token as string;
+
+    // 1. Extra de $15 convierte California ($150) en $165
+    const validExtra = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/catalog/validate-selection')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        productId: 'prod-california',
+        channel: 'mesa',
+        selectedOptionIds: ['opt-queso-extra'],
+      })
+      .expect(201);
+    expect(validExtra.body.unitPriceCents).toBe(16500);
+
+    // 2. Exceso de extras (3 opciones cuando maxSelect = 2) es rechazado
+    const excessExtra = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/catalog/validate-selection')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        productId: 'prod-california',
+        channel: 'mesa',
+        selectedOptionIds: ['opt-queso-extra', 'opt-aguacate-extra', 'opt-tampico'],
+      })
+      .expect(400);
+    expect(excessExtra.body.message).toMatch(/máximo 2/i);
+
+    // 3. Rechazar mesa repetida en la misma zona
+    const floorRes = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/floor')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+
+    const floorWithDuplicate = {
+      ...floorRes.body.floor,
+      tables: [
+        ...floorRes.body.floor.tables,
+        {
+          ...floorRes.body.floor.tables[0],
+          id: 'dup-mesa-1',
+          gridCol: 5,
+          gridRow: 1,
+        },
+      ],
+    };
+
+    const dupRes = await request(app.getHttpServer())
+      .put('/api/v1/branches/branch-brisa-centro/floor')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ floor: floorWithDuplicate })
+      .expect(400);
+    expect(dupRes.body.message).toMatch(/Mesa repetida/i);
+
+    // 4. Guardar plano válido (agregando Mesa 25) y comprobar desde otro dispositivo/sesión (Carlos)
+    const floorWithMesa25 = {
+      ...floorRes.body.floor,
+      tables: [
+        ...floorRes.body.floor.tables,
+        {
+          ...floorRes.body.floor.tables[0],
+          id: 'mesa-25-test',
+          number: 25,
+          shape: 'round',
+          gridCol: 5,
+          gridRow: 1,
+        },
+      ],
+    };
+
+    await request(app.getHttpServer())
+      .put('/api/v1/branches/branch-brisa-centro/floor')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ floor: floorWithMesa25 })
+      .expect(200);
+
+    const secondDeviceLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'carlos@brisadelpuerto.mx' })
+      .expect(201);
+
+    const secondDeviceFloor = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/floor')
+      .set('Authorization', `Bearer ${secondDeviceLogin.body.token}`)
+      .expect(200);
+
+    expect(
+      secondDeviceFloor.body.floor.tables.some(
+        (t: { number: number; shape: string }) => t.number === 25 && t.shape === 'round',
+      ),
+    ).toBe(true);
+  });
 });
