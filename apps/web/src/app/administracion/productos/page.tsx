@@ -55,6 +55,7 @@ export default function ProductosCatalogoPage() {
   const [newSku, setNewSku] = useState('');
   const [newCategoryId, setNewCategoryId] = useState('');
   const [newPricePesos, setNewPricePesos] = useState('150');
+  const [newPlatformPercent, setNewPlatformPercent] = useState('30');
   const [newPlataformasPesos, setNewPlataformasPesos] = useState('195');
   const [newCostMode, setNewCostMode] = useState<'manual' | 'auto_recipe'>('manual');
   const [newCostPesos, setNewCostPesos] = useState('');
@@ -205,6 +206,8 @@ export default function ProductosCatalogoPage() {
       setShowNewModal(false);
       setNewName('');
       setNewSku('');
+      setNewPricePesos('150');
+      setNewPlatformPercent('30');
       setNewPlataformasPesos('195');
       setNewCostMode('manual');
       setNewCostPesos('');
@@ -889,7 +892,15 @@ export default function ProductosCatalogoPage() {
                     min={1}
                     required
                     value={newPricePesos}
-                    onChange={(e) => setNewPricePesos(e.target.value)}
+                    onChange={(e) => {
+                      const nextPrice = e.target.value;
+                      setNewPricePesos(nextPrice);
+                      const base = Number.parseFloat(nextPrice);
+                      const pct = Number.parseFloat(newPlatformPercent);
+                      if (!Number.isNaN(base) && base > 0 && !Number.isNaN(pct) && pct >= 0) {
+                        setNewPlataformasPesos(String(Math.round(base * (1 + pct / 100))));
+                      }
+                    }}
                     className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm tabular-nums"
                   />
                 </div>
@@ -898,25 +909,34 @@ export default function ProductosCatalogoPage() {
                     <label className="block text-xs font-bold">
                       Precio Plataformas ($ MXN)
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const base = Number.parseFloat(newPricePesos);
-                        if (!Number.isNaN(base) && base > 0) {
-                          setNewPlataformasPesos(String(Math.round(base * 1.3)));
-                        }
-                      }}
-                      className="rounded bg-[#FFF5E0] px-1.5 py-0.5 text-[10px] font-bold text-[#8C4300] hover:bg-[#FEEBC8]"
-                    >
-                      +30% auto
-                    </button>
+                    <label className="flex items-center gap-1 rounded-md bg-[#FFF5E0] px-1.5 py-0.5 text-[10px] font-bold text-[#8C4300]">
+                      <span>+</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={200}
+                        aria-label="Porcentaje de incremento para plataformas"
+                        value={newPlatformPercent}
+                        onChange={(e) => {
+                          const nextPct = e.target.value;
+                          setNewPlatformPercent(nextPct);
+                          const base = Number.parseFloat(newPricePesos);
+                          const pct = Number.parseFloat(nextPct);
+                          if (!Number.isNaN(base) && base > 0 && !Number.isNaN(pct) && pct >= 0) {
+                            setNewPlataformasPesos(String(Math.round(base * (1 + pct / 100))));
+                          }
+                        }}
+                        className="w-10 rounded bg-white px-1 py-0.5 text-center text-[11px] font-bold text-[#162A32] ring-1 ring-[#F5C065] tabular-nums"
+                      />
+                      <span>%</span>
+                    </label>
                   </div>
                   <input
                     type="number"
                     min={1}
                     value={newPlataformasPesos}
                     onChange={(e) => setNewPlataformasPesos(e.target.value)}
-                    placeholder="Uber Eats / DiDi (+30%)"
+                    placeholder="Se calcula automático"
                     className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm tabular-nums"
                   />
                 </div>
