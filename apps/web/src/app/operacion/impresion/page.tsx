@@ -233,6 +233,7 @@ export default function ImpresionContingenciasPage() {
     setBusy(true);
     try {
       const printer = printers.find((p) => p.id === selectedPrinterId);
+      const isCashTicket = printer?.destination === 'caja';
       const res = await apiClient.enqueuePrintJob(branchId, {
         printerId: selectedPrinterId,
         documentTitle:
@@ -242,11 +243,17 @@ export default function ImpresionContingenciasPage() {
               ? 'COMANDA BARRA'
               : 'COMANDA COCINA',
         orderFolio: 'BP-0001',
-        lines: [
-          { label: '2x California', right: '$300.00', note: '1 sin aguacate' },
-          { label: '1x Refresco', right: '$35.00', note: 'Con hielo' },
-        ],
-        footerLines: ['TOTAL VENTAS: $335.00 MXN', 'PROPINA VOLUNTARIA: $0.00'],
+        lines: isCashTicket
+          ? [
+              { label: '2x California', right: '$300.00', note: '1 sin aguacate' },
+              { label: '1x Refresco', right: '$35.00', note: 'Con hielo' },
+            ]
+          : printer?.destination === 'barra'
+            ? [{ label: '1x Refresco', note: 'Con hielo' }]
+            : [{ label: '2x California', note: '1 sin aguacate' }],
+        footerLines: isCashTicket
+          ? ['TOTAL VENTAS: $335.00 MXN', 'PROPINA VOLUNTARIA: $0.00']
+          : undefined,
         simulateNoConfirmation,
       });
       setPreviewJobId(res.job.id);

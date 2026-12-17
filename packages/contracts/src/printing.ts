@@ -175,14 +175,16 @@ export function buildEscPosTemplate(params: {
   out.push(row(params.documentTitle, params.folio));
   out.push(sep);
 
+  const showPrices = params.destination === 'caja';
+
   for (const item of params.lines) {
-    out.push(row(item.label, item.right));
+    out.push(row(item.label, showPrices ? item.right : undefined));
     if (item.note && item.note.trim()) {
       out.push(`  * ${item.note.trim()}`.slice(0, width));
     }
   }
 
-  if (params.footerLines && params.footerLines.length > 0) {
+  if (showPrices && params.footerLines && params.footerLines.length > 0) {
     out.push(sep);
     for (const f of params.footerLines) {
       out.push(f.slice(0, width));

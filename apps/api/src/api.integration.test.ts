@@ -819,6 +819,8 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(201);
     expect(errJob.body.job.status).toBe('error');
     expect(errJob.body.job.previewText).toContain('ANCHO 58MM');
+    // Las comandas de barra/cocina nunca muestran precios; solo Caja los muestra
+    expect(errJob.body.job.previewText).not.toContain('$35.00');
 
     // 3. Reconectar impresora y reintentar trabajo -> impreso + reimpresión marcada
     await request(app.getHttpServer())
