@@ -55,8 +55,6 @@ interface TableDetailPanelProps {
   onReleaseTable: (tableId: string) => void;
 }
 
-type CatalogCategory = 'Todos' | ProductCatalogItem['category'];
-
 export function TableDetailPanel({
   table,
   areaName,
@@ -93,7 +91,15 @@ export function TableDetailPanel({
   // Estado local del selector de catálogo
   const [showCatalog, setShowCatalog] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState('');
-  const [catalogCategory, setCatalogCategory] = useState<CatalogCategory>('Todos');
+  const [catalogCategory, setCatalogCategory] = useState<string>('Todos');
+
+  // Selector inline de variantes y extras al ordenar un producto en mesa
+  const [customizingProduct, setCustomizingProduct] =
+    useState<ProductCatalogItem | null>(null);
+  const [pickedVariantId, setPickedVariantId] = useState<string | null>(null);
+  const [pickedExtraIds, setPickedExtraIds] = useState<string[]>([]);
+  const [pickedCustomNote, setPickedCustomNote] = useState('');
+  const [customizerError, setCustomizerError] = useState<string | null>(null);
 
   // Estado local para edición de nota por partida
   const [editingNoteItemId, setEditingNoteItemId] = useState<string | null>(null);
@@ -117,6 +123,8 @@ export function TableDetailPanel({
     setShowCatalog(false);
     setCatalogSearch('');
     setCatalogCategory('Todos');
+    setCustomizingProduct(null);
+    setCustomizerError(null);
     setEditingNoteItemId(null);
     setShowBenefitPanel(false);
     setBenefitError(null);
@@ -128,6 +136,11 @@ export function TableDetailPanel({
   const totalCents = calculateOrderTotalCents(table);
   const suggestedTipCents = Math.round(totalCents * 0.1);
   const totalItemsCount = table.orderItems.reduce((sum, i) => sum + i.quantity, 0);
+
+  const catalogCategories = useMemo(() => {
+    const unique = Array.from(new Set(catalog.map((c) => c.category)));
+    return ['Todos', ...unique];
+  }, [catalog]);
 
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
@@ -141,6 +154,92 @@ export function TableDetailPanel({
       return matchesCat && matchesQuery;
     });
   }, [catalog, catalogCategory, catalogSearch]);
+
+  const startCustomizeOrAdd = (prod: ProductCatalogItem) => {
+    const hasOptions =
+      (prod.variants && prod.variants.length > 0) ||
+      (prod.modifierGroups && prod.modifierGroups.length > 0);
+    if (!hasOptions) {
+      onAddProduct(table.id, prod);
+      setFormError(null);
+      return;
+    }
+    setCustomizingProduct(prod);
+    setPickedVariantId(prod.variants?.[0]?.id ?? null);
+    setPickedExtraIds([]);
+    setPickedCustomNote('');
+    setCustomizerError(null);
+  };
+
+  const confirmCustomizedProduct = () => {
+    if (!customizingProduct) return;
+    let totalCents = customizingProduct.priceCents;
+    const noteParts: string[] = [];
+
+    if (pickedVariantId && customizingProduct.variants) {
+      const variant = customizingProduct.variants.find((v) => v.id === pickedVariantId);
+      if (variant) {
+        totalCents += variant.priceDeltaCents;
+        if (variant.priceDeltaCents !== 0 || customizingProduct.variants.length > 1) {
+          noteParts.push(variant.name);
+        }
+      }
+    }
+
+    const selectedSet = new Set(pickedExtraIds);
+    for (const group of customizingProduct.modifierGroups ?? []) {
+      const chosen = group.options.filter((o) => selectedSet.has(o.id));
+      const minRequired = group.required ? Math.max(1, group.minSelect) : group.minSelect;
+      if (chosen.length < minRequired) {
+        setCustomizerError(
+          `Selecciona al menos ${minRequired} opción(es) en «${group.name}».`,
+        );
+        return;
+      }
+      if (chosen.length > group.maxSelect) {
+        setCustomizerError(
+          `Solo puedes elegir máximo ${group.maxSelect} extra(s) en «${group.name}».`,
+        );
+        return;
+      }
+      for (const opt of chosen) {
+        totalCents += opt.priceCents;
+        noteParts.push(opt.priceCents > 0 ? `+ ${opt.name}` : opt.name);
+      }
+    }
+
+    if (pickedCustomNote.trim()) {
+      noteParts.push(pickedCustomNote.trim());
+    }
+
+    onAddProduct(
+      table.id,
+      {
+        ...customizingProduct,
+        priceCents: Math.max(0, totalCents),
+      },
+      noteParts.join(' · '),
+    );
+    setCustomizingProduct(null);
+    setCustomizerError(null);
+    setFormError(null);
+  };
+
+  const previewCustomizedTotalCents = useMemo(() => {
+    if (!customizingProduct) return 0;
+    let total = customizingProduct.priceCents;
+    if (pickedVariantId && customizingProduct.variants) {
+      const v = customizingProduct.variants.find((item) => item.id === pickedVariantId);
+      if (v) total += v.priceDeltaCents;
+    }
+    const selectedSet = new Set(pickedExtraIds);
+    for (const group of customizingProduct.modifierGroups ?? []) {
+      for (const opt of group.options) {
+        if (selectedSet.has(opt.id)) total += opt.priceCents;
+      }
+    }
+    return Math.max(0, total);
+  }, [customizingProduct, pickedVariantId, pickedExtraIds]);
 
   const handleOpenSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -437,59 +536,199 @@ export function TableDetailPanel({
                 </div>
 
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {(['Todos', 'Sushi y Rollos', 'Mariscos', 'Bebidas'] as const).map(
-                    (cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setCatalogCategory(cat)}
-                        className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                          catalogCategory === cat
-                            ? 'bg-[#103D40] text-white'
-                            : 'border border-[#DFE5E8] bg-white text-[#162A32] hover:bg-[#EEF2F4]'
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ),
-                  )}
+                  {catalogCategories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCatalogCategory(cat)}
+                      className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        catalogCategory === cat
+                          ? 'bg-[#103D40] text-white'
+                          : 'border border-[#DFE5E8] bg-white text-[#162A32] hover:bg-[#EEF2F4]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
                 </div>
 
-                <ul className="mt-2.5 max-h-72 space-y-2 overflow-y-auto pr-0.5">
-                  {filteredCatalog.length === 0 ? (
-                    <li className="rounded-lg bg-white p-3 text-center text-xs text-[#48606A]">
-                      Sin productos que coincidan con «{catalogSearch}».
-                    </li>
-                  ) : (
-                    filteredCatalog.map((prod) => (
-                      <li
-                        key={prod.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-white p-2.5"
+                {/* Selector de variantes y extras cuando el producto tiene modificadores */}
+                {customizingProduct ? (
+                  <div className="mt-3 space-y-3 rounded-xl border border-[#103D40]/30 bg-white p-3">
+                    <div className="flex items-start justify-between gap-2 border-b border-[#F0F3F5] pb-2">
+                      <div>
+                        <div className="text-sm font-bold text-[#162A32]">
+                          Personalizar: {customizingProduct.name}
+                        </div>
+                        <div className="text-xs text-[#48606A] tabular-nums">
+                          Base: {formatMxn(customizingProduct.priceCents)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCustomizingProduct(null)}
+                        aria-label="Cancelar personalización"
+                        className="rounded-lg p-1 text-[#48606A] hover:bg-[#F6F7F9]"
                       >
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-semibold text-[#162A32]">
-                            {prod.name}
-                          </div>
-                          <div className="text-xs text-[#48606A] tabular-nums">
-                            {prod.category} · {formatMxn(prod.priceCents)}
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    {customizerError && (
+                      <div
+                        role="alert"
+                        className="rounded-lg border border-[#F5B5B5] bg-[#FFF2F2] px-2.5 py-2 text-xs font-semibold text-[#9B1C1C]"
+                      >
+                        {customizerError}
+                      </div>
+                    )}
+
+                    {customizingProduct.variants &&
+                      customizingProduct.variants.length > 0 && (
+                        <div>
+                          <span className="block text-[11px] font-bold uppercase text-[#48606A]">
+                            Variante
+                          </span>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {customizingProduct.variants.map((v) => (
+                              <button
+                                key={v.id}
+                                type="button"
+                                onClick={() => setPickedVariantId(v.id)}
+                                className={`min-h-[36px] rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                                  pickedVariantId === v.id
+                                    ? 'border-[#103D40] bg-[#103D40] text-white'
+                                    : 'border-[#DFE5E8] bg-[#F6F7F9] text-[#162A32]'
+                                }`}
+                              >
+                                {v.name}{' '}
+                                {v.priceDeltaCents !== 0
+                                  ? `(${v.priceDeltaCents > 0 ? '+' : ''}${formatMxn(v.priceDeltaCents)})`
+                                  : ''}
+                              </button>
+                            ))}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onAddProduct(table.id, prod);
-                            setFormError(null);
-                          }}
-                          aria-label={`Agregar ${prod.name}`}
-                          className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl bg-[#BD400D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#9F350A]"
-                        >
-                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          Agregar
-                        </button>
+                      )}
+
+                    {(customizingProduct.modifierGroups ?? []).map((group) => (
+                      <div key={group.id}>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-bold uppercase text-[#48606A]">
+                            {group.name}
+                          </span>
+                          <span className="font-semibold text-[#103D40]">
+                            {group.required ? 'Obligatorio' : 'Opcional'} · Máx.{' '}
+                            {group.maxSelect}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 space-y-1">
+                          {group.options.map((opt) => {
+                            const checked = pickedExtraIds.includes(opt.id);
+                            return (
+                              <label
+                                key={opt.id}
+                                className="flex min-h-[38px] cursor-pointer items-center justify-between rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 py-1.5 text-xs"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => {
+                                      setPickedExtraIds((prev) =>
+                                        checked
+                                          ? prev.filter((id) => id !== opt.id)
+                                          : [...prev, opt.id],
+                                      );
+                                      setCustomizerError(null);
+                                    }}
+                                    className="h-4 w-4 accent-[#103D40]"
+                                  />
+                                  <span className="font-medium text-[#162A32]">
+                                    {opt.name}
+                                  </span>
+                                </span>
+                                <span className="font-bold tabular-nums text-[#162A32]">
+                                  {opt.priceCents > 0
+                                    ? `+${formatMxn(opt.priceCents)}`
+                                    : 'Incluido'}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+
+                    <input
+                      type="text"
+                      value={pickedCustomNote}
+                      onChange={(e) => setPickedCustomNote(e.target.value)}
+                      placeholder="Nota adicional para cocina (opcional)..."
+                      className="h-9 w-full rounded-lg border border-[#DFE5E8] px-2.5 text-xs"
+                    />
+
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setCustomizingProduct(null)}
+                        className="min-h-[40px] rounded-lg border border-[#DFE5E8] px-3 py-1.5 text-xs font-semibold"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={confirmCustomizedProduct}
+                        className="min-h-[40px] rounded-lg bg-[#BD400D] px-3.5 py-1.5 text-xs font-bold text-white tabular-nums hover:bg-[#9F350A]"
+                      >
+                        Agregar ({formatMxn(previewCustomizedTotalCents)})
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <ul className="mt-2.5 max-h-72 space-y-2 overflow-y-auto pr-0.5">
+                    {filteredCatalog.length === 0 ? (
+                      <li className="rounded-lg bg-white p-3 text-center text-xs text-[#48606A]">
+                        Sin productos que coincidan con «{catalogSearch}».
                       </li>
-                    ))
-                  )}
-                </ul>
+                    ) : (
+                      filteredCatalog.map((prod) => {
+                        const hasExtras =
+                          (prod.variants && prod.variants.length > 0) ||
+                          (prod.modifierGroups && prod.modifierGroups.length > 0);
+                        return (
+                          <li
+                            key={prod.id}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-white p-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-semibold text-[#162A32]">
+                                {prod.name}
+                              </div>
+                              <div className="text-xs text-[#48606A] tabular-nums">
+                                {prod.category} · {formatMxn(prod.priceCents)}
+                                {hasExtras && (
+                                  <span className="ml-1.5 rounded bg-[#EAF2FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#134B9A]">
+                                    Con extras
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => startCustomizeOrAdd(prod)}
+                              aria-label={`Agregar ${prod.name}`}
+                              className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl bg-[#BD400D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#9F350A]"
+                            >
+                              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{hasExtras ? 'Extras / +' : 'Agregar'}</span>
+                            </button>
+                          </li>
+                        );
+                      })
+                    )}
+                  </ul>
+                )}
               </div>
             )}
 

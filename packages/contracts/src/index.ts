@@ -61,10 +61,12 @@ export interface AreaDefinition {
 export interface ProductCatalogItem {
   id: string;
   name: string;
-  category: 'Sushi y Rollos' | 'Mariscos' | 'Bebidas';
-  /** Precio unitario en centavos MXN enteros */
+  category: string;
+  /** Precio unitario base en centavos MXN enteros */
   priceCents: number;
   description?: string;
+  variants?: import('./catalog').ProductVariant[];
+  modifierGroups?: import('./catalog').ModifierGroup[];
 }
 
 export interface OrderItem {

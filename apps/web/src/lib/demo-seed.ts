@@ -54,6 +54,25 @@ export const DEMO_CATALOG: ProductCatalogItem[] = [
     category: 'Sushi y Rollos',
     priceCents: 15000,
     description: 'Rollo clásico de surimi, pepino, aguacate y queso crema.',
+    variants: [
+      { id: 'var-cal-nat', name: 'Natural', priceDeltaCents: 0 },
+      { id: 'var-cal-emp', name: 'Empanizado', priceDeltaCents: 1500 },
+    ],
+    modifierGroups: [
+      {
+        id: 'grp-cal-extras',
+        name: 'Extras opcionales (máx. 2)',
+        required: false,
+        minSelect: 0,
+        maxSelect: 2,
+        options: [
+          { id: 'opt-queso-extra', name: 'Queso crema extra', priceCents: 1500, available: true },
+          { id: 'opt-aguacate-extra', name: 'Aguacate extra', priceCents: 1500, available: true },
+          { id: 'opt-tampico', name: 'Tampico encima', priceCents: 2000, available: true },
+          { id: 'opt-sin-aguacate', name: 'Sin aguacate', priceCents: 0, available: true },
+        ],
+      },
+    ],
   },
   {
     id: 'prod-rollo-pacifico',

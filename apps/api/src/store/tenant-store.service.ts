@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   evaluateProductSelection,
+  resolveProductBasePriceCents,
   type AuditLogEntry,
   type BranchOperationalConfig,
   type BranchSummary,
@@ -129,7 +130,29 @@ export class TenantStoreService {
   getFloorScoped(organizationId: string, branchId: string): FloorState | null {
     const branch = this.findBranchScoped(organizationId, branchId);
     if (!branch) return null;
-    return this.db.floorsByBranch[branch.id] ?? null;
+    const floor = this.db.floorsByBranch[branch.id];
+    if (!floor) return null;
+
+    // Sincronizar catálogo del salón con el catálogo vivo de la empresa (incluyendo variantes y extras)
+    const orgProducts = this.db.productsByOrg[organizationId];
+    const orgCategories = this.db.categoriesByOrg[organizationId] ?? [];
+    if (orgProducts && orgProducts.length > 0) {
+      const catMap = new Map(orgCategories.map((c) => [c.id, c.name]));
+      const liveCatalog = orgProducts
+        .filter((p) => p.available)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          category: catMap.get(p.categoryId) ?? 'General',
+          priceCents: resolveProductBasePriceCents(p, branch.id, 'mesa'),
+          description: p.description,
+          variants: p.variants,
+          modifierGroups: p.modifierGroups,
+        }));
+      return { ...floor, catalog: liveCatalog };
+    }
+
+    return floor;
   }
 
   saveFloorScoped(
