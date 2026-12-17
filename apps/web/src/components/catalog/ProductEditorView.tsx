@@ -955,23 +955,37 @@ export function ProductEditorView({
                 Agregar nuevo grupo modificador
               </div>
               <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <input
-                  type="text"
-                  value={newGroupName}
-                  onChange={(e) => setNewGroupName(e.target.value)}
-                  placeholder="Ej. Tipo de leche, Extras..."
-                  className="h-10 rounded-lg border border-[#DFE5E8] px-2.5 text-xs sm:col-span-2"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={newGroupMax}
-                  onChange={(e) => setNewGroupMax(e.target.value)}
-                  placeholder="Máx."
-                  aria-label="Máximo de opciones permitidas"
-                  className="h-10 rounded-lg border border-[#DFE5E8] px-2.5 text-xs tabular-nums"
-                />
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-[#48606A]">
+                    Nombre del grupo
+                  </label>
+                  <input
+                    type="text"
+                    value={newGroupName}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                    placeholder="Ej. Tipo de leche, Extras..."
+                    className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="new-group-max-input"
+                    className="block text-[11px] font-bold text-[#48606A]"
+                  >
+                    Cant. Máx.
+                  </label>
+                  <input
+                    id="new-group-max-input"
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={newGroupMax}
+                    onChange={(e) => setNewGroupMax(e.target.value)}
+                    placeholder="Ej. 2"
+                    aria-label="Cant. Máx. de opciones permitidas"
+                    className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] px-2.5 text-xs font-bold tabular-nums"
+                  />
+                </div>
               </div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <label className="flex items-center gap-2 text-xs font-medium">

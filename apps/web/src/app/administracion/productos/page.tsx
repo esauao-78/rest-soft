@@ -1340,24 +1340,38 @@ export default function ProductosCatalogoPage() {
                 Crear nuevo grupo reutilizable
               </h3>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <input
-                  type="text"
-                  required
-                  value={tplName}
-                  onChange={(e) => setTplName(e.target.value)}
-                  placeholder="Ej. Proteína, Salsas, Toppings..."
-                  className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs font-semibold sm:col-span-2"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={tplMax}
-                  onChange={(e) => setTplMax(e.target.value)}
-                  placeholder="Máx. a elegir"
-                  aria-label="Máximo de extras permitidos"
-                  className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs tabular-nums"
-                />
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-[#48606A]">
+                    Nombre del grupo *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={tplName}
+                    onChange={(e) => setTplName(e.target.value)}
+                    placeholder="Ej. Proteína, Salsas, Toppings..."
+                    className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="tpl-max-input"
+                    className="block text-[11px] font-bold text-[#48606A]"
+                  >
+                    Cant. Máx.
+                  </label>
+                  <input
+                    id="tpl-max-input"
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={tplMax}
+                    onChange={(e) => setTplMax(e.target.value)}
+                    placeholder="Ej. 3"
+                    aria-label="Cant. Máx. de extras permitidos"
+                    className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs font-bold tabular-nums"
+                  />
+                </div>
               </div>
 
               <label className="flex items-center gap-2 text-xs font-semibold">
