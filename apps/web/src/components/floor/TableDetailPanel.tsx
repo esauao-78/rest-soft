@@ -8,18 +8,26 @@ import {
   Clock,
   Minus,
   Pencil,
+  Percent,
   Plus,
   Receipt,
   Search,
+  Sparkles,
+  Tag,
+  TicketPercent,
   Trash2,
   UserCheck,
   Users,
   X,
 } from 'lucide-react';
 import {
+  calculateDiscountCents,
   calculateOrderTotalCents,
   calculateSubtotalCents,
   formatMxn,
+  type AppliedBenefit,
+  type DemoCoupon,
+  type DemoPromotion,
   type DiningTable,
   type ProductCatalogItem,
 } from '@mesa-norte/contracts';
@@ -30,6 +38,8 @@ interface TableDetailPanelProps {
   areaName: string;
   catalog: readonly ProductCatalogItem[];
   waiters: readonly string[];
+  coupons?: readonly DemoCoupon[];
+  promotions?: readonly DemoPromotion[];
   isMobileSheet?: boolean;
   onClose: () => void;
   onOpenTable: (tableId: string, guests: number, waiterName: string) => string | null;
@@ -38,6 +48,8 @@ interface TableDetailPanelProps {
   onChangeItemQty: (tableId: string, itemId: string, delta: number) => void;
   onRemoveItem: (tableId: string, itemId: string) => void;
   onUpdateItemNote: (tableId: string, itemId: string, note: string) => void;
+  onApplyBenefit: (tableId: string, benefit: AppliedBenefit) => string | null;
+  onRemoveBenefit: (tableId: string) => void;
   onRequestCheck: (tableId: string) => string | null;
   onReopenToOccupied: (tableId: string) => void;
   onReleaseTable: (tableId: string) => void;
@@ -50,6 +62,8 @@ export function TableDetailPanel({
   areaName,
   catalog,
   waiters,
+  coupons = [],
+  promotions = [],
   isMobileSheet = false,
   onClose,
   onOpenTable,
@@ -58,6 +72,8 @@ export function TableDetailPanel({
   onChangeItemQty,
   onRemoveItem,
   onUpdateItemNote,
+  onApplyBenefit,
+  onRemoveBenefit,
   onRequestCheck,
   onReopenToOccupied,
   onReleaseTable,
@@ -83,6 +99,16 @@ export function TableDetailPanel({
   const [editingNoteItemId, setEditingNoteItemId] = useState<string | null>(null);
   const [draftNoteValue, setDraftNoteValue] = useState('');
 
+  // Estado local para descuentos, cupones y promociones
+  const [showBenefitPanel, setShowBenefitPanel] = useState(false);
+  const [benefitTab, setBenefitTab] = useState<'descuento' | 'cupon' | 'promocion'>(
+    'descuento',
+  );
+  const [customPercent, setCustomPercent] = useState('10');
+  const [customAmountPesos, setCustomAmountPesos] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [benefitError, setBenefitError] = useState<string | null>(null);
+
   // Sincronizar cuando cambia la mesa seleccionada
   useEffect(() => {
     setGuestInput(String(table.reservation?.partySize ?? 2));
@@ -92,9 +118,13 @@ export function TableDetailPanel({
     setCatalogSearch('');
     setCatalogCategory('Todos');
     setEditingNoteItemId(null);
+    setShowBenefitPanel(false);
+    setBenefitError(null);
+    setCouponInput('');
   }, [table.id, table.reservation?.partySize, table.waiterName, waiters]);
 
   const subtotalCents = calculateSubtotalCents(table.orderItems);
+  const discountCents = calculateDiscountCents(table);
   const totalCents = calculateOrderTotalCents(table);
   const suggestedTipCents = Math.round(totalCents * 0.1);
   const totalItemsCount = table.orderItems.reduce((sum, i) => sum + i.quantity, 0);
@@ -195,7 +225,7 @@ export function TableDetailPanel({
       </div>
 
       {/* Cuerpo desplazable */}
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-5">
         {formError && (
           <div
             role="alert"
@@ -425,7 +455,7 @@ export function TableDetailPanel({
                   )}
                 </div>
 
-                <ul className="mt-2.5 max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
+                <ul className="mt-2.5 max-h-72 space-y-2 overflow-y-auto pr-0.5">
                   {filteredCatalog.length === 0 ? (
                     <li className="rounded-lg bg-white p-3 text-center text-xs text-[#48606A]">
                       Sin productos que coincidan con «{catalogSearch}».
@@ -583,6 +613,315 @@ export function TableDetailPanel({
               </ul>
             )}
 
+            {/* Sección Descuento, Cupón o Promociones */}
+            <div className="rounded-xl border border-[#DFE5E8] bg-white p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-[#162A32]">
+                  <Tag className="h-4 w-4 text-[#103D40]" aria-hidden="true" />
+                  <span>Descuento, cupón o promoción</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowBenefitPanel((prev) => !prev);
+                    setBenefitError(null);
+                  }}
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#103D40]/30 bg-[#F0F7F7] px-2.5 py-1.5 text-xs font-semibold text-[#103D40] hover:bg-[#E1EFEF]"
+                >
+                  {showBenefitPanel ? 'Cerrar' : table.appliedBenefit ? 'Cambiar' : 'Aplicar'}
+                </button>
+              </div>
+
+              {table.appliedBenefit && (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#9AD8BC] bg-[#E8F7F0] px-3 py-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="truncate font-bold text-[#0B6640]">
+                      {table.appliedBenefit.label}
+                    </div>
+                    <div className="text-[#0B6640]/85 tabular-nums">
+                      Ahorro aplicado: −{formatMxn(discountCents)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveBenefit(table.id)}
+                    aria-label="Quitar descuento o promoción"
+                    className="min-h-[34px] shrink-0 rounded-lg bg-white px-2.5 py-1 font-semibold text-[#9B1C1C] ring-1 ring-[#F5B5B5] hover:bg-[#FFF2F2]"
+                  >
+                    Quitar
+                  </button>
+                </div>
+              )}
+
+              {showBenefitPanel && (
+                <div className="mt-3 space-y-3 border-t border-[#F0F3F5] pt-3">
+                  {/* Pestañas Descuento / Cupón / Promociones */}
+                  <div
+                    role="tablist"
+                    aria-label="Tipo de beneficio"
+                    className="grid grid-cols-3 gap-1 rounded-xl bg-[#F6F7F9] p-1"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={benefitTab === 'descuento'}
+                      onClick={() => {
+                        setBenefitTab('descuento');
+                        setBenefitError(null);
+                      }}
+                      className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg text-xs font-semibold ${
+                        benefitTab === 'descuento'
+                          ? 'bg-[#103D40] text-white'
+                          : 'text-[#162A32] hover:bg-white'
+                      }`}
+                    >
+                      <Percent className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Descuento</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={benefitTab === 'cupon'}
+                      onClick={() => {
+                        setBenefitTab('cupon');
+                        setBenefitError(null);
+                      }}
+                      className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg text-xs font-semibold ${
+                        benefitTab === 'cupon'
+                          ? 'bg-[#103D40] text-white'
+                          : 'text-[#162A32] hover:bg-white'
+                      }`}
+                    >
+                      <TicketPercent className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Cupón</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={benefitTab === 'promocion'}
+                      onClick={() => {
+                        setBenefitTab('promocion');
+                        setBenefitError(null);
+                      }}
+                      className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg text-xs font-semibold ${
+                        benefitTab === 'promocion'
+                          ? 'bg-[#103D40] text-white'
+                          : 'text-[#162A32] hover:bg-white'
+                      }`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Promos</span>
+                    </button>
+                  </div>
+
+                  {benefitError && (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-[#F5B5B5] bg-[#FFF2F2] px-2.5 py-2 text-xs font-medium text-[#9B1C1C]"
+                    >
+                      {benefitError}
+                    </div>
+                  )}
+
+                  {/* TAB: DESCUENTO MANUAL */}
+                  {benefitTab === 'descuento' && (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        {[5, 10, 15, 20].map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => {
+                              const err = onApplyBenefit(table.id, {
+                                type: 'descuento_porcentaje',
+                                label: `Descuento ${pct}%`,
+                                percent: pct,
+                              });
+                              if (err) setBenefitError(err);
+                              else setShowBenefitPanel(false);
+                            }}
+                            className="min-h-[38px] flex-1 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 py-1.5 text-xs font-bold text-[#162A32] tabular-nums hover:border-[#103D40] hover:bg-white"
+                          >
+                            {pct}%
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={1}
+                            max={100}
+                            value={customPercent}
+                            onChange={(e) => setCustomPercent(e.target.value)}
+                            aria-label="Porcentaje de descuento"
+                            placeholder="% ej. 12"
+                            className="h-10 w-full rounded-lg border border-[#DFE5E8] px-2.5 text-xs font-semibold text-[#162A32] tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const pct = Number.parseFloat(customPercent);
+                              const err = onApplyBenefit(table.id, {
+                                type: 'descuento_porcentaje',
+                                label: `Descuento ${pct}%`,
+                                percent: pct,
+                              });
+                              if (err) setBenefitError(err);
+                              else setShowBenefitPanel(false);
+                            }}
+                            className="h-10 shrink-0 rounded-lg bg-[#103D40] px-2.5 text-xs font-semibold text-white hover:bg-[#0B2D30]"
+                          >
+                            Aplicar %
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={1}
+                            value={customAmountPesos}
+                            onChange={(e) => setCustomAmountPesos(e.target.value)}
+                            aria-label="Monto fijo de descuento en pesos"
+                            placeholder="$ MXN"
+                            className="h-10 w-full rounded-lg border border-[#DFE5E8] px-2.5 text-xs font-semibold text-[#162A32] tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const pesos = Number.parseFloat(customAmountPesos);
+                              const cents = Math.round(pesos * 100);
+                              const err = onApplyBenefit(table.id, {
+                                type: 'descuento_fijo',
+                                label: `Descuento fijo (${formatMxn(cents)})`,
+                                fixedCents: cents,
+                              });
+                              if (err) setBenefitError(err);
+                              else {
+                                setCustomAmountPesos('');
+                                setShowBenefitPanel(false);
+                              }
+                            }}
+                            className="h-10 shrink-0 rounded-lg bg-[#103D40] px-2.5 text-xs font-semibold text-white hover:bg-[#0B2D30]"
+                          >
+                            Aplicar $
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB: CUPÓN */}
+                  {benefitTab === 'cupon' && (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={couponInput}
+                          onChange={(e) => {
+                            setCouponInput(e.target.value.toUpperCase());
+                            setBenefitError(null);
+                          }}
+                          placeholder="Código (ej. BRISA10)"
+                          aria-label="Código de cupón"
+                          className="h-10 flex-1 rounded-lg border border-[#DFE5E8] px-2.5 text-xs font-bold uppercase text-[#162A32]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const code = couponInput.trim().toUpperCase();
+                            const match = coupons.find((c) => c.code === code);
+                            if (!match) {
+                              setBenefitError(
+                                'Cupón no reconocido. Prueba BRISA10, MAZATLAN50 o VIP15.',
+                              );
+                              return;
+                            }
+                            const err = onApplyBenefit(table.id, {
+                              type: 'cupon',
+                              label: match.label,
+                              code: match.code,
+                              percent: match.percent,
+                              fixedCents: match.fixedCents,
+                            });
+                            if (err) setBenefitError(err);
+                            else {
+                              setCouponInput('');
+                              setShowBenefitPanel(false);
+                            }
+                          }}
+                          className="h-10 shrink-0 rounded-lg bg-[#BD400D] px-3 text-xs font-bold text-white hover:bg-[#9F350A]"
+                        >
+                          Canjear
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {coupons.map((c) => (
+                          <button
+                            key={c.code}
+                            type="button"
+                            onClick={() => {
+                              const err = onApplyBenefit(table.id, {
+                                type: 'cupon',
+                                label: c.label,
+                                code: c.code,
+                                percent: c.percent,
+                                fixedCents: c.fixedCents,
+                              });
+                              if (err) setBenefitError(err);
+                              else setShowBenefitPanel(false);
+                            }}
+                            className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 py-1 text-[11px] font-semibold text-[#103D40] hover:border-[#103D40] hover:bg-white"
+                          >
+                            {c.code}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB: PROMOCIONES */}
+                  {benefitTab === 'promocion' && (
+                    <ul className="space-y-1.5">
+                      {promotions.map((promo) => (
+                        <li
+                          key={promo.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#162A32]">
+                              {promo.label}
+                            </div>
+                            <div className="text-[11px] text-[#48606A]">
+                              {promo.description}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const err = onApplyBenefit(table.id, {
+                                type: 'promocion',
+                                label: promo.label,
+                                percent: promo.percent,
+                                fixedCents: promo.fixedCents,
+                              });
+                              if (err) setBenefitError(err);
+                              else setShowBenefitPanel(false);
+                            }}
+                            className="min-h-[36px] shrink-0 rounded-lg bg-[#BD400D] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#9F350A]"
+                          >
+                            Aplicar
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+
             {/* Resumen financiero con propina separada */}
             <div className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5 text-sm tabular-nums">
               <div className="flex justify-between text-[#48606A]">
@@ -592,9 +931,16 @@ export function TableDetailPanel({
                 </span>
               </div>
               <div className="mt-1 flex justify-between text-[#48606A]">
-                <span>Descuentos</span>
-                <span className="font-medium text-[#162A32]">
-                  {formatMxn(table.discountCents)}
+                <span>
+                  Descuentos
+                  {table.appliedBenefit ? ` (${table.appliedBenefit.label})` : ''}
+                </span>
+                <span
+                  className={`font-semibold ${
+                    discountCents > 0 ? 'text-[#0B6640]' : 'text-[#162A32]'
+                  }`}
+                >
+                  {discountCents > 0 ? `−${formatMxn(discountCents)}` : formatMxn(0)}
                 </span>
               </div>
               <div className="mt-1 flex justify-between text-xs text-[#48606A]">

@@ -117,4 +117,38 @@ describe('FloorWorkspace · Prueba guiada Fase 01', () => {
     ).toBeGreaterThan(0);
     expect(screen.getByText(/7 libres en el local/i)).toBeInTheDocument();
   });
+
+  it('permite crear una nueva sala con mesas y aplicar un cupón en Mesa 3', async () => {
+    const user = userEvent.setup();
+    render(<FloorWorkspace dataSource={dataSource} />);
+
+    expect(await screen.findByText(/6 libres en el local/i)).toBeInTheDocument();
+
+    // 1. Crear nueva sala "Barra"
+    await user.click(screen.getByRole('button', { name: /Nueva sala/i }));
+    const modal = screen.getByRole('dialog', { name: /Crear nueva sala/i });
+    const nameInput = within(modal).getByLabelText(/Nombre de la sala/i);
+    await user.type(nameInput, 'Barra');
+    await user.click(within(modal).getByRole('button', { name: /^Crear sala$/i }));
+
+    // 2. Crear una mesa en la nueva sala "Barra"
+    const emptyCell = screen.getByRole('button', {
+      name: /Crear mesa en Barra, fila 1, columna 1/i,
+    });
+    await user.click(emptyCell);
+    await user.click(screen.getAllByRole('button', { name: /^Guardar$/i })[0]!);
+    expect(screen.getByRole('tab', { name: /Barra \(1\)/i })).toBeInTheDocument();
+
+    // 3. Ir a Salón, salir de edición, abrir Mesa 3 y aplicar cupón MAZATLAN50 (-$50)
+    await user.click(screen.getByRole('button', { name: /Salir de edición/i }));
+    await user.click(screen.getByRole('tab', { name: /Salón/i }));
+    await user.click(screen.getAllByRole('button', { name: /Mesa 3, Salón/i })[0]!);
+    expect(screen.getAllByTestId('table-detail-total')[0]!).toHaveTextContent('$335.00');
+
+    await user.click(screen.getAllByRole('button', { name: /^Aplicar$/i })[0]!);
+    await user.click(screen.getAllByRole('tab', { name: /Cupón/i })[0]!);
+    await user.click(screen.getAllByRole('button', { name: /^MAZATLAN50$/i })[0]!);
+
+    expect(screen.getAllByTestId('table-detail-total')[0]!).toHaveTextContent('$285.00');
+  });
 });

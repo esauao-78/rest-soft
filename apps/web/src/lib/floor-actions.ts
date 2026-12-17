@@ -1,4 +1,6 @@
 import type {
+  AppliedBenefit,
+  AreaDefinition,
   AreaId,
   DiningTable,
   FloorState,
@@ -415,4 +417,118 @@ export function deleteFreeTable(
       tables: state.tables.filter((t) => t.id !== tableId),
     },
   };
+}
+
+export function createArea(
+  state: FloorState,
+  rawName: string,
+): ActionResult<{ state: FloorState; area: AreaDefinition }> {
+  const name = rawName.trim();
+  if (name.length < 2) {
+    return { ok: false, error: 'Escribe un nombre de sala de al menos 2 caracteres.' };
+  }
+
+  const duplicate = state.areas.some(
+    (a) => a.name.trim().toLowerCase() === name.toLowerCase(),
+  );
+  if (duplicate) {
+    return { ok: false, error: `Ya existe una sala llamada «${name}».` };
+  }
+
+  const slugBase = name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  const id = `${slugBase || 'sala'}-${Date.now().toString(36)}`;
+  const area: AreaDefinition = {
+    id,
+    name,
+    sortOrder: state.areas.length + 1,
+  };
+
+  return {
+    ok: true,
+    data: {
+      area,
+      state: {
+        ...state,
+        areas: [...state.areas, area],
+      },
+    },
+  };
+}
+
+export function deleteArea(
+  state: FloorState,
+  areaId: AreaId,
+): ActionResult<FloorState> {
+  if (state.areas.length <= 1) {
+    return { ok: false, error: 'Debe existir al menos una sala activa.' };
+  }
+
+  const areaTables = state.tables.filter((t) => t.areaId === areaId);
+  const hasBusyTable = areaTables.some((t) => t.status !== 'libre');
+  if (hasBusyTable) {
+    return {
+      ok: false,
+      error: 'No puedes eliminar una sala con mesas ocupadas o reservadas.',
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      ...state,
+      areas: state.areas.filter((a) => a.id !== areaId),
+      tables: state.tables.filter((t) => t.areaId !== areaId),
+    },
+  };
+}
+
+export function applyBenefitToTable(
+  state: FloorState,
+  tableId: string,
+  benefit: AppliedBenefit,
+): ActionResult<FloorState> {
+  const target = state.tables.find((t) => t.id === tableId);
+  if (!target) {
+    return { ok: false, error: 'Mesa no encontrada.' };
+  }
+
+  if (
+    benefit.percent !== undefined &&
+    (Number.isNaN(benefit.percent) || benefit.percent <= 0 || benefit.percent > 100)
+  ) {
+    return { ok: false, error: 'Ingresa un porcentaje válido entre 1% y 100%.' };
+  }
+
+  if (
+    benefit.fixedCents !== undefined &&
+    (Number.isNaN(benefit.fixedCents) || benefit.fixedCents <= 0)
+  ) {
+    return { ok: false, error: 'Ingresa un monto de descuento mayor a $0.' };
+  }
+
+  return {
+    ok: true,
+    data: updateTable(state, tableId, (table) => ({
+      ...table,
+      appliedBenefit: benefit,
+      discountCents: benefit.fixedCents ?? 0,
+    })),
+  };
+}
+
+export function removeBenefitFromTable(
+  state: FloorState,
+  tableId: string,
+): FloorState {
+  return updateTable(state, tableId, (table) => ({
+    ...table,
+    appliedBenefit: null,
+    discountCents: 0,
+  }));
 }

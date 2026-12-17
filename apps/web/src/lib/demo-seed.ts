@@ -1,4 +1,51 @@
-import type { FloorState, ProductCatalogItem } from '@mesa-norte/contracts';
+import type {
+  DemoCoupon,
+  DemoPromotion,
+  FloorState,
+  ProductCatalogItem,
+} from '@mesa-norte/contracts';
+
+export const DEMO_COUPONS: DemoCoupon[] = [
+  {
+    code: 'BRISA10',
+    label: 'Cupón BRISA10 (10%)',
+    description: '10% de descuento sobre el consumo total.',
+    percent: 10,
+  },
+  {
+    code: 'MAZATLAN50',
+    label: 'Cupón MAZATLAN50 (-$50)',
+    description: '$50.00 MXN de descuento directo.',
+    fixedCents: 5000,
+  },
+  {
+    code: 'VIP15',
+    label: 'Cupón VIP15 (15%)',
+    description: '15% de descuento para clientes frecuentes.',
+    percent: 15,
+  },
+];
+
+export const DEMO_PROMOTIONS: DemoPromotion[] = [
+  {
+    id: 'promo-hora-feliz',
+    label: 'Hora Feliz (-15%)',
+    description: '15% de descuento en consumo vespertino.',
+    percent: 15,
+  },
+  {
+    id: 'promo-cumpleanero',
+    label: 'Cortesía Cumpleañero (-$100)',
+    description: '$100.00 MXN de cortesía en la mesa.',
+    fixedCents: 10000,
+  },
+  {
+    id: 'promo-combo-mariscos',
+    label: 'Promo Mariscos (-$40)',
+    description: '$40.00 MXN de descuento promocional.',
+    fixedCents: 4000,
+  },
+];
 
 export const DEMO_CATALOG: ProductCatalogItem[] = [
   {
@@ -115,6 +162,8 @@ export function createInitialDemoState(): FloorState {
     ],
     catalog: DEMO_CATALOG,
     waiters: DEMO_WAITERS,
+    coupons: DEMO_COUPONS,
+    promotions: DEMO_PROMOTIONS,
     tables: [
       // SALÓN (Mesas 1–8) · Distribución en cuadrícula 6x4 (bloque cuadrado + pasillo + columna redonda)
       {

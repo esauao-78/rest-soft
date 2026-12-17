@@ -14,6 +14,7 @@ import {
   List,
   MapPin,
   Pencil,
+  Plus,
   RotateCcw,
   Search,
   User,
@@ -23,6 +24,7 @@ import {
 import {
   calculateOrderTotalCents,
   formatMxn,
+  type AppliedBenefit,
   type AreaId,
   type DiningTable,
   type FloorDataSource,
@@ -35,14 +37,18 @@ import {
 import { defaultFloorDataSource } from '@/lib/floor-data-source';
 import {
   addProductToTable,
+  applyBenefitToTable,
   changeOrderItemQuantity,
   countTablesByStatus,
+  createArea,
   createTableAtCell,
+  deleteArea,
   deleteFreeTable,
   getAttentionTables,
   getNextAvailableTableNumber,
   openTable,
   releaseTableToFree,
+  removeBenefitFromTable,
   removeOrderItem,
   reopenTableToOccupied,
   requestCheck,
@@ -56,7 +62,7 @@ import { AttentionPanel } from './AttentionPanel';
 import { TableDetailPanel } from './TableDetailPanel';
 import { FloorGridCanvas, type SelectedEmptyCell } from './FloorGridCanvas';
 import { TableConfigPanel } from './TableConfigPanel';
-import { GuideModal, ResetConfirmModal } from './DemoModals';
+import { GuideModal, NewAreaModal, ResetConfirmModal } from './DemoModals';
 
 interface FloorWorkspaceProps {
   dataSource?: FloorDataSource;
@@ -89,6 +95,7 @@ export function FloorWorkspace({
   const [dismissedCashNotice, setDismissedCashNotice] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [showNewAreaModal, setShowNewAreaModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Carga inicial desde la fuente local intercambiable
@@ -154,16 +161,6 @@ export function FloorWorkspace({
   const areaCounts = useMemo(
     () => (floorState ? countTablesByStatus(floorState.tables, activeArea) : null),
     [floorState, activeArea],
-  );
-
-  const salonCounts = useMemo(
-    () => (floorState ? countTablesByStatus(floorState.tables, 'salon') : null),
-    [floorState],
-  );
-
-  const terrazaCounts = useMemo(
-    () => (floorState ? countTablesByStatus(floorState.tables, 'terraza') : null),
-    [floorState],
   );
 
   const attentionCount = useMemo(
@@ -287,6 +284,64 @@ export function FloorWorkspace({
     [floorState, commitState, showToast],
   );
 
+  const handleCreateArea = useCallback(
+    (name: string): string | null => {
+      if (!floorState) return 'Estado no disponible.';
+      const res = createArea(floorState, name);
+      if (!res.ok || !res.data) return res.error ?? 'No se pudo crear la sala.';
+      commitState(res.data.state);
+      setShowNewAreaModal(false);
+      setActiveArea(res.data.area.id);
+      setStatusFilter('todos');
+      setSearchQuery('');
+      setViewMode('plano');
+      setIsEditMode(true);
+      setSelectedTableId(null);
+      setSelectedEmptyCell(null);
+      showToast(`Sala «${res.data.area.name}» creada. Toca cualquier cuadro (+) para agregar mesas.`);
+      return null;
+    },
+    [floorState, commitState, showToast],
+  );
+
+  const handleDeleteArea = useCallback(
+    (areaId: AreaId) => {
+      if (!floorState) return;
+      const res = deleteArea(floorState, areaId);
+      if (!res.ok || !res.data) {
+        showToast(res.error ?? 'No se pudo eliminar la sala.');
+        return;
+      }
+      commitState(res.data);
+      setActiveArea(res.data.areas[0]?.id ?? 'todas');
+      setSelectedTableId(null);
+      setSelectedEmptyCell(null);
+      showToast('Sala eliminada del plano.');
+    },
+    [floorState, commitState, showToast],
+  );
+
+  const handleApplyBenefit = useCallback(
+    (tableId: string, benefit: AppliedBenefit): string | null => {
+      if (!floorState) return 'Estado no disponible.';
+      const res = applyBenefitToTable(floorState, tableId, benefit);
+      if (!res.ok || !res.data) return res.error ?? 'No se pudo aplicar el descuento.';
+      commitState(res.data);
+      showToast(`Aplicado: ${benefit.label}.`);
+      return null;
+    },
+    [floorState, commitState, showToast],
+  );
+
+  const handleRemoveBenefit = useCallback(
+    (tableId: string) => {
+      if (!floorState) return;
+      commitState(removeBenefitFromTable(floorState, tableId));
+      showToast('Descuento o promoción eliminada.');
+    },
+    [floorState, commitState, showToast],
+  );
+
   const handleJumpToCrossZoneTable = useCallback((table: DiningTable) => {
     setActiveArea(table.areaId);
     setStatusFilter('todos');
@@ -389,6 +444,7 @@ export function FloorWorkspace({
     const fresh = dataSource.reset();
     setFloorState(fresh);
     setShowResetModal(false);
+    setActiveArea('salon');
     setSearchQuery('');
     setStatusFilter('todos');
     setSelectedEmptyCell(null);
@@ -398,7 +454,7 @@ export function FloorWorkspace({
   }, [dataSource, showToast]);
 
   // Skeleton de carga inicial
-  if (!floorState || !allCounts || !areaCounts || !salonCounts || !terrazaCounts) {
+  if (!floorState || !allCounts || !areaCounts) {
     return (
       <div className="flex min-h-screen flex-col bg-[#F6F7F9]">
         <div className="h-16 bg-[#103D40]" />
@@ -477,6 +533,8 @@ export function FloorWorkspace({
           areaName={areaNameMap.get(selectedTable.areaId) ?? selectedTable.areaId}
           catalog={floorState.catalog}
           waiters={floorState.waiters}
+          coupons={floorState.coupons}
+          promotions={floorState.promotions}
           isMobileSheet={isMobileSheet}
           onClose={() => {
             setIsDrawerOpen(false);
@@ -490,6 +548,8 @@ export function FloorWorkspace({
           onChangeItemQty={handleChangeItemQty}
           onRemoveItem={handleRemoveItem}
           onUpdateItemNote={handleUpdateItemNote}
+          onApplyBenefit={handleApplyBenefit}
+          onRemoveBenefit={handleRemoveBenefit}
           onRequestCheck={handleRequestCheck}
           onReopenToOccupied={handleReopenToOccupied}
           onReleaseTable={handleReleaseTable}
@@ -607,7 +667,7 @@ export function FloorWorkspace({
         <aside
           aria-label="Navegación principal"
           className={`hidden shrink-0 flex-col justify-between border-r border-[#DFE5E8] bg-white transition-all md:flex ${
-            sidebarCollapsed ? 'w-[72px]' : 'w-[224px]'
+            sidebarCollapsed ? 'w-[72px]' : 'w-[196px]'
           }`}
         >
           <div className="p-2.5">
@@ -723,50 +783,56 @@ export function FloorWorkspace({
           {/* Controles: Zonas, Buscador y Alternador Plano/Lista */}
           <div className="space-y-3 border-b border-[#DFE5E8] bg-[#F6F7F9] px-3 py-3 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {/* Selector Salón / Terraza / Todo el local */}
-              <div
-                role="tablist"
-                aria-label="Zonas del restaurante"
-                className="flex shrink-0 flex-nowrap gap-1 rounded-xl border border-[#DFE5E8] bg-white p-1"
-              >
+              {/* Selector dinámico de salas + botón Nueva sala */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="tablist"
+                  aria-label="Zonas del restaurante"
+                  className="flex flex-wrap gap-1 rounded-xl border border-[#DFE5E8] bg-white p-1"
+                >
+                  {floorState.areas.map((area) => {
+                    const count = floorState.tables.filter(
+                      (t) => t.areaId === area.id,
+                    ).length;
+                    return (
+                      <button
+                        key={area.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={activeArea === area.id}
+                        onClick={() => setActiveArea(area.id)}
+                        className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors tabular-nums ${
+                          activeArea === area.id
+                            ? 'bg-[#103D40] text-white'
+                            : 'text-[#162A32] hover:bg-[#F6F7F9]'
+                        }`}
+                      >
+                        {area.name} ({count})
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeArea === 'todas'}
+                    onClick={() => setActiveArea('todas')}
+                    className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors tabular-nums ${
+                      activeArea === 'todas'
+                        ? 'bg-[#103D40] text-white'
+                        : 'text-[#162A32] hover:bg-[#F6F7F9]'
+                    }`}
+                  >
+                    Todo ({allCounts.total})
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={activeArea === 'salon'}
-                  onClick={() => setActiveArea('salon')}
-                  className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors tabular-nums ${
-                    activeArea === 'salon'
-                      ? 'bg-[#103D40] text-white'
-                      : 'text-[#162A32] hover:bg-[#F6F7F9]'
-                  }`}
+                  onClick={() => setShowNewAreaModal(true)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#103D40]/30 bg-white px-3 py-2 text-xs font-bold text-[#103D40] hover:bg-[#F0F7F7]"
                 >
-                  Salón ({salonCounts.total})
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeArea === 'terraza'}
-                  onClick={() => setActiveArea('terraza')}
-                  className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors tabular-nums ${
-                    activeArea === 'terraza'
-                      ? 'bg-[#103D40] text-white'
-                      : 'text-[#162A32] hover:bg-[#F6F7F9]'
-                  }`}
-                >
-                  Terraza ({terrazaCounts.total})
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeArea === 'todas'}
-                  onClick={() => setActiveArea('todas')}
-                  className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors tabular-nums ${
-                    activeArea === 'todas'
-                      ? 'bg-[#103D40] text-white'
-                      : 'text-[#162A32] hover:bg-[#F6F7F9]'
-                  }`}
-                >
-                  Todo ({allCounts.total})
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Nueva sala</span>
                 </button>
               </div>
 
@@ -924,7 +990,7 @@ export function FloorWorkspace({
           </div>
 
           {/* Área de mesas */}
-          <div className="flex-1 p-3 sm:p-5">
+          <div className="flex-1 p-2.5 sm:p-4">
             {/* Sugerencia de salto entre zonas (ej. buscar Mesa 10 desde Salón) */}
             {crossZoneMatches.length > 0 && (
               <div className="mb-4 rounded-xl border border-[#9EC2FA] bg-[#EAF2FF] p-3.5">
@@ -966,8 +1032,9 @@ export function FloorWorkspace({
               </div>
             )}
 
-            {/* Estado vacío cuando no hay coincidencias */}
-            {visibleTables.length === 0 ? (
+            {/* Estado vacío cuando no hay coincidencias (solo si hay filtro/búsqueda activa o en vista lista) */}
+            {visibleTables.length === 0 &&
+            (viewMode === 'lista' || Boolean(normalizedQuery) || statusFilter !== 'todos') ? (
               <div className="rounded-xl border border-dashed border-[#DFE5E8] bg-white p-8 text-center">
                 <p className="text-base font-bold text-[#162A32]">
                   No hay mesas visibles con los filtros actuales
@@ -1008,8 +1075,10 @@ export function FloorWorkspace({
                       selectedEmptyCell={selectedEmptyCell}
                       draftPreview={draftPreview}
                       isEditMode={isEditMode}
+                      canDeleteArea={area.id !== 'salon' && area.id !== 'terraza'}
                       onSelectTable={handleSelectTable}
                       onSelectEmptyCell={handleSelectEmptyCell}
+                      onDeleteArea={handleDeleteArea}
                     />
                   );
                 })}
@@ -1032,10 +1101,10 @@ export function FloorWorkspace({
           </div>
         </main>
 
-        {/* PANEL DERECHO EN ESCRITORIO (>= 1280px): 360px fijo */}
+        {/* PANEL DERECHO EN ESCRITORIO (>= 1280px): amplio para pedidos */}
         <aside
           aria-label="Detalle de mesa y atención"
-          className="hidden w-[360px] shrink-0 border-l border-[#DFE5E8] bg-white xl:block"
+          className="hidden w-[460px] shrink-0 border-l border-[#DFE5E8] bg-white xl:block 2xl:w-[500px]"
         >
           <div
             className={`sticky top-16 ${
@@ -1060,7 +1129,7 @@ export function FloorWorkspace({
             if (e.target === e.currentTarget) setIsDrawerOpen(false);
           }}
         >
-          <div className="h-full w-[380px] max-w-[90vw] bg-white shadow-2xl">
+          <div className="h-full w-[440px] max-w-[92vw] bg-white shadow-2xl">
             {renderDetailOrAttention(false)}
           </div>
         </div>
@@ -1178,6 +1247,11 @@ export function FloorWorkspace({
         open={showResetModal}
         onCancel={() => setShowResetModal(false)}
         onConfirm={handleConfirmReset}
+      />
+      <NewAreaModal
+        open={showNewAreaModal}
+        onCancel={() => setShowNewAreaModal(false)}
+        onCreate={handleCreateArea}
       />
       <GuideModal open={showGuideModal} onClose={() => setShowGuideModal(false)} />
     </div>

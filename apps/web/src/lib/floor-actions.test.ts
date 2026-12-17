@@ -3,9 +3,12 @@ import { calculateOrderTotalCents, formatMxn } from '@mesa-norte/contracts';
 import { createInitialDemoState } from './demo-seed';
 import {
   addProductToTable,
+  applyBenefitToTable,
   countTablesByStatus,
+  createArea,
   createTableAtCell,
   openTable,
+  removeBenefitFromTable,
   requestCheck,
   updateOrderItemNote,
   updateTableConfig,
@@ -125,5 +128,44 @@ describe('Fase 01 · Datos iniciales y acciones del salón', () => {
     expect(updated.number).toBe(22);
     expect(updated.shape).toBe('square');
     expect(updated.capacity).toBe(2);
+  });
+
+  it('crea nuevas salas y aplica descuentos, cupones y promociones en Mesa 3', () => {
+    const state = createInitialDemoState();
+
+    // 1. Crear nueva sala y mesa dentro de ella
+    const areaRes = createArea(state, 'Salón VIP');
+    expect(areaRes.ok).toBe(true);
+    const vipArea = areaRes.data!.area;
+
+    const dupArea = createArea(areaRes.data!.state, 'salón vip');
+    expect(dupArea.ok).toBe(false);
+
+    const newTableRes = createTableAtCell(areaRes.data!.state, {
+      number: 30,
+      areaId: vipArea.id,
+      shape: 'round',
+      size: 'grande',
+      gridCol: 2,
+      gridRow: 2,
+    });
+    expect(newTableRes.ok).toBe(true);
+
+    // 2. Aplicar cupón fijo -$50 a Mesa 3 ($335 -> $285)
+    const mesa3Id = 'mesa-3';
+    const couponRes = applyBenefitToTable(newTableRes.data!.state, mesa3Id, {
+      type: 'cupon',
+      label: 'Cupón MAZATLAN50 (-$50)',
+      code: 'MAZATLAN50',
+      fixedCents: 5000,
+    });
+    expect(couponRes.ok).toBe(true);
+    const mesa3AfterCoupon = couponRes.data!.tables.find((t) => t.id === mesa3Id)!;
+    expect(calculateOrderTotalCents(mesa3AfterCoupon)).toBe(28500);
+
+    // 3. Quitar beneficio regresa a $335.00
+    const cleared = removeBenefitFromTable(couponRes.data!, mesa3Id);
+    const mesa3Cleared = cleared.tables.find((t) => t.id === mesa3Id)!;
+    expect(calculateOrderTotalCents(mesa3Cleared)).toBe(33500);
   });
 });

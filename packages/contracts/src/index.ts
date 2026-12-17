@@ -4,7 +4,39 @@ export type TableShape = 'square' | 'round';
 
 export type TableSize = 'chica' | 'mediana' | 'grande';
 
-export type AreaId = 'salon' | 'terraza';
+export type AreaId = string;
+
+export type BenefitType =
+  | 'descuento_porcentaje'
+  | 'descuento_fijo'
+  | 'cupon'
+  | 'promocion';
+
+export interface AppliedBenefit {
+  type: BenefitType;
+  label: string;
+  code?: string;
+  /** Porcentaje entero 1..100 (si aplica) */
+  percent?: number;
+  /** Monto fijo en centavos MXN enteros (si aplica) */
+  fixedCents?: number;
+}
+
+export interface DemoCoupon {
+  code: string;
+  label: string;
+  description: string;
+  percent?: number;
+  fixedCents?: number;
+}
+
+export interface DemoPromotion {
+  id: string;
+  label: string;
+  description: string;
+  percent?: number;
+  fixedCents?: number;
+}
 
 export interface BranchInfo {
   id: string;
@@ -66,8 +98,10 @@ export interface DiningTable {
   /** Minutos transcurridos en la sesión demo */
   elapsedMinutes: number | null;
   orderItems: OrderItem[];
-  /** Descuento en centavos MXN enteros */
+  /** Descuento en centavos MXN enteros (calculado o manual) */
   discountCents: number;
+  /** Descuento, cupón o promoción aplicada actualmente */
+  appliedBenefit?: AppliedBenefit | null;
   /** Propina sugerida o registrada por separado en centavos MXN enteros */
   tipCents: number;
   reservation: ReservationSummary | null;
@@ -81,6 +115,8 @@ export interface FloorState {
   tables: DiningTable[];
   catalog: ProductCatalogItem[];
   waiters: string[];
+  coupons?: DemoCoupon[];
+  promotions?: DemoPromotion[];
 }
 
 export interface FloorDataSource {
@@ -97,11 +133,37 @@ export function calculateSubtotalCents(items: readonly OrderItem[]): number {
 }
 
 /**
+ * Calcula el descuento aplicable en centavos MXN enteros (nunca excede el subtotal).
+ */
+export function calculateDiscountCents(
+  table: Pick<DiningTable, 'orderItems' | 'discountCents' | 'appliedBenefit'>,
+): number {
+  const subtotal = calculateSubtotalCents(table.orderItems);
+  if (subtotal <= 0) return 0;
+
+  const benefit = table.appliedBenefit;
+  if (benefit) {
+    if (typeof benefit.percent === 'number' && benefit.percent > 0) {
+      const pct = Math.min(100, Math.max(0, benefit.percent));
+      return Math.min(subtotal, Math.round((subtotal * pct) / 100));
+    }
+    if (typeof benefit.fixedCents === 'number' && benefit.fixedCents > 0) {
+      return Math.min(subtotal, Math.round(benefit.fixedCents));
+    }
+  }
+
+  return Math.min(subtotal, Math.max(0, Math.round(table.discountCents)));
+}
+
+/**
  * Calcula el total de consumo (subtotal - descuentos) sin sumar propina a ventas.
  */
-export function calculateOrderTotalCents(table: Pick<DiningTable, 'orderItems' | 'discountCents'>): number {
+export function calculateOrderTotalCents(
+  table: Pick<DiningTable, 'orderItems' | 'discountCents' | 'appliedBenefit'>,
+): number {
   const subtotal = calculateSubtotalCents(table.orderItems);
-  return Math.max(0, subtotal - Math.max(0, table.discountCents));
+  const discount = calculateDiscountCents(table);
+  return Math.max(0, subtotal - discount);
 }
 
 /**

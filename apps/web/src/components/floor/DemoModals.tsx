@@ -1,7 +1,14 @@
 'use client';
 
-import { useEffect } from 'react';
-import { CheckCircle2, HelpCircle, RotateCcw, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  HelpCircle,
+  LayoutGrid,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 
 interface ResetConfirmModalProps {
   open: boolean;
@@ -158,6 +165,121 @@ export function GuideModal({ open, onClose }: GuideModalProps) {
             Continuar operando
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+interface NewAreaModalProps {
+  open: boolean;
+  onCancel: () => void;
+  onCreate: (name: string) => string | null;
+}
+
+export function NewAreaModal({ open, onCancel, onCreate }: NewAreaModalProps) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setName('');
+    setError(null);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, onCancel]);
+
+  if (!open) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const err = onCreate(name);
+    if (err) {
+      setError(err);
+    } else {
+      setError(null);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#162A32]/50 p-4 backdrop-blur-[1px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="new-area-modal-title"
+    >
+      <div className="w-full max-w-md rounded-xl border border-[#DFE5E8] bg-white p-6 shadow-xl">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-[#103D40]">
+            <LayoutGrid className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <h2 id="new-area-modal-title" className="text-lg font-bold text-[#162A32]">
+              Crear nueva sala
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Cerrar diálogo"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-[#48606A] hover:bg-[#F6F7F9]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <p className="mt-2 text-sm text-[#48606A]">
+          Se creará una cuadrícula vacía lista para agregar mesas cuadradas o redondas.
+        </p>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-[#F5B5B5] bg-[#FFF2F2] p-3 text-sm font-medium text-[#9B1C1C]"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="new-area-name-input"
+              className="block text-sm font-semibold text-[#162A32]"
+            >
+              Nombre de la sala <span className="text-[#BD400D]">*</span>
+            </label>
+            <input
+              id="new-area-name-input"
+              type="text"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setError(null);
+              }}
+              placeholder="Ej. Barra, Salón VIP, Jardín..."
+              autoFocus
+              className="mt-1.5 h-11 w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm font-medium text-[#162A32]"
+            />
+          </div>
+
+          <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="min-h-[44px] rounded-xl border border-[#DFE5E8] bg-white px-4 py-2.5 text-sm font-semibold text-[#162A32] hover:bg-[#F6F7F9]"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="min-h-[44px] rounded-xl bg-[#BD400D] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#9F350A]"
+            >
+              Crear sala
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

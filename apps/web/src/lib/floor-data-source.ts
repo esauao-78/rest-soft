@@ -40,7 +40,13 @@ export class LocalDemoDataSource implements FloorDataSource {
         return seed;
       }
 
-      return parsed as FloorState;
+      const seed = createInitialDemoState();
+      return {
+        ...seed,
+        ...(parsed as FloorState),
+        coupons: parsed.coupons ?? seed.coupons,
+        promotions: parsed.promotions ?? seed.promotions,
+      };
     } catch {
       return createInitialDemoState();
     }

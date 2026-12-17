@@ -1,6 +1,6 @@
 'use client';
 
-import { Clock, Plus, Users } from 'lucide-react';
+import { Clock, Plus, Trash2, Users } from 'lucide-react';
 import {
   calculateOrderTotalCents,
   formatMxn,
@@ -30,8 +30,10 @@ interface FloorGridCanvasProps {
     shape: TableShape;
   } | null;
   isEditMode: boolean;
+  canDeleteArea?: boolean;
   onSelectTable: (table: DiningTable) => void;
   onSelectEmptyCell: (cell: SelectedEmptyCell) => void;
+  onDeleteArea?: (areaId: AreaId) => void;
 }
 
 const GRID_COLS = 6;
@@ -44,10 +46,12 @@ export function FloorGridCanvas({
   selectedEmptyCell,
   draftPreview,
   isEditMode,
+  canDeleteArea = false,
   onSelectTable,
   onSelectEmptyCell,
+  onDeleteArea,
 }: FloorGridCanvasProps) {
-  const defaultRows = area.id === 'salon' ? 4 : 3;
+  const defaultRows = area.id === 'terraza' ? 3 : 4;
   const maxTableRow = allAreaTables.reduce((max, t) => Math.max(max, t.gridRow), 0);
   const rows = Math.max(defaultRows, maxTableRow);
 
@@ -66,9 +70,9 @@ export function FloorGridCanvas({
   return (
     <section
       aria-label={`Plano de ${area.name}`}
-      className="rounded-xl border border-[#DFE5E8] bg-white p-3 shadow-2xs sm:p-4"
+      className="rounded-xl border border-[#DFE5E8] bg-white p-2.5 shadow-2xs sm:p-3"
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-bold uppercase tracking-wide text-[#162A32]">
             {area.name}
@@ -77,19 +81,31 @@ export function FloorGridCanvas({
             {allAreaTables.length} {allAreaTables.length === 1 ? 'mesa' : 'mesas'}
           </span>
         </div>
-        <p className="text-xs text-[#48606A]">
-          {isEditMode
-            ? 'Toca cualquier cuadro vacío (+) para crear mesa o una mesa para editar su forma.'
-            : 'Toca una mesa para operarla o un cuadro vacío (+) para agregar una nueva.'}
-        </p>
+        <div className="flex items-center gap-2">
+          <p className="text-xs text-[#48606A]">
+            {isEditMode
+              ? 'Toca cualquier cuadro vacío (+) para crear mesa o una mesa para editar su forma.'
+              : 'Toca una mesa para operarla o un cuadro vacío (+) para agregar una nueva.'}
+          </p>
+          {isEditMode && canDeleteArea && onDeleteArea && (
+            <button
+              type="button"
+              onClick={() => onDeleteArea(area.id)}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-[#F5B5B5] bg-[#FFF2F2] px-2.5 py-1 text-xs font-semibold text-[#9B1C1C] hover:bg-[#FEE4E4]"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Eliminar sala</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Contenedor desplazable internamente en pantallas angostas para no desbordar la página */}
       <div className="overflow-x-auto pb-1">
         <div
-          className="grid min-w-[660px] border-l border-t border-[#E6ECEF] bg-[#FAFBFD]"
+          className="grid min-w-[510px] border-l border-t border-[#E6ECEF] bg-[#FAFBFD]"
           style={{
-            gridTemplateColumns: `repeat(${GRID_COLS}, minmax(110px, 1fr))`,
+            gridTemplateColumns: `repeat(${GRID_COLS}, minmax(84px, 1fr))`,
           }}
         >
           {cells.map(({ row, col }) => {
@@ -112,15 +128,15 @@ export function FloorGridCanvas({
               const isRound = table.shape === 'round';
               const sizeClasses =
                 table.size === 'chica'
-                  ? 'h-[86px] w-[86px]'
+                  ? 'h-[70px] w-[70px]'
                   : table.size === 'grande'
-                    ? 'h-[104px] w-[104px]'
-                    : 'h-[96px] w-[96px]';
+                    ? 'h-[84px] w-[84px]'
+                    : 'h-[78px] w-[78px]';
 
               return (
                 <div
                   key={`${row}-${col}`}
-                  className="flex min-h-[126px] items-center justify-center border-b border-r border-[#E6ECEF] bg-white p-2"
+                  className="flex min-h-[96px] items-center justify-center border-b border-r border-[#E6ECEF] bg-white p-1.5"
                 >
                   <button
                     type="button"
@@ -128,7 +144,7 @@ export function FloorGridCanvas({
                     aria-pressed={isSelected}
                     aria-label={`Mesa ${table.number}, ${area.name}, ${meta.label}, forma ${isRound ? 'redonda' : 'cuadrada'}, capacidad ${table.capacity} personas${hasOrder ? `, ${table.guests} ocupando, ${table.elapsedMinutes ?? 0} minutos, total ${formatMxn(totalCents)}` : ''}`}
                     className={`group relative flex flex-col items-center justify-center border-2 transition-all ${sizeClasses} ${
-                      isRound ? 'rounded-full' : 'rounded-2xl'
+                      isRound ? 'rounded-full' : 'rounded-xl'
                     } ${
                       isSelected
                         ? 'scale-[1.03] border-[#103D40] shadow-md ring-4 ring-[#103D40]/20'
@@ -137,7 +153,7 @@ export function FloorGridCanvas({
                   >
                     {/* Badge superior de tiempo en mesas activas */}
                     {hasOrder && table.elapsedMinutes !== null && (
-                      <span className="absolute -right-1.5 -top-1.5 inline-flex items-center gap-0.5 rounded-full border border-[#DFE5E8] bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#162A32] shadow-2xs tabular-nums">
+                      <span className="absolute -right-1.5 -top-1.5 inline-flex items-center gap-0.5 rounded-full border border-[#DFE5E8] bg-white px-1.5 py-0.5 text-[9px] font-bold text-[#162A32] shadow-2xs tabular-nums">
                         <Clock className="h-2.5 w-2.5 text-[#48606A]" aria-hidden="true" />
                         {table.elapsedMinutes}m
                       </span>
@@ -145,30 +161,30 @@ export function FloorGridCanvas({
 
                     {/* Número grande de mesa */}
                     <span
-                      className={`text-xl font-extrabold leading-none tabular-nums ${meta.badgeText}`}
+                      className={`text-lg font-extrabold leading-none tabular-nums ${meta.badgeText}`}
                     >
                       {table.number}
                     </span>
 
                     {/* Icono + texto de estado */}
                     <span
-                      className={`mt-1 inline-flex items-center gap-0.5 text-[10px] font-bold leading-none ${meta.badgeText}`}
+                      className={`mt-0.5 inline-flex items-center gap-0.5 text-[9px] font-bold leading-none ${meta.badgeText}`}
                     >
-                      <StatusIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <StatusIcon className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                       <span>{meta.shortLabel}</span>
                     </span>
 
                     {/* Dato secundario: total / personas / hora de reserva */}
                     {hasOrder ? (
-                      <span className="mt-1 rounded-md bg-white/85 px-1.5 py-0.5 text-[10px] font-bold text-[#162A32] tabular-nums">
+                      <span className="mt-0.5 rounded bg-white/85 px-1 py-0.5 text-[9px] font-bold leading-none text-[#162A32] tabular-nums">
                         {formatMxn(totalCents, { showDecimalsWhenWhole: false })}
                       </span>
                     ) : table.status === 'reservada' && table.reservation ? (
-                      <span className="mt-1 rounded-md bg-white/85 px-1.5 py-0.5 text-[10px] font-bold text-[#5B21B6] tabular-nums">
+                      <span className="mt-0.5 rounded bg-white/85 px-1 py-0.5 text-[9px] font-bold leading-none text-[#5B21B6] tabular-nums">
                         {table.reservation.timeLabel}
                       </span>
                     ) : (
-                      <span className="mt-1 inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#48606A] tabular-nums">
+                      <span className="mt-0.5 inline-flex items-center gap-0.5 text-[9px] font-semibold leading-none text-[#48606A] tabular-nums">
                         <Users className="h-2.5 w-2.5" aria-hidden="true" />
                         {table.capacity}
                       </span>
@@ -182,7 +198,7 @@ export function FloorGridCanvas({
             return (
               <div
                 key={`${row}-${col}`}
-                className="flex min-h-[126px] items-center justify-center border-b border-r border-[#E6ECEF] p-2"
+                className="flex min-h-[96px] items-center justify-center border-b border-r border-[#E6ECEF] p-1.5"
               >
                 <button
                   type="button"
@@ -195,14 +211,14 @@ export function FloorGridCanvas({
                   }
                   aria-pressed={isSelectedEmpty}
                   aria-label={`Crear mesa en ${area.name}, fila ${row}, columna ${col}`}
-                  className={`group flex h-[88px] w-[88px] flex-col items-center justify-center border-2 border-dashed transition-all ${
+                  className={`group flex h-[70px] w-[70px] flex-col items-center justify-center border-2 border-dashed transition-all ${
                     isSelectedEmpty
                       ? `${
                           draftPreview?.shape === 'round'
                             ? 'rounded-full'
-                            : 'rounded-2xl'
+                            : 'rounded-xl'
                         } border-[#BD400D] bg-[#FFF5F0] text-[#BD400D] shadow-xs ring-4 ring-[#BD400D]/15`
-                      : `rounded-2xl ${
+                      : `rounded-xl ${
                           isEditMode
                             ? 'border-[#C5D1D6] bg-white text-[#48606A] hover:border-[#103D40] hover:bg-[#F0F7F7] hover:text-[#103D40]'
                             : 'border-transparent bg-transparent text-transparent hover:border-[#C5D1D6] hover:bg-white hover:text-[#48606A] focus-visible:border-[#103D40] focus-visible:bg-white focus-visible:text-[#103D40]'
