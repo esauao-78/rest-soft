@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { calculateOrderTotalCents, formatMxn } from '@mesa-norte/contracts';
+import { createInitialDemoState } from './demo-seed';
+import {
+  addProductToTable,
+  countTablesByStatus,
+  openTable,
+  requestCheck,
+  updateOrderItemNote,
+} from './floor-actions';
+import { LocalDemoDataSource } from './floor-data-source';
+
+describe('Fase 01 · Datos iniciales y acciones del salón', () => {
+  it('cumple con la distribución exacta de 12 mesas en Brisa del Puerto', () => {
+    const state = createInitialDemoState();
+    const totalCounts = countTablesByStatus(state.tables, 'todas');
+    const salonCounts = countTablesByStatus(state.tables, 'salon');
+    const terrazaCounts = countTablesByStatus(state.tables, 'terraza');
+
+    expect(totalCounts.total).toBe(12);
+    expect(totalCounts.libre).toBe(6);
+    expect(totalCounts.ocupada).toBe(3);
+    expect(totalCounts.reservada).toBe(2);
+    expect(totalCounts.cuenta_solicitada).toBe(1);
+
+    expect(salonCounts.total).toBe(8);
+    expect(salonCounts.libre).toBe(4);
+    expect(terrazaCounts.total).toBe(4);
+    expect(terrazaCounts.libre).toBe(2);
+  });
+
+  it('carga Mesa 3 con $335.00 y al agregar un refresco sube a $370.00', () => {
+    const state = createInitialDemoState();
+    const mesa3 = state.tables.find((t) => t.number === 3)!;
+
+    expect(calculateOrderTotalCents(mesa3)).toBe(33500);
+    expect(formatMxn(calculateOrderTotalCents(mesa3))).toBe('$335.00');
+    expect(mesa3.orderItems.some((i) => i.note === 'Sin aguacate')).toBe(true);
+
+    const refresco = state.catalog.find((p) => p.id === 'prod-refresco')!;
+    const updated = addProductToTable(state, mesa3.id, refresco);
+    const updatedMesa3 = updated.tables.find((t) => t.number === 3)!;
+
+    expect(calculateOrderTotalCents(updatedMesa3)).toBe(37000);
+    expect(formatMxn(calculateOrderTotalCents(updatedMesa3))).toBe('$370.00');
+  });
+
+  it('impide abrir una mesa con cero personas y permite con 1 o más', () => {
+    const state = createInitialDemoState();
+    const mesa1 = state.tables.find((t) => t.number === 1)!;
+
+    const failed = openTable(state, mesa1.id, 0, 'Carlos Vega');
+    expect(failed.ok).toBe(false);
+    expect(failed.error).toMatch(/al menos 1 persona/i);
+
+    const ok = openTable(state, mesa1.id, 3, 'Carlos Vega');
+    expect(ok.ok).toBe(true);
+    const openedMesa1 = ok.data!.tables.find((t) => t.number === 1)!;
+    expect(openedMesa1.status).toBe('ocupada');
+    expect(openedMesa1.guests).toBe(3);
+  });
+
+  it('permite editar notas, solicitar cuenta y restablecer desde localStorage', () => {
+    const ds = new LocalDemoDataSource('mesa-norte:test:v1');
+    const initial = ds.reset();
+    const mesa3 = initial.tables.find((t) => t.number === 3)!;
+    const refresco = initial.catalog.find((p) => p.id === 'prod-refresco')!;
+
+    let next = addProductToTable(initial, mesa3.id, refresco);
+    next = updateOrderItemNote(next, mesa3.id, mesa3.orderItems[0]!.id, 'Sin pepino');
+    const checkRes = requestCheck(next, mesa3.id);
+    expect(checkRes.ok).toBe(true);
+
+    ds.save(checkRes.data!);
+    const reloaded = ds.load();
+    const reloadedMesa3 = reloaded.tables.find((t) => t.number === 3)!;
+    expect(reloadedMesa3.status).toBe('cuenta_solicitada');
+    expect(calculateOrderTotalCents(reloadedMesa3)).toBe(37000);
+    expect(reloadedMesa3.orderItems[0]!.note).toBe('Sin pepino');
+
+    const resetState = ds.reset();
+    const resetMesa3 = resetState.tables.find((t) => t.number === 3)!;
+    expect(resetMesa3.status).toBe('ocupada');
+    expect(calculateOrderTotalCents(resetMesa3)).toBe(33500);
+  });
+});

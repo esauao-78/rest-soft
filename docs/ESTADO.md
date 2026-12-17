@@ -1,0 +1,58 @@
+# Estado del Proyecto · Mesa Norte (Plataforma SaaS para Restaurantes de México)
+
+Última actualización: 2026-12-16
+Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANTES.md)
+
+## Resumen de avance
+
+- **Fase activa:** Fase 01 · Prototipo navegable del salón
+- **Estado de la fase activa:** **Lista para revisión** (esperando aprobación expresa del propietario)
+- **Última instrucción de aprobación registrada:** Ninguna (arranque inicial exclusivo de Fase 01)
+- **Próximo paso autorizado:** Esperar revisión visual y funcional de Fase 01. Solo avanzar a Fase 02 al recibir la instrucción expresa `Apruebo fase 01. Inicia fase 02.`
+
+## Matriz de las 16 fases
+
+| Fase | Nombre | Dependencias | Estado | Reporte |
+|---|---|---|---|---|
+| 01 | Prototipo navegable del salón | Ninguna | **Lista para revisión** | [docs/fases/01.md](./fases/01.md) |
+| 02 | Identidad, datos y aislamiento | Fase 01 aprobada | Pendiente | — |
+| 03 | Catálogo, salón y configuración | Fase 02 aprobada | Pendiente | — |
+| 04 | Pedidos y comandas persistentes | Fase 03 aprobada | Pendiente | — |
+| 05 | Cocina en tiempo real (KDS) | Fase 04 aprobada | Pendiente | — |
+| 06 | Caja y control de ventas | Fase 04 aprobada | Pendiente | — |
+| 07 | Impresión y contingencias | Fases 05 y 06 aprobadas | Pendiente | — |
+| 08 | Recetas, proveedores e inventario | Fase 06 aprobada | Pendiente | — |
+| 09 | Gastos, finanzas y reportes | Fases 06 y 08 aprobadas | Pendiente | — |
+| 10 | Clientes, fidelización y reservas | Fase 04 aprobada | Pendiente | — |
+| 11 | Tienda, QR y reparto | Fases 03, 04 y 10 aprobadas | Pendiente | — |
+| 12 | WhatsApp y agentes de IA | Fases 04, 10 y 11 aprobadas | Pendiente | — |
+| 13 | Pagos del restaurante y CFDI | Fase 06 aprobada | Pendiente | — |
+| 14 | Suscripciones y panel del propietario SaaS | Fases 02 y 13 aprobadas | Pendiente | — |
+| 15 | Seguridad, despliegue de prueba y recuperación | Fases 01–14 aprobadas | Pendiente | — |
+| 16 | Piloto y salida comercial | Fase 15 aprobada | Pendiente | — |
+
+## Decisiones técnicas registradas
+
+1. **Monorepo `pnpm` + TypeScript estricto:** Se inicializó `pnpm-workspace.yaml` con `apps/web` (Next.js 15.3.2, React 19, Tailwind CSS v4, Lucide React) y `packages/contracts` (tipos compartidos, interfaz `FloorDataSource` y manejo monetario en centavos MXN enteros).
+2. **Identidad visual propia «Mesa Norte»:** Paleta `#F6F7F9` (fondo), `#FFFFFF` (superficies), `#162A32` (texto principal), `#103D40` (navegación verde petróleo) y `#BD400D` (CTA naranja tostado con texto blanco). Estados de mesa con color, icono y texto explícito.
+3. **Fuente de datos local intercambiable:** `LocalDemoDataSource` persiste cambios en `localStorage` (`mesa-norte:floor:demo:v1`) e implementa `FloorDataSource`, lista para sustituirse en Fase 02 por la API REST `/api/v1` sin reescribir la UI.
+4. **Cero enlaces muertos:** La navegación solo expone las funciones activas de la Fase 01 (`Mesas`, `Guía rápida`, `Restablecer demo`). No hay indicadores ficticios de sincronización ni simulación de cobros.
+5. **Entorno local y comandos raíz:** Expuestos `pnpm dev`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` y `pnpm build`. Se incluyó `.env.example` sin secretos y Git local inicializado sin publicación remota.
+
+## Errores encontrados y solucionados (Fase 01)
+
+1. **Node v26 + jsdom `localStorage` en Vitest:** Node 26 expone un stub experimental de `localStorage` que rompe `window.localStorage.clear()` en jsdom. Solucionado agregando un polyfill en memoria en `apps/web/src/test/setup.ts`.
+2. **Selector ambiguo de `role="dialog"` en prueba de React Testing Library:** En jsdom (sin media queries CSS), los contenedores responsivos coexistían con el modal de confirmación. Solucionado usando `getByRole('dialog', { name: /Restablecer demostración/i })`.
+3. **Ajustes visuales detectados en prueba de navegador:**
+   - Corregido texto en estado vacío de búsqueda entre zonas (decía «botón azul» cuando el botón de acción es naranja tostado).
+   - Ajustado el buscador en móvil (`390×844`) a ancho completo para evitar recorte del placeholder.
+   - Ocultado el badge de turno en el encabezado por debajo de `xl` para evitar compresión en tablet (`1024×768`).
+
+## Funcionalidades pendientes (fuera del alcance de Fase 01)
+
+- Autenticación, empresas/sucursales reales, roles y PostgreSQL (Fase 02).
+- Catálogo editable, importación CSV y editor visual de planos (Fase 03).
+- Comandas persistentes, envío por rondas, traslado/unión y división de cuenta (Fase 04).
+- Monitor de cocina KDS en tiempo real (Fase 05).
+- Apertura/cierre de caja, arqueo ciego y registro de cobros (Fase 06).
+- Impresión ESC/POS, inventario, finanzas, reservas reales, tienda/QR, WhatsApp/IA, Mercado Pago/CFDI y suscripciones SaaS (Fases 07–16).
