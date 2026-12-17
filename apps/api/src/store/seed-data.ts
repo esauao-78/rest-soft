@@ -13,6 +13,7 @@ import type {
   ModifierGroup,
   OnboardingState,
   OrganizationSummary,
+  PersistedOrder,
   ProductCatalogItem,
 } from '@mesa-norte/contracts';
 import {
@@ -34,6 +35,8 @@ export interface PersistedTenantDatabase {
   productsByOrg: Record<string, CatalogProduct[]>;
   modifierTemplatesByOrg: Record<string, ModifierGroup[]>;
   configByBranch: Record<string, BranchOperationalConfig>;
+  ordersByBranch: Record<string, PersistedOrder[]>;
+  idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];
 }
 
@@ -541,6 +544,82 @@ export function createSeedDatabase(): PersistedTenantDatabase {
     productsByOrg: createInitialProductsByOrg(),
     modifierTemplatesByOrg: createInitialModifierTemplatesByOrg(),
     configByBranch: createInitialConfigByBranch(),
+    ordersByBranch: {
+      [branchBrisaCentro.id]: [
+        {
+          id: 'ord-brisa-m3',
+          folio: 'BP-0001',
+          organizationId: orgBrisa.id,
+          branchId: branchBrisaCentro.id,
+          channel: 'mesa',
+          tableId: 'brisa-centro-mesa-3',
+          tableNumber: 3,
+          guests: 2,
+          waiterName: 'Carlos Vega',
+          customer: null,
+          version: 1,
+          elaborationStatus: 'borrador',
+          paymentStatus: 'pendiente',
+          roundsSent: 0,
+          items: [
+            {
+              id: 'ord-bc-m3-1',
+              productId: 'prod-california',
+              name: 'California',
+              unitPriceCents: 15000,
+              quantity: 1,
+              note: '',
+              prepAreaName: 'Barra Fría / Sushi',
+              isDraft: true,
+              roundNumber: null,
+              elaborationStatus: 'borrador',
+              sentAt: null,
+              canceledAt: null,
+              cancelReason: null,
+              canceledBy: null,
+            },
+            {
+              id: 'ord-bc-m3-2',
+              productId: 'prod-california',
+              name: 'California',
+              unitPriceCents: 15000,
+              quantity: 1,
+              note: 'Sin aguacate',
+              prepAreaName: 'Barra Fría / Sushi',
+              isDraft: true,
+              roundNumber: null,
+              elaborationStatus: 'borrador',
+              sentAt: null,
+              canceledAt: null,
+              cancelReason: null,
+              canceledBy: null,
+            },
+            {
+              id: 'ord-bc-m3-3',
+              productId: 'prod-refresco',
+              name: 'Refresco',
+              unitPriceCents: 3500,
+              quantity: 1,
+              note: 'Con hielo',
+              prepAreaName: 'Barra de Bebidas',
+              isDraft: true,
+              roundNumber: null,
+              elaborationStatus: 'borrador',
+              sentAt: null,
+              canceledAt: null,
+              cancelReason: null,
+              canceledBy: null,
+            },
+          ],
+          kitchenTickets: [],
+          corrections: [],
+          discountCents: 0,
+          createdAt: SEED_TS,
+          updatedAt: SEED_TS,
+        },
+      ],
+    },
+    idempotencyStore: {},
     auditLogs,
   };
 }

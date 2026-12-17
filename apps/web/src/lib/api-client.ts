@@ -10,14 +10,19 @@ import type {
   CsvImportPreviewResponse,
   FloorState,
   InvitationRecord,
+  KitchenTicket,
   MemberRecord,
   MembershipRole,
   ModifierGroup,
   OnboardingState,
+  OrderChannel,
+  OrderCustomerInfo,
   OrganizationSummary,
+  PersistedOrder,
   PrepAreaConfig,
   SalesChannel,
   SessionContext,
+  SplitPart,
   TestAccountSummary,
 } from '@mesa-norte/contracts';
 
@@ -323,6 +328,127 @@ export const apiClient = {
     return apiFetch<{ requestId: string; config: BranchOperationalConfig }>(
       `/branches/${encodeURIComponent(branchId)}/config`,
       { method: 'PUT', body: JSON.stringify({ config }) },
+    );
+  },
+
+  listOrders(branchId: string, channel?: OrderChannel) {
+    const qs = channel ? `?channel=${encodeURIComponent(channel)}` : '';
+    return apiFetch<{ requestId: string; orders: PersistedOrder[] }>(
+      `/branches/${encodeURIComponent(branchId)}/orders${qs}`,
+    );
+  },
+
+  createOrder(
+    branchId: string,
+    payload: {
+      channel: OrderChannel;
+      tableId?: string | null;
+      guests?: number;
+      customer?: OrderCustomerInfo | null;
+      items?: Array<{
+        productId: string;
+        quantity: number;
+        variantId?: string | null;
+        selectedOptionIds?: string[];
+        note?: string;
+      }>;
+      sendRound?: boolean;
+    },
+    idempotencyKey?: string,
+  ) {
+    return apiFetch<{
+      requestId: string;
+      order: PersistedOrder;
+      createdTickets: KitchenTicket[];
+    }>(`/branches/${encodeURIComponent(branchId)}/orders`, {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  addOrderRound(
+    branchId: string,
+    orderId: string,
+    payload: {
+      expectedVersion: number;
+      items?: Array<{
+        productId: string;
+        quantity: number;
+        variantId?: string | null;
+        selectedOptionIds?: string[];
+        note?: string;
+      }>;
+      sendRound?: boolean;
+    },
+    idempotencyKey?: string,
+  ) {
+    return apiFetch<{
+      requestId: string;
+      order: PersistedOrder;
+      createdTickets: KitchenTicket[];
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/rounds`,
+      {
+        method: 'POST',
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  transferOrMergeOrder(
+    branchId: string,
+    orderId: string,
+    payload: {
+      expectedVersion: number;
+      targetTableId: string;
+      mode: 'transfer' | 'merge';
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      order: PersistedOrder;
+      freedTableNumber: number | null;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/transfer`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  cancelOrderLine(
+    branchId: string,
+    orderId: string,
+    payload: {
+      expectedVersion: number;
+      lineItemId: string;
+      reason: string;
+      managerPin?: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; order: PersistedOrder }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/cancel-line`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  splitOrder(
+    branchId: string,
+    orderId: string,
+    payload: { mode: 'personas' | 'productos'; people?: number; groups?: string[][] },
+  ) {
+    return apiFetch<{ requestId: string; totalCents: number; parts: SplitPart[] }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/split`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
     );
   },
 };

@@ -59,6 +59,8 @@ export class TenantStoreService {
             modifierTemplatesByOrg:
               parsed.modifierTemplatesByOrg ?? createInitialModifierTemplatesByOrg(),
             configByBranch: parsed.configByBranch ?? createInitialConfigByBranch(),
+            ordersByBranch: parsed.ordersByBranch ?? seed.ordersByBranch,
+            idempotencyStore: parsed.idempotencyStore ?? {},
           };
         }
       }
@@ -884,6 +886,19 @@ export class TenantStoreService {
     return this.db.auditLogs
       .filter((log) => log.organizationId === organizationId)
       .slice(0, 50);
+  }
+
+  getRawDatabase(): PersistedTenantDatabase {
+    return this.db;
+  }
+
+  persistAndAudit(
+    entry?: Omit<AuditLogEntry, 'id' | 'createdAt'>,
+  ): void {
+    if (entry) {
+      this.appendAudit(entry);
+    }
+    this.saveToDisk(this.db);
   }
 
   private appendAudit(entry: Omit<AuditLogEntry, 'id' | 'createdAt'>): void {

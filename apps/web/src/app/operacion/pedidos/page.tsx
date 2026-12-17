@@ -1,0 +1,981 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRightLeft,
+  Ban,
+  CheckCircle2,
+  ChefHat,
+  Lock,
+  Plus,
+  Send,
+  Split,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  ELABORATION_LABELS,
+  ORDER_CHANNEL_LABELS,
+  PAYMENT_STATUS_LABELS,
+  calculatePersistedOrderTotalCents,
+  formatMxn,
+  type CatalogProduct,
+  type DiningTable,
+  type OrderChannel,
+  type PersistedOrder,
+  type SessionContext,
+  type SplitPart,
+} from '@mesa-norte/contracts';
+import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+
+const CHANNELS: Array<OrderChannel | 'todos'> = [
+  'todos',
+  'mesa',
+  'mostrador',
+  'express',
+  'para_llevar',
+  'domicilio',
+];
+
+export default function PedidosComandasPage() {
+  const [session, setSession] = useState<SessionContext | null>(null);
+  const [branchId, setBranchId] = useState<string | null>(null);
+  const [branchLabel, setBranchLabel] = useState('');
+  const [orders, setOrders] = useState<PersistedOrder[]>([]);
+  const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
+  const [tables, setTables] = useState<DiningTable[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [channelFilter, setChannelFilter] = useState<OrderChannel | 'todos'>('todos');
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+
+  // Modal Nuevo Pedido
+  const [showNewModal, setShowNewModal] = useState(false);
+  const [newChannel, setNewChannel] = useState<OrderChannel>('mostrador');
+  const [newTableId, setNewTableId] = useState('');
+  const [newGuests, setNewGuests] = useState('2');
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [newCustomerPhone, setNewCustomerPhone] = useState('');
+  const [newCustomerAddress, setNewCustomerAddress] = useState('');
+
+  // Agregar producto a pedido seleccionado
+  const [addProductId, setAddProductId] = useState('');
+  const [addNote, setAddNote] = useState('');
+
+  // Trasladar / Unir mesa
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [transferMode, setTransferMode] = useState<'transfer' | 'merge'>('transfer');
+  const [transferTargetId, setTransferTargetId] = useState('');
+
+  // Dividir cuenta
+  const [showSplit, setShowSplit] = useState(false);
+  const [splitPeople, setSplitPeople] = useState('2');
+  const [splitParts, setSplitParts] = useState<SplitPart[] | null>(null);
+
+  // Cancelación autorizada de línea congelada
+  const [cancelLineId, setCancelLineId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelPin, setCancelPin] = useState('');
+
+  const loadAll = useCallback(async (targetBranchId: string) => {
+    const [ordersRes, catRes, floorRes] = await Promise.all([
+      apiClient.listOrders(targetBranchId),
+      apiClient.getBranchCatalog(targetBranchId),
+      apiClient.getBranchFloor(targetBranchId),
+    ]);
+    setOrders(ordersRes.orders);
+    setCatalog(catRes.products.filter((p) => p.available));
+    setTables(floorRes.floor.tables);
+    setAddProductId((prev) => prev || catRes.products[0]?.id || '');
+    setSelectedOrderId((prev) =>
+      prev && ordersRes.orders.some((o) => o.id === prev)
+        ? prev
+        : (ordersRes.orders[0]?.id ?? null),
+    );
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .getMe()
+      .then(async (me) => {
+        if (!active) return;
+        setSession(me.session);
+        const stored = getStoredBranchId();
+        const branch =
+          me.session.allowedBranches.find((b) => b.id === stored) ??
+          me.session.allowedBranches[0];
+        if (!branch) {
+          setError('No tienes sucursales asignadas.');
+          setLoading(false);
+          return;
+        }
+        setBranchId(branch.id);
+        setBranchLabel(`${me.session.organization.name} · ${branch.name}`);
+        await loadAll(branch.id);
+        if (active) setLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(
+          err instanceof ApiClientError
+            ? err.message
+            : 'Inicia sesión para operar pedidos y comandas.',
+        );
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadAll]);
+
+  const filteredOrders = useMemo(
+    () =>
+      channelFilter === 'todos'
+        ? orders
+        : orders.filter((o) => o.channel === channelFilter),
+    [orders, channelFilter],
+  );
+
+  const selectedOrder = useMemo(
+    () => orders.find((o) => o.id === selectedOrderId) ?? null,
+    [orders, selectedOrderId],
+  );
+
+  const handleCreateOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const idemKey = `create-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const res = await apiClient.createOrder(
+        branchId,
+        {
+          channel: newChannel,
+          tableId: newChannel === 'mesa' ? newTableId : null,
+          guests: Number.parseInt(newGuests, 10) || 1,
+          customer: newCustomerName.trim()
+            ? {
+                name: newCustomerName.trim(),
+                phone: newCustomerPhone.trim() || undefined,
+                address: newCustomerAddress.trim() || undefined,
+              }
+            : null,
+        },
+        idemKey,
+      );
+      setShowNewModal(false);
+      setNewCustomerName('');
+      setNewCustomerPhone('');
+      setNewCustomerAddress('');
+      await loadAll(branchId);
+      setSelectedOrderId(res.order.id);
+      setNotice(`Pedido ${res.order.folio} (${ORDER_CHANNEL_LABELS[res.order.channel]}) creado.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo crear el pedido.');
+    }
+  };
+
+  const handleAddItemToOrder = async () => {
+    if (!branchId || !selectedOrder || !addProductId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiClient.addOrderRound(branchId, selectedOrder.id, {
+        expectedVersion: selectedOrder.version,
+        items: [{ productId: addProductId, quantity: 1, note: addNote.trim() }],
+        sendRound: false,
+      });
+      setAddNote('');
+      await loadAll(branchId);
+      setNotice(
+        `Producto agregado con precio congelado (versión v${res.order.version}).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo agregar producto.');
+    }
+  };
+
+  const handleSendRound = async () => {
+    if (!branchId || !selectedOrder) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const idemKey = `round-${selectedOrder.id}-v${selectedOrder.version}`;
+      const res = await apiClient.addOrderRound(
+        branchId,
+        selectedOrder.id,
+        {
+          expectedVersion: selectedOrder.version,
+          sendRound: true,
+        },
+        idemKey,
+      );
+      await loadAll(branchId);
+      setNotice(
+        `Ronda #${res.order.roundsSent} enviada a cocina (${res.createdTickets.length} comanda(s) generada(s)). Líneas congeladas.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo enviar la ronda.');
+    }
+  };
+
+  const handleTransferOrMerge = async () => {
+    if (!branchId || !selectedOrder || !transferTargetId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiClient.transferOrMergeOrder(branchId, selectedOrder.id, {
+        expectedVersion: selectedOrder.version,
+        targetTableId: transferTargetId,
+        mode: transferMode,
+      });
+      setShowTransfer(false);
+      setTransferTargetId('');
+      await loadAll(branchId);
+      setSelectedOrderId(res.order.id);
+      setNotice(
+        transferMode === 'transfer'
+          ? `Pedido trasladado a Mesa ${res.order.tableNumber} y Mesa ${res.freedTableNumber} liberada.`
+          : `Mesa ${res.freedTableNumber} unida a Mesa ${res.order.tableNumber}.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo trasladar/unir.');
+    }
+  };
+
+  const handleSplit = async (mode: 'personas' | 'productos') => {
+    if (!branchId || !selectedOrder) return;
+    setError(null);
+    try {
+      const res = await apiClient.splitOrder(branchId, selectedOrder.id, {
+        mode,
+        people: Number.parseInt(splitPeople, 10) || 2,
+      });
+      setSplitParts(res.parts);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo dividir la cuenta.');
+    }
+  };
+
+  const handleConfirmCancelLine = async () => {
+    if (!branchId || !selectedOrder || !cancelLineId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiClient.cancelOrderLine(branchId, selectedOrder.id, {
+        expectedVersion: selectedOrder.version,
+        lineItemId: cancelLineId,
+        reason: cancelReason,
+        managerPin: cancelPin || undefined,
+      });
+      setCancelLineId(null);
+      setCancelReason('');
+      setCancelPin('');
+      await loadAll(branchId);
+      setNotice('Línea cancelada con motivo y movimiento de corrección registrado.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo cancelar la línea.');
+    }
+  };
+
+  const isAdmin = session?.role === 'owner' || session?.role === 'manager';
+
+  return (
+    <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
+      <header className="flex h-16 items-center justify-between gap-2 bg-[#103D40] px-4 text-white">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            href="/operacion/mesas"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/25"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Mesas</span>
+          </Link>
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-bold">
+              Pedidos y Comandas Persistentes · Fase 04
+            </h1>
+            {branchLabel && (
+              <p className="truncate text-xs text-white/80">{branchLabel}</p>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowNewModal(true)}
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#BD400D] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          <span>Nuevo pedido</span>
+        </button>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-4 p-4 sm:p-5">
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-[#F5B5B5] bg-[#FFF2F2] p-3.5 text-sm font-semibold text-[#9B1C1C]"
+          >
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {notice && (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-xl border border-[#9AD8BC] bg-[#E8F7F0] p-3.5 text-sm font-semibold text-[#0B6640]"
+          >
+            <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>{notice}</span>
+          </div>
+        )}
+
+        {/* Pestañas de canal */}
+        <div
+          role="tablist"
+          aria-label="Canales de pedido"
+          className="flex flex-wrap gap-1.5 rounded-xl border border-[#DFE5E8] bg-white p-1.5"
+        >
+          {CHANNELS.map((ch) => (
+            <button
+              key={ch}
+              type="button"
+              role="tab"
+              aria-selected={channelFilter === ch}
+              onClick={() => setChannelFilter(ch)}
+              className={`min-h-[42px] rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                channelFilter === ch
+                  ? 'bg-[#103D40] text-white'
+                  : 'text-[#162A32] hover:bg-[#F6F7F9]'
+              }`}
+            >
+              {ch === 'todos' ? `Todos (${orders.length})` : ORDER_CHANNEL_LABELS[ch]}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
+            Cargando pedidos persistentes...
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* LISTADO DE PEDIDOS */}
+            <section className="space-y-2.5 lg:col-span-5">
+              {filteredOrders.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#DFE5E8] bg-white p-6 text-center text-sm text-[#48606A]">
+                  No hay pedidos en este canal. Pulsa «Nuevo pedido» para crear uno.
+                </div>
+              ) : (
+                filteredOrders.map((order) => {
+                  const total = calculatePersistedOrderTotalCents(order);
+                  const isSel = order.id === selectedOrderId;
+                  return (
+                    <button
+                      key={order.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedOrderId(order.id);
+                        setShowTransfer(false);
+                        setShowSplit(false);
+                        setSplitParts(null);
+                        setCancelLineId(null);
+                      }}
+                      className={`w-full rounded-xl border p-4 text-left transition-colors ${
+                        isSel
+                          ? 'border-[#103D40] bg-white ring-2 ring-[#103D40]/20'
+                          : 'border-[#DFE5E8] bg-white hover:border-[#103D40]/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-xs font-bold text-[#103D40]">
+                              {order.folio}
+                            </span>
+                            <span className="rounded bg-[#F0F3F5] px-2 py-0.5 text-[11px] font-bold text-[#162A32]">
+                              {ORDER_CHANNEL_LABELS[order.channel]}
+                              {order.tableNumber ? ` #${order.tableNumber}` : ''}
+                            </span>
+                            <span className="rounded bg-[#F6F7F9] px-1.5 py-0.5 font-mono text-[10px] text-[#48606A]">
+                              v{order.version}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+                            <span className="rounded bg-[#EAF2FF] px-2 py-0.5 font-semibold text-[#134B9A]">
+                              {ELABORATION_LABELS[order.elaborationStatus]}
+                            </span>
+                            <span className="rounded bg-[#FFF5E0] px-2 py-0.5 font-semibold text-[#8C4300]">
+                              {PAYMENT_STATUS_LABELS[order.paymentStatus]}
+                            </span>
+                          </div>
+                          {order.customer && (
+                            <p className="mt-1 text-xs text-[#48606A]">
+                              Cliente: {order.customer.name}
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-right tabular-nums">
+                          <div className="text-base font-extrabold text-[#162A32]">
+                            {formatMxn(total)}
+                          </div>
+                          <div className="text-[11px] text-[#48606A]">
+                            {order.roundsSent} ronda(s)
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </section>
+
+            {/* DETALLE DEL PEDIDO SELECCIONADO */}
+            <section className="lg:col-span-7">
+              {!selectedOrder ? (
+                <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
+                  Selecciona un pedido para ver sus líneas congeladas, enviar rondas o dividir la cuenta.
+                </div>
+              ) : (
+                <div className="space-y-4 rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+                  {/* Encabezado y estados separados */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#DFE5E8] pb-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-lg font-bold text-[#162A32]">
+                          {selectedOrder.folio} · {ORDER_CHANNEL_LABELS[selectedOrder.channel]}
+                          {selectedOrder.tableNumber ? ` ${selectedOrder.tableNumber}` : ''}
+                        </h2>
+                        <span className="rounded bg-[#F0F3F5] px-2 py-0.5 font-mono text-xs font-bold text-[#48606A]">
+                          v{selectedOrder.version}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1 text-[#48606A]">
+                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                          {selectedOrder.guests} comensal(es) · {selectedOrder.waiterName}
+                        </span>
+                        <span className="rounded bg-[#EAF2FF] px-2 py-0.5 font-semibold text-[#134B9A]">
+                          Elaboración: {ELABORATION_LABELS[selectedOrder.elaborationStatus]}
+                        </span>
+                        <span className="rounded bg-[#FFF5E0] px-2 py-0.5 font-semibold text-[#8C4300]">
+                          {PAYMENT_STATUS_LABELS[selectedOrder.paymentStatus]}
+                        </span>
+                      </div>
+                      {selectedOrder.customer && (
+                        <p className="mt-1 text-xs text-[#48606A]">
+                          Cliente: <strong>{selectedOrder.customer.name}</strong>
+                          {selectedOrder.customer.phone ? ` · ${selectedOrder.customer.phone}` : ''}
+                          {selectedOrder.customer.address ? ` · ${selectedOrder.customer.address}` : ''}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="text-right tabular-nums">
+                      <div className="text-xs text-[#48606A]">Total congelado</div>
+                      <div className="text-2xl font-extrabold text-[#162A32]">
+                        {formatMxn(calculatePersistedOrderTotalCents(selectedOrder))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Acciones principales */}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleSendRound()}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-4 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+                    >
+                      <Send className="h-4 w-4" aria-hidden="true" />
+                      <span>Enviar ronda a cocina</span>
+                    </button>
+
+                    {selectedOrder.channel === 'mesa' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTransfer((prev) => !prev);
+                          setShowSplit(false);
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3.5 py-2 text-xs font-bold text-[#162A32] hover:bg-white"
+                      >
+                        <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
+                        <span>Trasladar / Unir mesa</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSplit((prev) => !prev);
+                        setShowTransfer(false);
+                        setSplitParts(null);
+                      }}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3.5 py-2 text-xs font-bold text-[#162A32] hover:bg-white"
+                    >
+                      <Split className="h-4 w-4" aria-hidden="true" />
+                      <span>Dividir cuenta</span>
+                    </button>
+                  </div>
+
+                  {/* Panel Trasladar / Unir */}
+                  {showTransfer && (
+                    <div className="space-y-2.5 rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-3.5">
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTransferMode('transfer')}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                            transferMode === 'transfer'
+                              ? 'bg-[#103D40] text-white'
+                              : 'bg-white text-[#162A32]'
+                          }`}
+                        >
+                          Trasladar a mesa libre
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTransferMode('merge')}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                            transferMode === 'merge'
+                              ? 'bg-[#103D40] text-white'
+                              : 'bg-white text-[#162A32]'
+                          }`}
+                        >
+                          Unir con mesa ocupada
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <select
+                          value={transferTargetId}
+                          onChange={(e) => setTransferTargetId(e.target.value)}
+                          aria-label="Mesa destino"
+                          className="h-10 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold"
+                        >
+                          <option value="">Selecciona mesa destino...</option>
+                          {tables
+                            .filter((t) =>
+                              transferMode === 'transfer'
+                                ? t.status === 'libre'
+                                : t.status === 'ocupada' &&
+                                  t.id !== selectedOrder.tableId,
+                            )
+                            .map((t) => (
+                              <option key={t.id} value={t.id}>
+                                Mesa {t.number} ({t.status})
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => void handleTransferOrMerge()}
+                          className="h-10 rounded-lg bg-[#BD400D] px-4 text-xs font-bold text-white"
+                        >
+                          Confirmar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Panel Dividir cuenta */}
+                  {showSplit && (
+                    <div className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="text-xs font-bold">Personas:</label>
+                        <input
+                          type="number"
+                          min={2}
+                          max={20}
+                          value={splitPeople}
+                          onChange={(e) => setSplitPeople(e.target.value)}
+                          className="h-9 w-16 rounded-lg border border-[#DFE5E8] bg-white px-2 text-center text-xs font-bold tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleSplit('personas')}
+                          className="h-9 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white"
+                        >
+                          Dividir equitativo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleSplit('productos')}
+                          className="h-9 rounded-lg border border-[#103D40] bg-white px-3 text-xs font-bold text-[#103D40]"
+                        >
+                          Dividir por producto
+                        </button>
+                      </div>
+                      {splitParts && (
+                        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {splitParts.map((part) => (
+                            <li
+                              key={part.index}
+                              className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-xs ring-1 ring-[#DFE5E8]"
+                            >
+                              <div>
+                                <div className="font-bold">{part.label}</div>
+                                {part.itemNames && (
+                                  <div className="text-[11px] text-[#48606A]">
+                                    {part.itemNames.join(', ')}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="font-extrabold tabular-nums">
+                                {formatMxn(part.amountCents)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Agregar nueva línea al pedido */}
+                  <div className="flex flex-col gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 sm:flex-row">
+                    <select
+                      value={addProductId}
+                      onChange={(e) => setAddProductId(e.target.value)}
+                      aria-label="Seleccionar producto del catálogo"
+                      className="h-10 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold"
+                    >
+                      {catalog.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} — {formatMxn(p.basePriceCents)}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={addNote}
+                      onChange={(e) => setAddNote(e.target.value)}
+                      placeholder="Nota (ej. sin cebolla)..."
+                      className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs sm:w-44"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleAddItemToOrder()}
+                      className="h-10 shrink-0 rounded-lg bg-[#103D40] px-3.5 text-xs font-bold text-white hover:bg-[#0B2D30]"
+                    >
+                      + Agregar
+                    </button>
+                  </div>
+
+                  {/* Líneas del pedido (borrador vs congeladas vs canceladas) */}
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-bold uppercase text-[#48606A]">
+                      Líneas del pedido ({selectedOrder.items.length})
+                    </h3>
+                    {selectedOrder.items.map((line) => {
+                      const isCanceled = line.elaborationStatus === 'cancelado';
+                      return (
+                        <div
+                          key={line.id}
+                          className={`rounded-xl border p-3 text-xs ${
+                            isCanceled
+                              ? 'border-[#F5B5B5] bg-[#FFF2F2]/60 opacity-75'
+                              : line.isDraft
+                                ? 'border-[#DFE5E8] bg-white'
+                                : 'border-[#B5D1FB] bg-[#F5F9FF]/60'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`text-sm font-bold ${
+                                    isCanceled ? 'line-through text-[#9B1C1C]' : 'text-[#162A32]'
+                                  }`}
+                                >
+                                  {line.quantity}× {line.name}
+                                </span>
+                                {isCanceled ? (
+                                  <span className="rounded bg-[#FFF2F2] px-1.5 py-0.5 text-[10px] font-bold text-[#9B1C1C]">
+                                    Cancelada
+                                  </span>
+                                ) : line.isDraft ? (
+                                  <span className="rounded bg-[#FFF5E0] px-1.5 py-0.5 text-[10px] font-bold text-[#8C4300]">
+                                    Borrador
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-0.5 rounded bg-[#EAF2FF] px-1.5 py-0.5 text-[10px] font-bold text-[#134B9A]">
+                                    <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                                    Congelada · Ronda #{line.roundNumber}
+                                  </span>
+                                )}
+                                <span className="text-[10px] text-[#48606A]">
+                                  · {line.prepAreaName}
+                                </span>
+                              </div>
+                              {line.note && (
+                                <p className="mt-0.5 text-[11px] text-[#8C4300]">
+                                  Nota: {line.note}
+                                </p>
+                              )}
+                              {isCanceled && line.cancelReason && (
+                                <p className="mt-0.5 text-[11px] text-[#9B1C1C]">
+                                  Motivo: {line.cancelReason} ({line.canceledBy})
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold tabular-nums text-[#162A32]">
+                                {formatMxn(line.unitPriceCents * line.quantity)}
+                              </span>
+                              {!isCanceled && (
+                                <button
+                                  type="button"
+                                  onClick={() => setCancelLineId(line.id)}
+                                  aria-label={`Cancelar ${line.name}`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#F5B5B5] bg-white px-2 py-1 text-[11px] font-semibold text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                                >
+                                  <Ban className="h-3 w-3" aria-hidden="true" />
+                                  <span>Cancelar</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {cancelLineId === line.id && (
+                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#DFE5E8] pt-2">
+                              <input
+                                type="text"
+                                value={cancelReason}
+                                onChange={(e) => setCancelReason(e.target.value)}
+                                placeholder="Motivo obligatorio..."
+                                className="h-9 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
+                              />
+                              {!line.isDraft && !isAdmin && (
+                                <input
+                                  type="password"
+                                  value={cancelPin}
+                                  onChange={(e) => setCancelPin(e.target.value)}
+                                  placeholder="PIN gerencia (1234)"
+                                  className="h-9 w-36 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
+                                />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleConfirmCancelLine()}
+                                className="h-9 rounded-lg bg-[#9B1C1C] px-3 text-xs font-bold text-white"
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCancelLineId(null)}
+                                className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
+                              >
+                                Cerrar
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Comandas enviadas */}
+                  {selectedOrder.kitchenTickets.length > 0 && (
+                    <div className="border-t border-[#DFE5E8] pt-3">
+                      <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase text-[#103D40]">
+                        <ChefHat className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          Comandas generadas ({selectedOrder.kitchenTickets.length})
+                        </span>
+                      </h3>
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {selectedOrder.kitchenTickets.map((tkt) => (
+                          <div
+                            key={tkt.id}
+                            className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 text-xs"
+                          >
+                            <div className="flex items-center justify-between font-bold text-[#103D40]">
+                              <span>{tkt.stationName}</span>
+                              <span>Ronda #{tkt.roundNumber}</span>
+                            </div>
+                            <ul className="mt-1 space-y-0.5 text-[#162A32]">
+                              {tkt.items.map((it) => (
+                                <li key={it.lineItemId}>
+                                  {it.quantity}× {it.name}
+                                  {it.note ? ` (${it.note})` : ''}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Movimientos de corrección / cancelación */}
+                  {selectedOrder.corrections.length > 0 && (
+                    <div className="border-t border-[#DFE5E8] pt-3">
+                      <h3 className="text-xs font-bold uppercase text-[#9B1C1C]">
+                        Movimientos de corrección ({selectedOrder.corrections.length})
+                      </h3>
+                      <ul className="mt-1.5 space-y-1 text-xs">
+                        {selectedOrder.corrections.map((c) => (
+                          <li
+                            key={c.id}
+                            className="flex justify-between rounded-lg bg-[#FFF2F2] px-3 py-1.5 text-[#9B1C1C]"
+                          >
+                            <span>
+                              {c.lineName} — {c.reason} ({c.authorizedBy})
+                            </span>
+                            <span className="font-bold tabular-nums">
+                              {formatMxn(c.amountDeltaCents)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </main>
+
+      {/* MODAL: NUEVO PEDIDO MULTICANAL */}
+      {showNewModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#162A32]/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="new-order-title"
+        >
+          <div className="w-full max-w-md rounded-xl border border-[#DFE5E8] bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 id="new-order-title" className="text-lg font-bold">
+                Nuevo pedido
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowNewModal(false)}
+                aria-label="Cerrar"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#48606A] hover:bg-[#F6F7F9]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleCreateOrder(e)} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-bold">Canal *</label>
+                <select
+                  value={newChannel}
+                  onChange={(e) => setNewChannel(e.target.value as OrderChannel)}
+                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm font-semibold"
+                >
+                  <option value="mostrador">Mostrador</option>
+                  <option value="express">Express</option>
+                  <option value="para_llevar">Para llevar</option>
+                  <option value="domicilio">Domicilio manual</option>
+                  <option value="mesa">Mesa</option>
+                </select>
+              </div>
+
+              {newChannel === 'mesa' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-bold">Mesa *</label>
+                    <select
+                      required
+                      value={newTableId}
+                      onChange={(e) => setNewTableId(e.target.value)}
+                      className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
+                    >
+                      <option value="">Elegir mesa...</option>
+                      {tables.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          Mesa {t.number} ({t.status})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold">Comensales</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={newGuests}
+                      onChange={(e) => setNewGuests(e.target.value)}
+                      className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm tabular-nums"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold">
+                  Cliente {newChannel === 'domicilio' ? '*' : '(opcional)'}
+                </label>
+                <input
+                  type="text"
+                  required={newChannel === 'domicilio'}
+                  value={newCustomerName}
+                  onChange={(e) => setNewCustomerName(e.target.value)}
+                  placeholder="Ej. María López"
+                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold">Teléfono (opcional)</label>
+                <input
+                  type="tel"
+                  value={newCustomerPhone}
+                  onChange={(e) => setNewCustomerPhone(e.target.value)}
+                  placeholder="Ej. 669 123 4567"
+                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                />
+              </div>
+
+              {newChannel === 'domicilio' && (
+                <div>
+                  <label className="block text-xs font-bold">Dirección de entrega *</label>
+                  <input
+                    type="text"
+                    required
+                    value={newCustomerAddress}
+                    onChange={(e) => setNewCustomerAddress(e.target.value)}
+                    placeholder="Calle, número y colonia en Mazatlán"
+                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewModal(false)}
+                  className="min-h-[44px] rounded-xl border border-[#DFE5E8] px-4 py-2 text-sm font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[44px] rounded-xl bg-[#BD400D] px-5 py-2 text-sm font-bold text-white hover:bg-[#9F350A]"
+                >
+                  Crear pedido
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

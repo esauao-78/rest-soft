@@ -299,4 +299,143 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       ),
     ).toBe(true);
   });
+
+  it('Fase 04: congela precio al ordenar ($335), traslada Mesa 3 -> Mesa 5, garantiza idempotencia de ronda y conflicto de versión entre 2 dispositivos', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const ownerToken = ownerLogin.body.token as string;
+
+    const waiterLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'carlos@brisadelpuerto.mx' })
+      .expect(201);
+    const waiterToken = waiterLogin.body.token as string;
+
+    // 1. Verificar pedido inicial de Mesa 3 ($335.00) y enviar Ronda #1 con Idempotency-Key
+    const roundKey = 'idem-ronda-1-mesa3';
+    const roundPayload = { expectedVersion: 1, sendRound: true };
+
+    const sendFirst = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/rounds')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .set('Idempotency-Key', roundKey)
+      .send(roundPayload)
+      .expect(201);
+
+    expect(sendFirst.body.order.roundsSent).toBe(1);
+    expect(sendFirst.body.order.version).toBe(2);
+    const initialTicketsCount = sendFirst.body.order.kitchenTickets.length;
+    expect(initialTicketsCount).toBeGreaterThan(0);
+
+    // 2. Reenviar la MISMA ronda con la MISMA Idempotency-Key -> devuelve el mismo resultado sin duplicar comandas
+    const sendRetry = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/rounds')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .set('Idempotency-Key', roundKey)
+      .send(roundPayload)
+      .expect(201);
+
+    expect(sendRetry.body.order.roundsSent).toBe(1);
+    expect(sendRetry.body.order.kitchenTickets.length).toBe(initialTicketsCount);
+
+    // 3. Misma Idempotency-Key con contenido diferente -> 409 CONFLICT
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/rounds')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .set('Idempotency-Key', roundKey)
+      .send({ expectedVersion: 1, sendRound: false })
+      .expect(409);
+
+    // 4. Cambiar precio de California en el catálogo ($150 -> $200) NO afecta el pedido congelado ($335)
+    await request(app.getHttpServer())
+      .patch('/api/v1/branches/branch-brisa-centro/catalog/products/prod-california')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ basePriceCents: 20000 })
+      .expect(200);
+
+    const orderAfterPriceChange = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .expect(200);
+    const frozenSum = orderAfterPriceChange.body.order.items.reduce(
+      (acc: number, i: { unitPriceCents: number; quantity: number }) =>
+        acc + i.unitPriceCents * i.quantity,
+      0,
+    );
+    expect(frozenSum).toBe(33500);
+
+    // 5. Dos dispositivos editando la misma versión (v2): dispositivo 1 gana (v3), dispositivo 2 recibe 409 CONFLICT
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/rounds')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .send({
+        expectedVersion: 2,
+        items: [{ productId: 'prod-refresco', quantity: 1 }],
+        sendRound: false,
+      })
+      .expect(201);
+
+    const staleDevice = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/rounds')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        expectedVersion: 2,
+        items: [{ productId: 'prod-refresco', quantity: 1 }],
+        sendRound: false,
+      })
+      .expect(409);
+    expect(staleDevice.body.message).toMatch(/Conflicto de versión/i);
+
+    // 6. Trasladar pedido de Mesa 3 a Mesa 5 y comprobar que Mesa 3 queda libre
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/transfer')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .send({
+        expectedVersion: 3,
+        targetTableId: 'brisa-centro-mesa-5',
+        mode: 'transfer',
+      })
+      .expect(201);
+
+    const floorAfterTransfer = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/floor')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .expect(200);
+    const mesa3 = floorAfterTransfer.body.floor.tables.find(
+      (t: { number: number }) => t.number === 3,
+    );
+    const mesa5 = floorAfterTransfer.body.floor.tables.find(
+      (t: { number: number }) => t.number === 5,
+    );
+    expect(mesa3.status).toBe('libre');
+    expect(mesa5.status).toBe('ocupada');
+
+    // 7. Cancelación de línea congelada: mesero sin PIN es rechazado (403); gerente cancela con motivo y registra movimiento
+    const frozenLineId = sendFirst.body.order.items[0].id as string;
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/cancel-line')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .send({
+        expectedVersion: 4,
+        lineItemId: frozenLineId,
+        reason: 'Cliente cambió de opinión',
+      })
+      .expect(403);
+
+    const canceledRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders/ord-brisa-m3/cancel-line')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        expectedVersion: 4,
+        lineItemId: frozenLineId,
+        reason: 'Cliente cambió de opinión',
+      })
+      .expect(201);
+    expect(canceledRes.body.order.corrections.length).toBe(1);
+    expect(canceledRes.body.order.corrections[0].reason).toBe(
+      'Cliente cambió de opinión',
+    );
+  });
 });

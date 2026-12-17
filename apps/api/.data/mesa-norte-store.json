@@ -313,43 +313,16 @@
           "size": "mediana",
           "gridCol": 1,
           "gridRow": 2,
-          "status": "ocupada",
-          "guests": 2,
-          "waiterName": "Carlos Vega",
-          "elapsedMinutes": 28,
-          "orderItems": [
-            {
-              "id": "bc-m3-1",
-              "productId": "prod-california",
-              "name": "California",
-              "unitPriceCents": 15000,
-              "quantity": 1,
-              "note": "",
-              "isDraft": true
-            },
-            {
-              "id": "bc-m3-2",
-              "productId": "prod-california",
-              "name": "California",
-              "unitPriceCents": 15000,
-              "quantity": 1,
-              "note": "Sin aguacate",
-              "isDraft": true
-            },
-            {
-              "id": "bc-m3-3",
-              "productId": "prod-refresco",
-              "name": "Refresco",
-              "unitPriceCents": 3500,
-              "quantity": 1,
-              "note": "Con hielo",
-              "isDraft": true
-            }
-          ],
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
           "discountCents": 0,
           "tipCents": 0,
           "reservation": null,
-          "updatedAt": "2026-12-16T23:30:00.000Z"
+          "updatedAt": "2026-12-17T19:41:48.993Z",
+          "appliedBenefit": null
         },
         {
           "id": "brisa-centro-mesa-4",
@@ -383,15 +356,43 @@
           "size": "mediana",
           "gridCol": 1,
           "gridRow": 1,
-          "status": "libre",
-          "guests": 0,
-          "waiterName": null,
-          "elapsedMinutes": null,
-          "orderItems": [],
+          "status": "ocupada",
+          "guests": 2,
+          "waiterName": "Carlos Vega",
+          "elapsedMinutes": 1,
+          "orderItems": [
+            {
+              "id": "ord-bc-m3-1",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "",
+              "isDraft": false
+            },
+            {
+              "id": "ord-bc-m3-2",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "Sin aguacate",
+              "isDraft": false
+            },
+            {
+              "id": "ord-bc-m3-3",
+              "productId": "prod-refresco",
+              "name": "Refresco",
+              "unitPriceCents": 3500,
+              "quantity": 1,
+              "note": "Con hielo",
+              "isDraft": false
+            }
+          ],
           "discountCents": 0,
           "tipCents": 0,
           "reservation": null,
-          "updatedAt": "2026-12-16T23:30:00.000Z"
+          "updatedAt": "2026-12-17T19:41:48.993Z"
         }
       ]
     },
@@ -1382,7 +1383,440 @@
       ]
     }
   },
+  "ordersByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "ord-mxryucma-r23",
+        "folio": "MN-0002",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "channel": "domicilio",
+        "tableId": null,
+        "tableNumber": null,
+        "guests": 2,
+        "waiterName": "Ana Beltrán",
+        "customer": {
+          "name": "María López",
+          "address": "Av. Del Mar 450"
+        },
+        "version": 2,
+        "elaborationStatus": "borrador",
+        "paymentStatus": "pendiente",
+        "roundsSent": 0,
+        "items": [
+          {
+            "id": "line-mxryudgn-1-rix",
+            "productId": "prod-california",
+            "name": "California",
+            "unitPriceCents": 19500,
+            "quantity": 1,
+            "note": "",
+            "prepAreaName": "Barra Fría / Sushi",
+            "isDraft": true,
+            "roundNumber": null,
+            "elaborationStatus": "borrador",
+            "sentAt": null,
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          }
+        ],
+        "kitchenTickets": [],
+        "corrections": [],
+        "discountCents": 0,
+        "createdAt": "2026-12-17T19:42:16.930Z",
+        "updatedAt": "2026-12-17T19:42:18.023Z"
+      },
+      {
+        "id": "ord-brisa-m3",
+        "folio": "BP-0001",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "channel": "mesa",
+        "tableId": "brisa-centro-mesa-5",
+        "tableNumber": 5,
+        "guests": 2,
+        "waiterName": "Carlos Vega",
+        "customer": null,
+        "version": 3,
+        "elaborationStatus": "enviado",
+        "paymentStatus": "pendiente",
+        "roundsSent": 1,
+        "items": [
+          {
+            "id": "ord-bc-m3-1",
+            "productId": "prod-california",
+            "name": "California",
+            "unitPriceCents": 15000,
+            "quantity": 1,
+            "note": "",
+            "prepAreaName": "Barra Fría / Sushi",
+            "isDraft": false,
+            "roundNumber": 1,
+            "elaborationStatus": "enviado",
+            "sentAt": "2026-12-17T19:41:18.817Z",
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          },
+          {
+            "id": "ord-bc-m3-2",
+            "productId": "prod-california",
+            "name": "California",
+            "unitPriceCents": 15000,
+            "quantity": 1,
+            "note": "Sin aguacate",
+            "prepAreaName": "Barra Fría / Sushi",
+            "isDraft": false,
+            "roundNumber": 1,
+            "elaborationStatus": "enviado",
+            "sentAt": "2026-12-17T19:41:18.817Z",
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          },
+          {
+            "id": "ord-bc-m3-3",
+            "productId": "prod-refresco",
+            "name": "Refresco",
+            "unitPriceCents": 3500,
+            "quantity": 1,
+            "note": "Con hielo",
+            "prepAreaName": "Barra de Bebidas",
+            "isDraft": false,
+            "roundNumber": 1,
+            "elaborationStatus": "enviado",
+            "sentAt": "2026-12-17T19:41:18.817Z",
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          }
+        ],
+        "kitchenTickets": [
+          {
+            "id": "tkt-BP-0001-r1-1",
+            "organizationId": "org-brisa",
+            "branchId": "branch-brisa-centro",
+            "orderId": "ord-brisa-m3",
+            "channel": "mesa",
+            "tableNumber": 3,
+            "roundNumber": 1,
+            "stationName": "Barra Fría / Sushi",
+            "items": [
+              {
+                "lineItemId": "ord-bc-m3-1",
+                "name": "California",
+                "quantity": 1,
+                "note": ""
+              },
+              {
+                "lineItemId": "ord-bc-m3-2",
+                "name": "California",
+                "quantity": 1,
+                "note": "Sin aguacate"
+              }
+            ],
+            "createdBy": "Ana Beltrán",
+            "createdAt": "2026-12-17T19:41:18.817Z"
+          },
+          {
+            "id": "tkt-BP-0001-r1-2",
+            "organizationId": "org-brisa",
+            "branchId": "branch-brisa-centro",
+            "orderId": "ord-brisa-m3",
+            "channel": "mesa",
+            "tableNumber": 3,
+            "roundNumber": 1,
+            "stationName": "Barra de Bebidas",
+            "items": [
+              {
+                "lineItemId": "ord-bc-m3-3",
+                "name": "Refresco",
+                "quantity": 1,
+                "note": "Con hielo"
+              }
+            ],
+            "createdBy": "Ana Beltrán",
+            "createdAt": "2026-12-17T19:41:18.817Z"
+          }
+        ],
+        "corrections": [],
+        "discountCents": 0,
+        "createdAt": "2026-12-16T23:30:00.000Z",
+        "updatedAt": "2026-12-17T19:41:48.993Z"
+      }
+    ]
+  },
+  "idempotencyStore": {
+    "org-brisa::order_round:branch-brisa-centro:ord-brisa-m3::round-ord-brisa-m3-v1": {
+      "requestHash": "bf5c829e7b33e533392d8d926c02c642548b5f5b8a1d52dbd13074988c3d0b4e",
+      "response": {
+        "order": {
+          "id": "ord-brisa-m3",
+          "folio": "BP-0001",
+          "organizationId": "org-brisa",
+          "branchId": "branch-brisa-centro",
+          "channel": "mesa",
+          "tableId": "brisa-centro-mesa-5",
+          "tableNumber": 5,
+          "guests": 2,
+          "waiterName": "Carlos Vega",
+          "customer": null,
+          "version": 3,
+          "elaborationStatus": "enviado",
+          "paymentStatus": "pendiente",
+          "roundsSent": 1,
+          "items": [
+            {
+              "id": "ord-bc-m3-1",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "",
+              "prepAreaName": "Barra Fría / Sushi",
+              "isDraft": false,
+              "roundNumber": 1,
+              "elaborationStatus": "enviado",
+              "sentAt": "2026-12-17T19:41:18.817Z",
+              "canceledAt": null,
+              "cancelReason": null,
+              "canceledBy": null
+            },
+            {
+              "id": "ord-bc-m3-2",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "Sin aguacate",
+              "prepAreaName": "Barra Fría / Sushi",
+              "isDraft": false,
+              "roundNumber": 1,
+              "elaborationStatus": "enviado",
+              "sentAt": "2026-12-17T19:41:18.817Z",
+              "canceledAt": null,
+              "cancelReason": null,
+              "canceledBy": null
+            },
+            {
+              "id": "ord-bc-m3-3",
+              "productId": "prod-refresco",
+              "name": "Refresco",
+              "unitPriceCents": 3500,
+              "quantity": 1,
+              "note": "Con hielo",
+              "prepAreaName": "Barra de Bebidas",
+              "isDraft": false,
+              "roundNumber": 1,
+              "elaborationStatus": "enviado",
+              "sentAt": "2026-12-17T19:41:18.817Z",
+              "canceledAt": null,
+              "cancelReason": null,
+              "canceledBy": null
+            }
+          ],
+          "kitchenTickets": [
+            {
+              "id": "tkt-BP-0001-r1-1",
+              "organizationId": "org-brisa",
+              "branchId": "branch-brisa-centro",
+              "orderId": "ord-brisa-m3",
+              "channel": "mesa",
+              "tableNumber": 3,
+              "roundNumber": 1,
+              "stationName": "Barra Fría / Sushi",
+              "items": [
+                {
+                  "lineItemId": "ord-bc-m3-1",
+                  "name": "California",
+                  "quantity": 1,
+                  "note": ""
+                },
+                {
+                  "lineItemId": "ord-bc-m3-2",
+                  "name": "California",
+                  "quantity": 1,
+                  "note": "Sin aguacate"
+                }
+              ],
+              "createdBy": "Ana Beltrán",
+              "createdAt": "2026-12-17T19:41:18.817Z"
+            },
+            {
+              "id": "tkt-BP-0001-r1-2",
+              "organizationId": "org-brisa",
+              "branchId": "branch-brisa-centro",
+              "orderId": "ord-brisa-m3",
+              "channel": "mesa",
+              "tableNumber": 3,
+              "roundNumber": 1,
+              "stationName": "Barra de Bebidas",
+              "items": [
+                {
+                  "lineItemId": "ord-bc-m3-3",
+                  "name": "Refresco",
+                  "quantity": 1,
+                  "note": "Con hielo"
+                }
+              ],
+              "createdBy": "Ana Beltrán",
+              "createdAt": "2026-12-17T19:41:18.817Z"
+            }
+          ],
+          "corrections": [],
+          "discountCents": 0,
+          "createdAt": "2026-12-16T23:30:00.000Z",
+          "updatedAt": "2026-12-17T19:41:48.993Z"
+        },
+        "createdTickets": [
+          {
+            "id": "tkt-BP-0001-r1-1",
+            "organizationId": "org-brisa",
+            "branchId": "branch-brisa-centro",
+            "orderId": "ord-brisa-m3",
+            "channel": "mesa",
+            "tableNumber": 3,
+            "roundNumber": 1,
+            "stationName": "Barra Fría / Sushi",
+            "items": [
+              {
+                "lineItemId": "ord-bc-m3-1",
+                "name": "California",
+                "quantity": 1,
+                "note": ""
+              },
+              {
+                "lineItemId": "ord-bc-m3-2",
+                "name": "California",
+                "quantity": 1,
+                "note": "Sin aguacate"
+              }
+            ],
+            "createdBy": "Ana Beltrán",
+            "createdAt": "2026-12-17T19:41:18.817Z"
+          },
+          {
+            "id": "tkt-BP-0001-r1-2",
+            "organizationId": "org-brisa",
+            "branchId": "branch-brisa-centro",
+            "orderId": "ord-brisa-m3",
+            "channel": "mesa",
+            "tableNumber": 3,
+            "roundNumber": 1,
+            "stationName": "Barra de Bebidas",
+            "items": [
+              {
+                "lineItemId": "ord-bc-m3-3",
+                "name": "Refresco",
+                "quantity": 1,
+                "note": "Con hielo"
+              }
+            ],
+            "createdBy": "Ana Beltrán",
+            "createdAt": "2026-12-17T19:41:18.817Z"
+          }
+        ]
+      }
+    },
+    "org-brisa::create_order:branch-brisa-centro::create-1797536536916-q4x2": {
+      "requestHash": "d25b13da96a8a25098df0c10d294ff5f725e3b6905939fe539fb48346cdd5211",
+      "response": {
+        "order": {
+          "id": "ord-mxryucma-r23",
+          "folio": "MN-0002",
+          "organizationId": "org-brisa",
+          "branchId": "branch-brisa-centro",
+          "channel": "domicilio",
+          "tableId": null,
+          "tableNumber": null,
+          "guests": 2,
+          "waiterName": "Ana Beltrán",
+          "customer": {
+            "name": "María López",
+            "address": "Av. Del Mar 450"
+          },
+          "version": 2,
+          "elaborationStatus": "borrador",
+          "paymentStatus": "pendiente",
+          "roundsSent": 0,
+          "items": [
+            {
+              "id": "line-mxryudgn-1-rix",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 19500,
+              "quantity": 1,
+              "note": "",
+              "prepAreaName": "Barra Fría / Sushi",
+              "isDraft": true,
+              "roundNumber": null,
+              "elaborationStatus": "borrador",
+              "sentAt": null,
+              "canceledAt": null,
+              "cancelReason": null,
+              "canceledBy": null
+            }
+          ],
+          "kitchenTickets": [],
+          "corrections": [],
+          "discountCents": 0,
+          "createdAt": "2026-12-17T19:42:16.930Z",
+          "updatedAt": "2026-12-17T19:42:18.023Z"
+        },
+        "createdTickets": []
+      }
+    }
+  },
   "auditLogs": [
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "order.items_added",
+      "targetType": "order",
+      "targetId": "ord-mxryucma-r23",
+      "reason": "1 producto(s) agregados a borrador",
+      "id": "audit-mxryudgn-gfi7",
+      "createdAt": "2026-12-17T19:42:18.023Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "order.created",
+      "targetType": "order",
+      "targetId": "ord-mxryucma-r23",
+      "reason": "Pedido MN-0002 (domicilio) creado con 0 línea(s)",
+      "id": "audit-mxryucma-hq0x",
+      "createdAt": "2026-12-17T19:42:16.930Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "order.table_transferred",
+      "targetType": "order",
+      "targetId": "ord-brisa-m3",
+      "reason": "Pedido BP-0001 trasladado de Mesa 3 a Mesa 5",
+      "id": "audit-mxrytr29-rhfm",
+      "createdAt": "2026-12-17T19:41:48.993Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "order.round_sent",
+      "targetType": "order",
+      "targetId": "ord-brisa-m3",
+      "reason": "Ronda #1 enviada (2 comanda(s))",
+      "id": "audit-mxryt3s1-6psj",
+      "createdAt": "2026-12-17T19:41:18.817Z"
+    },
     {
       "id": "audit-seed-1",
       "organizationId": "org-brisa",

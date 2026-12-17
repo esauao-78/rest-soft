@@ -12,6 +12,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
@@ -23,10 +24,18 @@ import type {
   MembershipRole,
   ModifierGroup,
   OnboardingState,
+  OrderChannel,
   SalesChannel,
   SessionContext,
 } from '@mesa-norte/contracts';
 import { AuthService } from '../auth/auth.service';
+import {
+  OrdersService,
+  type AddRoundInput,
+  type CancelLineInput,
+  type CreateOrderInput,
+  type TransferTableInput,
+} from '../orders/orders.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 type RequestWithId = Request & { requestId?: string };
@@ -38,6 +47,7 @@ export class ApiController {
   constructor(
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
+    @Inject(OrdersService) private readonly orders: OrdersService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -433,6 +443,155 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-config-save',
       config: saved,
+    };
+  }
+
+  // ===== FASE 04 · PEDIDOS, RONDAS Y COMANDAS PERSISTENTES =====
+
+  @Get('branches/:branchId/orders')
+  listOrders(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Query('channel') channel: OrderChannel | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-orders-list',
+      orders: this.orders.listOrders(session.organization.id, branchId, channel),
+    };
+  }
+
+  @Post('branches/:branchId/orders')
+  createOrder(
+    @Headers('authorization') authHeader: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateOrderInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const result = this.orders.createOrder(
+      session.organization.id,
+      branchId,
+      body,
+      this.toActor(session),
+      idempotencyKey,
+    );
+    return {
+      requestId: req.requestId ?? 'req-order-create',
+      ...result,
+    };
+  }
+
+  @Get('branches/:branchId/orders/:orderId')
+  getOrder(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-order-get',
+      order: this.orders.getOrder(session.organization.id, branchId, orderId),
+    };
+  }
+
+  @Post('branches/:branchId/orders/:orderId/rounds')
+  addRound(
+    @Headers('authorization') authHeader: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: AddRoundInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const result = this.orders.addRound(
+      session.organization.id,
+      branchId,
+      orderId,
+      body,
+      this.toActor(session),
+      idempotencyKey,
+    );
+    return {
+      requestId: req.requestId ?? 'req-order-round',
+      ...result,
+    };
+  }
+
+  @Post('branches/:branchId/orders/:orderId/transfer')
+  transferOrMerge(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: TransferTableInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const result = this.orders.transferOrMergeTable(
+      session.organization.id,
+      branchId,
+      orderId,
+      body,
+      this.toActor(session),
+    );
+    return {
+      requestId: req.requestId ?? 'req-order-transfer',
+      ...result,
+    };
+  }
+
+  @Post('branches/:branchId/orders/:orderId/cancel-line')
+  cancelOrderLine(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: CancelLineInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const order = this.orders.cancelLine(
+      session.organization.id,
+      branchId,
+      orderId,
+      body,
+      this.toActor(session),
+      session.role,
+    );
+    return {
+      requestId: req.requestId ?? 'req-order-cancel-line',
+      order,
+    };
+  }
+
+  @Post('branches/:branchId/orders/:orderId/split')
+  splitOrder(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: { mode: 'personas' | 'productos'; people?: number; groups?: string[][] },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const result = this.orders.splitOrder(
+      session.organization.id,
+      branchId,
+      orderId,
+      body,
+    );
+    return {
+      requestId: req.requestId ?? 'req-order-split',
+      ...result,
     };
   }
 

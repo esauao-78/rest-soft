@@ -1,0 +1,680 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import * as crypto from 'node:crypto';
+import {
+  evaluateProductSelection,
+  resolveProductBasePriceCents,
+  splitAmountEvenlyCents,
+  calculatePersistedOrderTotalCents,
+  type KitchenTicket,
+  type MembershipRole,
+  type OrderChannel,
+  type OrderCustomerInfo,
+  type OrderLineItem,
+  type PersistedOrder,
+  type SalesChannel,
+  type SplitPart,
+} from '@mesa-norte/contracts';
+import { TenantStoreService } from '../store/tenant-store.service';
+
+export interface OrderItemRequestInput {
+  productId: string;
+  quantity: number;
+  variantId?: string | null;
+  selectedOptionIds?: string[];
+  note?: string;
+}
+
+export interface CreateOrderInput {
+  channel: OrderChannel;
+  tableId?: string | null;
+  guests?: number;
+  customer?: OrderCustomerInfo | null;
+  items?: OrderItemRequestInput[];
+  sendRound?: boolean;
+}
+
+export interface AddRoundInput {
+  expectedVersion: number;
+  items?: OrderItemRequestInput[];
+  sendRound?: boolean;
+}
+
+export interface TransferTableInput {
+  expectedVersion: number;
+  targetTableId: string;
+  mode: 'transfer' | 'merge';
+}
+
+export interface CancelLineInput {
+  expectedVersion: number;
+  lineItemId: string;
+  reason: string;
+  managerPin?: string;
+}
+
+const CHANNEL_TO_PRICE_CHANNEL: Record<OrderChannel, SalesChannel> = {
+  mesa: 'mesa',
+  mostrador: 'mostrador',
+  express: 'mostrador',
+  para_llevar: 'mostrador',
+  domicilio: 'domicilio',
+};
+
+@Injectable()
+export class OrdersService {
+  constructor(
+    @Inject(TenantStoreService) private readonly store: TenantStoreService,
+  ) {}
+
+  private executeIdempotent<T>(
+    organizationId: string,
+    operation: string,
+    idempotencyKey: string | undefined,
+    payload: unknown,
+    handler: () => T,
+  ): T {
+    if (!idempotencyKey || !idempotencyKey.trim()) {
+      return handler();
+    }
+
+    const db = this.store.getRawDatabase();
+    const compositeKey = `${organizationId}::${operation}::${idempotencyKey.trim()}`;
+    const requestHash = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(payload ?? {}))
+      .digest('hex');
+
+    const existing = db.idempotencyStore[compositeKey];
+    if (existing) {
+      if (existing.requestHash !== requestHash) {
+        throw new ConflictException(
+          'Conflicto de idempotencia: la misma Idempotency-Key fue enviada con datos distintos.',
+        );
+      }
+      return existing.response as T;
+    }
+
+    const result = handler();
+    db.idempotencyStore[compositeKey] = {
+      requestHash,
+      response: result,
+    };
+    this.store.persistAndAudit();
+    return result;
+  }
+
+  private resolveFrozenLineItems(
+    organizationId: string,
+    branchId: string,
+    channel: OrderChannel,
+    inputs: readonly OrderItemRequestInput[],
+  ): OrderLineItem[] {
+    const db = this.store.getRawDatabase();
+    const products = db.productsByOrg[organizationId] ?? [];
+    const prepAreas = this.store.getBranchConfig(organizationId, branchId).prepAreas;
+    const prepMap = new Map(prepAreas.map((p) => [p.id, p.name]));
+    const priceChannel = CHANNEL_TO_PRICE_CHANNEL[channel];
+
+    return inputs.map((req, idx) => {
+      if (!Number.isInteger(req.quantity) || req.quantity <= 0) {
+        throw new BadRequestException('La cantidad de cada producto debe ser mayor a cero.');
+      }
+      const product = products.find((p) => p.id === req.productId);
+      if (!product) {
+        throw new BadRequestException(`Producto no encontrado en el catálogo (${req.productId}).`);
+      }
+      if (!product.available) {
+        throw new BadRequestException(`El producto «${product.name}» está agotado.`);
+      }
+
+      let unitPriceCents = resolveProductBasePriceCents(product, branchId, priceChannel);
+      let modNote = '';
+
+      if (req.variantId || (req.selectedOptionIds && req.selectedOptionIds.length > 0)) {
+        const evalRes = evaluateProductSelection(product, {
+          branchId,
+          channel: priceChannel,
+          variantId: req.variantId,
+          selectedOptionIds: req.selectedOptionIds ?? [],
+        });
+        if (!evalRes.ok || evalRes.unitPriceCents === undefined) {
+          throw new BadRequestException(evalRes.error ?? 'Extras inválidos.');
+        }
+        unitPriceCents = evalRes.unitPriceCents;
+        modNote = evalRes.summaryNote ?? '';
+      }
+
+      const fullNote = [modNote, req.note?.trim() ?? ''].filter(Boolean).join(' · ');
+      const prepAreaName =
+        (product.prepAreaId ? prepMap.get(product.prepAreaId) : null) ?? 'Cocina General';
+
+      return {
+        id: `line-${Date.now().toString(36)}-${idx + 1}-${Math.random().toString(36).slice(2, 5)}`,
+        productId: product.id,
+        name: product.name,
+        unitPriceCents,
+        quantity: req.quantity,
+        note: fullNote,
+        prepAreaName,
+        isDraft: true,
+        roundNumber: null,
+        elaborationStatus: 'borrador',
+        sentAt: null,
+        canceledAt: null,
+        cancelReason: null,
+        canceledBy: null,
+      };
+    });
+  }
+
+  private syncOrderToFloorTable(
+    organizationId: string,
+    branchId: string,
+    order: PersistedOrder,
+  ): void {
+    if (order.channel !== 'mesa' || !order.tableId) return;
+    const db = this.store.getRawDatabase();
+    const floor = db.floorsByBranch[branchId];
+    if (!floor) return;
+
+    const table = floor.tables.find((t) => t.id === order.tableId);
+    if (!table) return;
+
+    table.status = table.status === 'cuenta_solicitada' ? 'cuenta_solicitada' : 'ocupada';
+    table.guests = order.guests;
+    table.waiterName = order.waiterName;
+    table.elapsedMinutes = table.elapsedMinutes ?? 1;
+    table.orderItems = order.items
+      .filter((i) => i.elaborationStatus !== 'cancelado')
+      .map((i) => ({
+        id: i.id,
+        productId: i.productId,
+        name: i.name,
+        unitPriceCents: i.unitPriceCents,
+        quantity: i.quantity,
+        note: i.note,
+        isDraft: i.isDraft,
+      }));
+    table.updatedAt = new Date().toISOString();
+    void organizationId;
+  }
+
+  listOrders(
+    organizationId: string,
+    branchId: string,
+    channel?: OrderChannel,
+  ): PersistedOrder[] {
+    const db = this.store.getRawDatabase();
+    const list = (db.ordersByBranch[branchId] ?? []).filter(
+      (o) => o.organizationId === organizationId,
+    );
+    return channel ? list.filter((o) => o.channel === channel) : list;
+  }
+
+  getOrder(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+  ): PersistedOrder {
+    const order = this.listOrders(organizationId, branchId).find(
+      (o) => o.id === orderId,
+    );
+    if (!order) {
+      throw new NotFoundException('Pedido no encontrado en esta sucursal.');
+    }
+    return order;
+  }
+
+  createOrder(
+    organizationId: string,
+    branchId: string,
+    input: CreateOrderInput,
+    actor: { userId: string; fullName: string },
+    idempotencyKey?: string,
+  ): { order: PersistedOrder; createdTickets: KitchenTicket[] } {
+    return this.executeIdempotent(
+      organizationId,
+      `create_order:${branchId}`,
+      idempotencyKey,
+      input,
+      () => {
+        const db = this.store.getRawDatabase();
+        const guests = input.guests ?? 1;
+        if (!Number.isInteger(guests) || guests <= 0) {
+          throw new BadRequestException('Ingresa al menos 1 comensal.');
+        }
+
+        let tableId: string | null = null;
+        let tableNumber: number | null = null;
+
+        if (input.channel === 'mesa') {
+          if (!input.tableId) {
+            throw new BadRequestException('Selecciona una mesa para pedidos de salón.');
+          }
+          const floor = db.floorsByBranch[branchId];
+          const table = floor?.tables.find((t) => t.id === input.tableId);
+          if (!table) {
+            throw new NotFoundException('Mesa no encontrada en esta sucursal.');
+          }
+          tableId = table.id;
+          tableNumber = table.number;
+        }
+
+        if (input.channel === 'domicilio' && !input.customer?.address?.trim()) {
+          throw new BadRequestException(
+            'Captura la dirección de entrega para pedidos a domicilio manual.',
+          );
+        }
+
+        const existingList = db.ordersByBranch[branchId] ?? [];
+        const folioNum = String(existingList.length + 1).padStart(4, '0');
+        const now = new Date().toISOString();
+
+        const frozenItems = this.resolveFrozenLineItems(
+          organizationId,
+          branchId,
+          input.channel,
+          input.items ?? [],
+        );
+
+        const order: PersistedOrder = {
+          id: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          folio: `MN-${folioNum}`,
+          organizationId,
+          branchId,
+          channel: input.channel,
+          tableId,
+          tableNumber,
+          guests,
+          waiterName: actor.fullName,
+          customer: input.customer?.name?.trim()
+            ? {
+                name: input.customer.name.trim(),
+                phone: input.customer.phone?.trim(),
+                address: input.customer.address?.trim(),
+              }
+            : null,
+          version: 1,
+          elaborationStatus: 'borrador',
+          paymentStatus: 'pendiente',
+          roundsSent: 0,
+          items: frozenItems,
+          kitchenTickets: [],
+          corrections: [],
+          discountCents: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+        const createdTickets: KitchenTicket[] = [];
+        if (input.sendRound && order.items.length > 0) {
+          createdTickets.push(...this.freezeDraftsIntoRound(order, actor.fullName));
+        }
+
+        db.ordersByBranch[branchId] = [order, ...existingList];
+        this.syncOrderToFloorTable(organizationId, branchId, order);
+        this.store.persistAndAudit({
+          organizationId,
+          branchId,
+          actorUserId: actor.userId,
+          actorName: actor.fullName,
+          action: 'order.created',
+          targetType: 'order',
+          targetId: order.id,
+          reason: `Pedido ${order.folio} (${order.channel}) creado con ${order.items.length} línea(s)`,
+        });
+
+        return { order, createdTickets };
+      },
+    );
+  }
+
+  addRound(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    input: AddRoundInput,
+    actor: { userId: string; fullName: string },
+    idempotencyKey?: string,
+  ): { order: PersistedOrder; createdTickets: KitchenTicket[] } {
+    return this.executeIdempotent(
+      organizationId,
+      `order_round:${branchId}:${orderId}`,
+      idempotencyKey,
+      input,
+      () => {
+        const order = this.getOrder(organizationId, branchId, orderId);
+
+        if (input.expectedVersion !== order.version) {
+          throw new ConflictException(
+            `Conflicto de versión: tu pantalla tenía la versión ${input.expectedVersion}, pero el pedido ya está en la versión ${order.version}. Actualiza para no sobrescribir cambios.`,
+          );
+        }
+
+        const newLines = this.resolveFrozenLineItems(
+          organizationId,
+          branchId,
+          order.channel,
+          input.items ?? [],
+        );
+
+        order.items = [...order.items, ...newLines];
+
+        const createdTickets: KitchenTicket[] = [];
+        if (input.sendRound) {
+          const drafts = order.items.filter(
+            (i) => i.isDraft && i.elaborationStatus !== 'cancelado',
+          );
+          if (drafts.length === 0) {
+            throw new BadRequestException(
+              'No hay líneas nuevas en borrador para enviar en esta ronda.',
+            );
+          }
+          createdTickets.push(...this.freezeDraftsIntoRound(order, actor.fullName));
+        }
+
+        order.version += 1;
+        order.updatedAt = new Date().toISOString();
+        this.syncOrderToFloorTable(organizationId, branchId, order);
+
+        this.store.persistAndAudit({
+          organizationId,
+          branchId,
+          actorUserId: actor.userId,
+          actorName: actor.fullName,
+          action: input.sendRound ? 'order.round_sent' : 'order.items_added',
+          targetType: 'order',
+          targetId: order.id,
+          reason: input.sendRound
+            ? `Ronda #${order.roundsSent} enviada (${createdTickets.length} comanda(s))`
+            : `${newLines.length} producto(s) agregados a borrador`,
+        });
+
+        return { order, createdTickets };
+      },
+    );
+  }
+
+  private freezeDraftsIntoRound(
+    order: PersistedOrder,
+    actorName: string,
+  ): KitchenTicket[] {
+    const nextRound = order.roundsSent + 1;
+    const now = new Date().toISOString();
+    const byStation = new Map<string, OrderLineItem[]>();
+
+    for (const item of order.items) {
+      if (item.isDraft && item.elaborationStatus !== 'cancelado') {
+        item.isDraft = false;
+        item.roundNumber = nextRound;
+        item.elaborationStatus = 'enviado';
+        item.sentAt = now;
+        const list = byStation.get(item.prepAreaName) ?? [];
+        list.push(item);
+        byStation.set(item.prepAreaName, list);
+      }
+    }
+
+    const tickets: KitchenTicket[] = [];
+    for (const [stationName, lines] of byStation.entries()) {
+      const ticket: KitchenTicket = {
+        id: `tkt-${order.folio}-r${nextRound}-${tickets.length + 1}`,
+        organizationId: order.organizationId,
+        branchId: order.branchId,
+        orderId: order.id,
+        channel: order.channel,
+        tableNumber: order.tableNumber,
+        roundNumber: nextRound,
+        stationName,
+        items: lines.map((l) => ({
+          lineItemId: l.id,
+          name: l.name,
+          quantity: l.quantity,
+          note: l.note,
+        })),
+        createdBy: actorName,
+        createdAt: now,
+      };
+      tickets.push(ticket);
+    }
+
+    order.roundsSent = nextRound;
+    order.elaborationStatus = 'enviado';
+    order.kitchenTickets = [...order.kitchenTickets, ...tickets];
+    return tickets;
+  }
+
+  transferOrMergeTable(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    input: TransferTableInput,
+    actor: { userId: string; fullName: string },
+  ): { order: PersistedOrder; freedTableNumber: number | null } {
+    const order = this.getOrder(organizationId, branchId, orderId);
+    if (order.channel !== 'mesa' || !order.tableId) {
+      throw new BadRequestException('Solo se pueden trasladar o unir pedidos de mesa.');
+    }
+    if (input.expectedVersion !== order.version) {
+      throw new ConflictException(
+        `Conflicto de versión (esperada ${input.expectedVersion}, actual ${order.version}).`,
+      );
+    }
+    if (order.tableId === input.targetTableId) {
+      throw new BadRequestException('Elige una mesa destino diferente a la actual.');
+    }
+
+    const db = this.store.getRawDatabase();
+    const floor = db.floorsByBranch[branchId];
+    const sourceTable = floor?.tables.find((t) => t.id === order.tableId);
+    const targetTable = floor?.tables.find((t) => t.id === input.targetTableId);
+
+    if (!sourceTable || !targetTable) {
+      throw new NotFoundException('Mesa origen o destino no encontrada en esta sucursal.');
+    }
+
+    const freedTableNumber = sourceTable.number;
+    const now = new Date().toISOString();
+
+    if (input.mode === 'transfer') {
+      if (targetTable.status !== 'libre') {
+        throw new BadRequestException(
+          `La Mesa ${targetTable.number} no está libre. Usa «Unir mesas» si deseas combinar cuentas.`,
+        );
+      }
+
+      // Liberar mesa origen
+      sourceTable.status = 'libre';
+      sourceTable.guests = 0;
+      sourceTable.waiterName = null;
+      sourceTable.elapsedMinutes = null;
+      sourceTable.orderItems = [];
+      sourceTable.discountCents = 0;
+      sourceTable.appliedBenefit = null;
+      sourceTable.updatedAt = now;
+
+      // Asignar pedido congelado a mesa destino
+      order.tableId = targetTable.id;
+      order.tableNumber = targetTable.number;
+      order.version += 1;
+      order.updatedAt = now;
+      this.syncOrderToFloorTable(organizationId, branchId, order);
+
+      this.store.persistAndAudit({
+        organizationId,
+        branchId,
+        actorUserId: actor.userId,
+        actorName: actor.fullName,
+        action: 'order.table_transferred',
+        targetType: 'order',
+        targetId: order.id,
+        reason: `Pedido ${order.folio} trasladado de Mesa ${freedTableNumber} a Mesa ${targetTable.number}`,
+      });
+
+      return { order, freedTableNumber };
+    }
+
+    // MODO UNIR MESAS (merge)
+    const branchOrders = db.ordersByBranch[branchId] ?? [];
+    const targetOrder = branchOrders.find(
+      (o) => o.tableId === targetTable.id && o.paymentStatus !== 'pagado',
+    );
+    if (!targetOrder) {
+      throw new BadRequestException(
+        `La Mesa ${targetTable.number} no tiene un pedido activo para unir. Usa «Trasladar».`,
+      );
+    }
+
+    targetOrder.items = [...targetOrder.items, ...order.items];
+    targetOrder.guests += order.guests;
+    targetOrder.kitchenTickets = [
+      ...targetOrder.kitchenTickets,
+      ...order.kitchenTickets,
+    ];
+    targetOrder.corrections = [...targetOrder.corrections, ...order.corrections];
+    targetOrder.version += 1;
+    targetOrder.updatedAt = now;
+
+    // Eliminar pedido origen fusionado y liberar mesa origen
+    db.ordersByBranch[branchId] = branchOrders.filter((o) => o.id !== order.id);
+    sourceTable.status = 'libre';
+    sourceTable.guests = 0;
+    sourceTable.waiterName = null;
+    sourceTable.elapsedMinutes = null;
+    sourceTable.orderItems = [];
+    sourceTable.updatedAt = now;
+
+    this.syncOrderToFloorTable(organizationId, branchId, targetOrder);
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'order.tables_merged',
+      targetType: 'order',
+      targetId: targetOrder.id,
+      reason: `Mesa ${freedTableNumber} unida a Mesa ${targetTable.number}`,
+    });
+
+    return { order: targetOrder, freedTableNumber };
+  }
+
+  cancelLine(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    input: CancelLineInput,
+    actor: { userId: string; fullName: string },
+    role: MembershipRole,
+  ): PersistedOrder {
+    const order = this.getOrder(organizationId, branchId, orderId);
+    if (input.expectedVersion !== order.version) {
+      throw new ConflictException(
+        `Conflicto de versión (esperada ${input.expectedVersion}, actual ${order.version}).`,
+      );
+    }
+
+    const line = order.items.find((i) => i.id === input.lineItemId);
+    if (!line) {
+      throw new NotFoundException('Línea de producto no encontrada en el pedido.');
+    }
+    if (line.elaborationStatus === 'cancelado') {
+      throw new BadRequestException('Esta línea ya se encuentra cancelada.');
+    }
+
+    const cleanReason = (input.reason ?? '').trim();
+    if (cleanReason.length < 3) {
+      throw new BadRequestException(
+        'Debes indicar el motivo de la cancelación (mínimo 3 caracteres).',
+      );
+    }
+
+    // Cancelación de líneas enviadas/congeladas requiere permiso de gerencia o PIN autorizado
+    const isAdmin = role === 'owner' || role === 'manager';
+    if (!line.isDraft && !isAdmin && input.managerPin !== '1234') {
+      throw new ForbiddenException(
+        'Cancelar una línea ya enviada a cocina requiere rol de Gerente/Dueño o PIN de autorización (demo: 1234).',
+      );
+    }
+
+    const now = new Date().toISOString();
+    line.elaborationStatus = 'cancelado';
+    line.canceledAt = now;
+    line.cancelReason = cleanReason;
+    line.canceledBy = actor.fullName;
+
+    order.corrections.push({
+      id: `corr-${Date.now().toString(36)}`,
+      orderId: order.id,
+      lineItemId: line.id,
+      lineName: line.name,
+      type: 'cancelacion',
+      quantityDelta: -line.quantity,
+      amountDeltaCents: -(line.unitPriceCents * line.quantity),
+      reason: cleanReason,
+      authorizedBy: isAdmin ? actor.fullName : `${actor.fullName} (PIN gerencia)`,
+      createdAt: now,
+    });
+
+    order.version += 1;
+    order.updatedAt = now;
+    this.syncOrderToFloorTable(organizationId, branchId, order);
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'order.line_canceled',
+      targetType: 'order_item',
+      targetId: line.id,
+      reason: `Cancelado ${line.quantity}× ${line.name}: ${cleanReason}`,
+    });
+
+    return order;
+  }
+
+  splitOrder(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    input: { mode: 'personas' | 'productos'; people?: number; groups?: string[][] },
+  ): { totalCents: number; parts: SplitPart[] } {
+    const order = this.getOrder(organizationId, branchId, orderId);
+    const totalCents = calculatePersistedOrderTotalCents(order);
+
+    if (input.mode === 'personas') {
+      const parts = splitAmountEvenlyCents(totalCents, input.people ?? order.guests);
+      return { totalCents, parts };
+    }
+
+    // División por producto
+    const activeItems = order.items.filter((i) => i.elaborationStatus !== 'cancelado');
+    const groups = input.groups && input.groups.length > 0
+      ? input.groups
+      : activeItems.map((i) => [i.id]);
+
+    const parts: SplitPart[] = groups.map((ids, idx) => {
+      const matched = activeItems.filter((i) => ids.includes(i.id));
+      const amountCents = matched.reduce(
+        (sum, i) => sum + i.unitPriceCents * i.quantity,
+        0,
+      );
+      return {
+        index: idx + 1,
+        label: `Subcuenta ${idx + 1}`,
+        amountCents,
+        itemNames: matched.map((i) => `${i.quantity}× ${i.name}`),
+      };
+    });
+
+    return { totalCents, parts };
+  }
+}
