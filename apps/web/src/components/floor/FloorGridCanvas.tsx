@@ -88,8 +88,8 @@ export function FloorGridCanvas({
         <div className="flex items-center gap-2">
           <p className="text-xs text-[#48606A]">
             {isEditMode
-              ? 'Toca cualquier cuadro vacío (+) para crear mesa o una mesa para editar su forma.'
-              : 'Toca una mesa para operarla o un cuadro vacío (+) para agregar una nueva.'}
+              ? 'Modo edición activo: toca cualquier cuadro vacío (+) para crear mesa o una mesa para editarla.'
+              : 'Toca una mesa para operar su pedido. Activa «Editar plano» para agregar o mover mesas.'}
           </p>
           {isEditMode && canDeleteArea && onDeleteArea && (
             <button
@@ -214,7 +214,17 @@ export function FloorGridCanvas({
               );
             }
 
-            // Casilla vacía: clic para crear una nueva mesa cuadrada o redonda
+            // Casilla vacía: bloqueada en operación normal; interactiva (+) únicamente en modo Editar plano
+            if (!isEditMode) {
+              return (
+                <div
+                  key={`${row}-${col}`}
+                  aria-hidden="true"
+                  className="min-h-[96px] border-b border-r border-[#E6ECEF] bg-[#FAFBFD]/60 p-1.5"
+                />
+              );
+            }
+
             return (
               <div
                 key={`${row}-${col}`}
@@ -238,11 +248,7 @@ export function FloorGridCanvas({
                             ? 'rounded-full'
                             : 'rounded-xl'
                         } border-[#BD400D] bg-[#FFF5F0] text-[#BD400D] shadow-xs ring-4 ring-[#BD400D]/15`
-                      : `rounded-xl ${
-                          isEditMode
-                            ? 'border-[#C5D1D6] bg-white text-[#48606A] hover:border-[#103D40] hover:bg-[#F0F7F7] hover:text-[#103D40]'
-                            : 'border-transparent bg-transparent text-transparent hover:border-[#C5D1D6] hover:bg-white hover:text-[#48606A] focus-visible:border-[#103D40] focus-visible:bg-white focus-visible:text-[#103D40]'
-                        }`
+                      : 'rounded-xl border-[#C5D1D6] bg-white text-[#48606A] hover:border-[#103D40] hover:bg-[#F0F7F7] hover:text-[#103D40]'
                   }`}
                 >
                   {isSelectedEmpty ? (

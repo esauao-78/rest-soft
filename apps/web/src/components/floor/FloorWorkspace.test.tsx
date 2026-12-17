@@ -92,6 +92,16 @@ describe('FloorWorkspace · Prueba guiada Fase 01', () => {
 
     expect(await screen.findByText(/6 libres en el local/i)).toBeInTheDocument();
 
+    // Fuera de "Editar plano", las casillas vacías están bloqueadas (no existen botones de crear mesa)
+    expect(
+      screen.queryByRole('button', {
+        name: /Crear mesa en Salón, fila 1, columna 5/i,
+      }),
+    ).not.toBeInTheDocument();
+
+    // Activar "Editar plano" para habilitar la creación en cuadros vacíos
+    await user.click(screen.getByRole('button', { name: /Editar plano/i }));
+
     // Seleccionar casilla vacía (Salón, fila 1, columna 5)
     const emptyCell = screen.getByRole('button', {
       name: /Crear mesa en Salón, fila 1, columna 5/i,
