@@ -22,6 +22,7 @@ import type {
   InvitationRecord,
   KdsTicket,
   LoyaltyPointEntry,
+  LoyaltyProgramConfig,
   MemberRecord,
   ModifierGroup,
   OnboardingState,
@@ -89,6 +90,7 @@ export interface PersistedTenantDatabase {
   arApByBranch: Record<string, ReceivablePayableRecord[]>;
   bankMovementsByOrg: Record<string, BankMovementRecord[]>;
   customersByOrg: Record<string, CustomerRecord[]>;
+  loyaltyConfigByOrg: Record<string, LoyaltyProgramConfig>;
   loyaltyLedgerByOrg: Record<string, LoyaltyPointEntry[]>;
   reservationsByBranch: Record<string, ReservationRecord[]>;
   storefrontByBranch: Record<string, StorefrontConfig>;
@@ -959,6 +961,43 @@ export function createSeedDatabase(): PersistedTenantDatabase {
           updatedAt: SEED_TS,
         },
       ],
+    },
+    loyaltyConfigByOrg: {
+      [orgBrisa.id]: {
+        organizationId: orgBrisa.id,
+        enabled: true,
+        pesosPerPoint: 10, // Cada $10 MXN = 1 punto
+        rewards: [
+          {
+            id: 'rew-california-100',
+            name: '1 Sushi California gratis',
+            pointsCost: 100,
+            rewardType: 'producto_gratis',
+            productId: 'prod-california',
+            discountCents: 0,
+            active: true,
+          },
+          {
+            id: 'rew-refresco-30',
+            name: '1 Refresco gratis',
+            pointsCost: 30,
+            rewardType: 'producto_gratis',
+            productId: 'prod-refresco',
+            discountCents: 0,
+            active: true,
+          },
+          {
+            id: 'rew-desc-50',
+            name: '$50.00 MXN de descuento en tu cuenta',
+            pointsCost: 50,
+            rewardType: 'descuento_fijo',
+            productId: null,
+            discountCents: 5000,
+            active: true,
+          },
+        ],
+        updatedAt: SEED_TS,
+      },
     },
     loyaltyLedgerByOrg: {},
     reservationsByBranch: {},

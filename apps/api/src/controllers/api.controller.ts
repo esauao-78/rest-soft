@@ -1626,6 +1626,59 @@ export class ApiController {
     };
   }
 
+  @Patch('branches/:branchId/crm/loyalty/config')
+  updateLoyaltyConfig(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      enabled?: boolean;
+      pesosPerPoint?: number;
+      rewards?: Array<{
+        id: string;
+        name: string;
+        pointsCost: number;
+        rewardType: 'producto_gratis' | 'descuento_fijo';
+        productId: string | null;
+        discountCents: number;
+        active: boolean;
+      }>;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-crm-loy-cfg',
+      ...this.crm.updateLoyaltyConfig(
+        session.organization.id,
+        body ?? {},
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/crm/loyalty/redeem')
+  redeemLoyaltyReward(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { customerId: string; rewardId: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-crm-loy-red',
+      ...this.crm.redeemReward(
+        session.organization.id,
+        body.customerId,
+        body.rewardId,
+        this.toActor(session),
+      ),
+    };
+  }
+
   @Post('branches/:branchId/reservations')
   createReservation(
     @Headers('authorization') authHeader: string | undefined,

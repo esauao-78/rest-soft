@@ -18,14 +18,17 @@ import {
   CUSTOMER_GROUP_LABELS,
   RESERVATION_STATUS_LABELS,
   formatMxn,
+  type CatalogProduct,
   type CustomerGroup,
   type CustomerRecord,
   type DiningTable,
+  type LoyaltyProgramConfig,
+  type LoyaltyReward,
   type ReservationRecord,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 
-type CrmTab = 'clientes' | 'reservas' | 'importar';
+type CrmTab = 'clientes' | 'puntos' | 'reservas' | 'importar';
 
 export default function ClientesReservasPage() {
   const [branchId, setBranchId] = useState<string | null>(null);
@@ -33,8 +36,20 @@ export default function ClientesReservasPage() {
   const [activeTab, setActiveTab] = useState<CrmTab>('clientes');
 
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [loyaltyConfig, setLoyaltyConfig] = useState<LoyaltyProgramConfig | null>(null);
+  const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [reservations, setReservations] = useState<ReservationRecord[]>([]);
   const [tables, setTables] = useState<DiningTable[]>([]);
+
+  // Configuración del programa de puntos y premios
+  const [pesosPerPointInput, setPesosPerPointInput] = useState('10');
+  const [newRewardName, setNewRewardName] = useState('');
+  const [newRewardPoints, setNewRewardPoints] = useState('100');
+  const [newRewardType, setNewRewardType] = useState<'producto_gratis' | 'descuento_fijo'>(
+    'producto_gratis',
+  );
+  const [newRewardProductId, setNewRewardProductId] = useState('prod-california');
+  const [newRewardDiscountMxn, setNewRewardDiscountMxn] = useState('50');
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -66,9 +81,13 @@ export default function ClientesReservasPage() {
   const loadAll = useCallback(async (targetBranchId: string) => {
     const res = await apiClient.getBranchCrm(targetBranchId);
     setCustomers(res.customers);
+    setLoyaltyConfig(res.loyaltyConfig);
+    setPesosPerPointInput(String(res.loyaltyConfig.pesosPerPoint));
+    setProducts(res.products);
     setReservations(res.reservations);
     setTables(res.tables);
     setResTableId((prev) => prev || res.tables[0]?.id || '');
+    setNewRewardProductId((prev) => prev || res.products[0]?.id || '');
   }, []);
 
   useEffect(() => {
@@ -265,6 +284,102 @@ export default function ClientesReservasPage() {
     }
   };
 
+  const handleSavePointsRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId || !loyaltyConfig) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await apiClient.updateLoyaltyConfig(branchId, {
+        enabled: loyaltyConfig.enabled,
+        pesosPerPoint: Math.max(1, Number.parseInt(pesosPerPointInput, 10) || 10),
+        rewards: loyaltyConfig.rewards,
+      });
+      await loadAll(branchId);
+      setNotice('Regla de acumulación de puntos guardada.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar la regla.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddReward = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId || !loyaltyConfig) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const prod = products.find((p) => p.id === newRewardProductId);
+      const reward: LoyaltyReward = {
+        id: `rew-${Date.now().toString(36)}`,
+        name:
+          newRewardName.trim() ||
+          (newRewardType === 'producto_gratis'
+            ? `1 ${prod?.name ?? 'Producto'} gratis`
+            : `$${newRewardDiscountMxn} MXN de descuento`),
+        pointsCost: Math.max(1, Number.parseInt(newRewardPoints, 10) || 100),
+        rewardType: newRewardType,
+        productId: newRewardType === 'producto_gratis' ? newRewardProductId : null,
+        discountCents:
+          newRewardType === 'descuento_fijo'
+            ? Math.round((Number.parseFloat(newRewardDiscountMxn) || 0) * 100)
+            : 0,
+        active: true,
+      };
+      await apiClient.updateLoyaltyConfig(branchId, {
+        rewards: [...loyaltyConfig.rewards, reward],
+      });
+      setNewRewardName('');
+      await loadAll(branchId);
+      setNotice(`Premio «${reward.name}» (${reward.pointsCost} pts) agregado.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo agregar el premio.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteReward = async (rewardId: string) => {
+    if (!branchId || !loyaltyConfig) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await apiClient.updateLoyaltyConfig(branchId, {
+        rewards: loyaltyConfig.rewards.filter((r) => r.id !== rewardId),
+      });
+      await loadAll(branchId);
+      setNotice('Premio eliminado del catálogo de puntos.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRedeemReward = async (customer: CustomerRecord, reward: LoyaltyReward) => {
+    if (!branchId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const res = await apiClient.redeemLoyaltyReward(branchId, {
+        customerId: customer.id,
+        rewardId: reward.id,
+      });
+      await loadAll(branchId);
+      setNotice(
+        `¡Premio «${res.reward.name}» canjeado por ${res.customer.name}! Cupón: ${res.couponCode} · Saldo restante: ${res.customer.pointsBalance} pts.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo canjear el premio.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
       <header className="flex flex-wrap items-center justify-between gap-2 bg-[#103D40] px-4 py-3 text-white">
@@ -344,6 +459,20 @@ export default function ClientesReservasPage() {
           >
             <Users className="h-4 w-4" aria-hidden="true" />
             <span>Directorio, Puntos y Campañas ({customers.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'puntos'}
+            onClick={() => setActiveTab('puntos')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${
+              activeTab === 'puntos'
+                ? 'bg-[#103D40] text-white'
+                : 'text-[#162A32] hover:bg-[#F6F7F9]'
+            }`}
+          >
+            <Gift className="h-4 w-4" aria-hidden="true" />
+            <span>Configurar Puntos y Premios ({loyaltyConfig?.rewards.length ?? 0})</span>
           </button>
           <button
             type="button"
@@ -449,6 +578,28 @@ export default function ClientesReservasPage() {
                       <span>{c.unsubscribed ? 'Reactivar campañas' : 'Dar de baja campañas'}</span>
                     </button>
                   </div>
+
+                  {loyaltyConfig &&
+                    loyaltyConfig.rewards.some((r) => r.active && c.pointsBalance >= r.pointsCost) && (
+                      <div className="flex flex-wrap gap-1.5 border-t border-[#DFE5E8] pt-2">
+                        {loyaltyConfig.rewards
+                          .filter((r) => r.active && c.pointsBalance >= r.pointsCost)
+                          .map((rew) => (
+                            <button
+                              key={rew.id}
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleRedeemReward(c, rew)}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#BD400D] px-2.5 text-[11px] font-bold text-white"
+                            >
+                              <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                Canjear: {rew.name} ({rew.pointsCost} pts)
+                              </span>
+                            </button>
+                          ))}
+                      </div>
+                    )}
                 </div>
               ))}
             </section>
@@ -509,6 +660,155 @@ export default function ClientesReservasPage() {
                   Guardar cliente
                 </button>
               </form>
+            </section>
+          </div>
+        ) : activeTab === 'puntos' && loyaltyConfig ? (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Regla de acumulación */}
+            <section className="space-y-4 lg:col-span-5">
+              <form
+                onSubmit={(e) => void handleSavePointsRule(e)}
+                className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-5"
+              >
+                <h2 className="text-sm font-extrabold text-[#162A32]">
+                  Regla de acumulación de puntos
+                </h2>
+                <p className="text-xs text-[#48606A]">
+                  Al cobrar una cuenta en <strong>Caja (/operacion/caja)</strong>, selecciona al
+                  cliente y el sistema le sumará puntos automáticamente según esta regla.
+                </p>
+                <label className="block text-xs font-bold text-[#48606A]">
+                  ¿Cada cuántos pesos MXN de consumo gana 1 punto?
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold">$</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={pesosPerPointInput}
+                    onChange={(e) => setPesosPerPointInput(e.target.value)}
+                    className="h-10 w-28 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 font-mono text-sm font-bold"
+                  />
+                  <span className="text-xs text-[#48606A]">MXN = 1 punto</span>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-10 w-full rounded-xl bg-[#103D40] text-xs font-bold text-white"
+                >
+                  Guardar regla de puntos
+                </button>
+              </form>
+
+              <form
+                onSubmit={(e) => void handleAddReward(e)}
+                className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-5"
+              >
+                <h2 className="text-sm font-extrabold text-[#162A32]">
+                  Crear nuevo premio canjeable
+                </h2>
+                <select
+                  value={newRewardType}
+                  onChange={(e) =>
+                    setNewRewardType(e.target.value as 'producto_gratis' | 'descuento_fijo')
+                  }
+                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
+                >
+                  <option value="producto_gratis">Producto gratis (ej. 100 pts = California)</option>
+                  <option value="descuento_fijo">Descuento en pesos ($ MXN)</option>
+                </select>
+                {newRewardType === 'producto_gratis' ? (
+                  <select
+                    value={newRewardProductId}
+                    onChange={(e) => setNewRewardProductId(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold"
+                  >
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({formatMxn(p.basePriceCents)})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="number"
+                    min={1}
+                    value={newRewardDiscountMxn}
+                    onChange={(e) => setNewRewardDiscountMxn(e.target.value)}
+                    placeholder="Monto de descuento ($ MXN)"
+                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs font-bold"
+                  />
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={newRewardPoints}
+                    onChange={(e) => setNewRewardPoints(e.target.value)}
+                    placeholder="Puntos requeridos (ej. 100)"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs font-bold"
+                  />
+                  <input
+                    type="text"
+                    value={newRewardName}
+                    onChange={(e) => setNewRewardName(e.target.value)}
+                    placeholder="Nombre del premio (opcional)"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-10 w-full rounded-xl bg-[#BD400D] text-xs font-bold text-white"
+                >
+                  + Agregar premio
+                </button>
+              </form>
+            </section>
+
+            {/* Catálogo de premios activos */}
+            <section className="space-y-2.5 lg:col-span-7">
+              <div className="rounded-xl border border-[#DFE5E8] bg-white p-5">
+                <h2 className="text-sm font-extrabold text-[#162A32]">
+                  Catálogo de premios por puntos ({loyaltyConfig.rewards.length})
+                </h2>
+                <p className="mt-0.5 text-xs text-[#48606A]">
+                  Cuando un cliente alcanza estos puntos, aparece el botón directo «Canjear» en su
+                  ficha del Directorio.
+                </p>
+                <div className="mt-3 space-y-2">
+                  {loyaltyConfig.rewards.map((rew) => (
+                    <div
+                      key={rew.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 text-xs"
+                    >
+                      <div>
+                        <strong className="text-sm text-[#162A32]">{rew.name}</strong>
+                        <div className="text-[11px] text-[#48606A]">
+                          Tipo:{' '}
+                          {rew.rewardType === 'producto_gratis'
+                            ? 'Producto gratis'
+                            : `Descuento fijo ${formatMxn(rew.discountCents)}`}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-[#103D40] px-3 py-1 font-mono text-xs font-extrabold text-white">
+                          {rew.pointsCost} pts
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleDeleteReward(rew.id)}
+                          className="rounded-lg border border-[#F5B5B5] bg-white px-2.5 py-1 text-[11px] font-bold text-[#9B1C1C]"
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </section>
           </div>
         ) : activeTab === 'reservas' ? (

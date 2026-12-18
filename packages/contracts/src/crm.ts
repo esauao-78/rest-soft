@@ -44,6 +44,25 @@ export interface LoyaltyPointEntry {
   createdAt: string;
 }
 
+export interface LoyaltyReward {
+  id: string;
+  name: string;
+  pointsCost: number;
+  rewardType: 'producto_gratis' | 'descuento_fijo';
+  productId: string | null;
+  discountCents: number;
+  active: boolean;
+}
+
+export interface LoyaltyProgramConfig {
+  organizationId: string;
+  enabled: boolean;
+  /** Por cada cuántos pesos MXN de venta neta se otorga 1 punto (ej. 10 = $10 MXN -> 1 pt) */
+  pesosPerPoint: number;
+  rewards: LoyaltyReward[];
+  updatedAt: string;
+}
+
 export type ReservationStatus =
   | 'confirmada'
   | 'lista_espera'

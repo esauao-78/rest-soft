@@ -29,6 +29,8 @@ import {
   type CashMovementType,
   type CashRegisterConfig,
   type CashSessionView,
+  type CustomerRecord,
+  type LoyaltyProgramConfig,
   type OrderPaymentEntry,
   type OrderRefundEntry,
   type PaymentMethod,
@@ -71,6 +73,9 @@ export default function CajaVentasPage() {
   const [payments, setPayments] = useState<OrderPaymentEntry[]>([]);
   const [refunds, setRefunds] = useState<OrderRefundEntry[]>([]);
   const [orders, setOrders] = useState<PersistedOrder[]>([]);
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [loyaltyConfig, setLoyaltyConfig] = useState<LoyaltyProgramConfig | null>(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -111,9 +116,10 @@ export default function CajaVentasPage() {
   const [adjReason, setAdjReason] = useState('');
 
   const loadAll = useCallback(async (targetBranchId: string) => {
-    const [cashRes, ordersRes] = await Promise.all([
+    const [cashRes, ordersRes, crmRes] = await Promise.all([
       apiClient.getCashState(targetBranchId),
       apiClient.listOrders(targetBranchId),
+      apiClient.getBranchCrm(targetBranchId).catch(() => null),
     ]);
     setRegisters(cashRes.registers);
     setOpenSessions(cashRes.openSessions);
@@ -121,6 +127,10 @@ export default function CajaVentasPage() {
     setPayments(cashRes.payments);
     setRefunds(cashRes.refunds);
     setOrders(ordersRes.orders);
+    if (crmRes) {
+      setCustomers(crmRes.customers);
+      setLoyaltyConfig(crmRes.loyaltyConfig);
+    }
 
     setOpenRegisterId((prev) => {
       const stillFree = cashRes.registers.find(
@@ -321,6 +331,7 @@ export default function CajaVentasPage() {
         selectedOrder.id,
         {
           cashSessionId: activeCashSessionId,
+          customerId: selectedCustomerId || null,
           discountCents:
             extraDiscCents > 0
               ? selectedOrder.discountCents + extraDiscCents
@@ -339,7 +350,7 @@ export default function CajaVentasPage() {
       setActiveTicket(res.ticket);
       await loadAll(branchId);
       setNotice(
-        `Cobro registrado en ${selectedOrder.folio} (${PAYMENT_STATUS_LABELS[res.paymentStatus]}).${res.changeTotalCents > 0 ? ` Cambio: ${formatMxn(res.changeTotalCents)}.` : ''}`,
+        `Cobro registrado en ${selectedOrder.folio} (${PAYMENT_STATUS_LABELS[res.paymentStatus]}).${res.changeTotalCents > 0 ? ` Cambio: ${formatMxn(res.changeTotalCents)}.` : ''}${res.pointsEarned && res.pointsEarned > 0 ? ` +${res.pointsEarned} puntos acreditados al cliente.` : ''}`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar el cobro.');
@@ -724,6 +735,42 @@ export default function CajaVentasPage() {
                     </div>
                   ) : (
                     <form onSubmit={(e) => void handlePayOrder(e)} className="space-y-4">
+                      {/* Vincular cliente para acumular puntos automáticamente */}
+                      {loyaltyConfig?.enabled && (
+                        <div className="space-y-1.5 rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label
+                              htmlFor="cash-loyalty-customer"
+                              className="text-xs font-bold text-[#134B9A]"
+                            >
+                              Cliente para acumular puntos (cada ${loyaltyConfig.pesosPerPoint} MXN = 1 pt)
+                            </label>
+                            {selectedCustomerId && (
+                              <span className="rounded bg-[#E8F7F0] px-2 py-0.5 font-mono text-[11px] font-bold text-[#0B6640]">
+                                +
+                                {Math.floor(
+                                  totalDraftAppliedCents / (loyaltyConfig.pesosPerPoint * 100),
+                                )}{' '}
+                                pts en este cobro
+                              </span>
+                            )}
+                          </div>
+                          <select
+                            id="cash-loyalty-customer"
+                            value={selectedCustomerId}
+                            onChange={(e) => setSelectedCustomerId(e.target.value)}
+                            className="h-9 w-full rounded-lg border border-[#B5D1FB] bg-white px-2.5 text-xs font-semibold text-[#162A32]"
+                          >
+                            <option value="">Sin cliente (no acumular puntos)</option>
+                            {customers.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name} {c.phone ? `(${c.phone})` : ''} — {c.pointsBalance} pts
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
                       {/* Descuento adicional previo al cobro */}
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F6F7F9] p-3">
                         <label

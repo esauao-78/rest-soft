@@ -55,6 +55,8 @@ export interface PayOrderInput {
   /** Descuento opcional previo al cobro */
   discountCents?: number;
   appliedBenefit?: AppliedBenefit | null;
+  /** Cliente opcional para acumular puntos automáticamente al cobrar */
+  customerId?: string | null;
 }
 
 export interface RefundOrderInput {
@@ -408,6 +410,7 @@ export class CashService {
     balanceDueCents: number;
     changeTotalCents: number;
     createdPayments: OrderPaymentEntry[];
+    pointsEarned: number;
     ticket: SaleTicketView;
   } {
     const branch = this.store.findBranchScoped(organizationId, branchId);
@@ -582,6 +585,43 @@ export class CashService {
           }
         }
 
+        // Acumulación automática de puntos si se vinculó un cliente al cobro
+        let pointsEarned = 0;
+        if (input.customerId) {
+          const loyaltyCfg = db.loyaltyConfigByOrg[organizationId];
+          const customer = (db.customersByOrg[organizationId] ?? []).find(
+            (c) => c.id === input.customerId,
+          );
+          if (customer && loyaltyCfg?.enabled && loyaltyCfg.pesosPerPoint > 0) {
+            const eventKey = `cash-pts-${order.id}-${createdPayments[0]?.id ?? now}`;
+            const ledger = db.loyaltyLedgerByOrg[organizationId] ?? [];
+            if (!ledger.some((e) => e.eventKey === eventKey)) {
+              pointsEarned = Math.floor(
+                totalAppliedNowCents / (loyaltyCfg.pesosPerPoint * 100),
+              );
+              if (pointsEarned > 0) {
+                customer.pointsBalance += pointsEarned;
+                customer.visitsCount += 1;
+                customer.lastPurchaseAt = now;
+                customer.updatedAt = now;
+                db.loyaltyLedgerByOrg[organizationId] = [
+                  {
+                    id: `loy-${Date.now().toString(36)}`,
+                    organizationId,
+                    customerId: customer.id,
+                    type: 'acumulacion',
+                    pointsDelta: pointsEarned,
+                    reference: `Cobro ${order.folio} ($${(totalAppliedNowCents / 100).toFixed(2)})`,
+                    eventKey,
+                    createdAt: now,
+                  },
+                  ...ledger,
+                ];
+              }
+            }
+          }
+        }
+
         const tipsSummary = createdPayments.reduce((s, p) => s + p.tipCents, 0);
         this.store.persistAndAudit({
           organizationId,
@@ -591,7 +631,7 @@ export class CashService {
           action: 'cash.order_paid',
           targetType: 'order',
           targetId: order.id,
-          reason: `Cobro en ${order.folio}: $${(totalAppliedNowCents / 100).toFixed(2)} aplicado${tipsSummary > 0 ? ` + $${(tipsSummary / 100).toFixed(2)} propina` : ''} (${order.paymentStatus})`,
+          reason: `Cobro en ${order.folio}: $${(totalAppliedNowCents / 100).toFixed(2)} aplicado${tipsSummary > 0 ? ` + $${(tipsSummary / 100).toFixed(2)} propina` : ''}${pointsEarned > 0 ? ` · +${pointsEarned} pts` : ''} (${order.paymentStatus})`,
         });
 
         return {
@@ -600,6 +640,7 @@ export class CashService {
           balanceDueCents: newBalanceCents,
           changeTotalCents,
           createdPayments,
+          pointsEarned,
           ticket: this.getOrderTicket(organizationId, branchId, order.id),
         };
       },

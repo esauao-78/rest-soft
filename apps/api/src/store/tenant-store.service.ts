@@ -85,6 +85,7 @@ export class TenantStoreService {
             arApByBranch: parsed.arApByBranch ?? {},
             bankMovementsByOrg: parsed.bankMovementsByOrg ?? {},
             customersByOrg: parsed.customersByOrg ?? seed.customersByOrg,
+            loyaltyConfigByOrg: parsed.loyaltyConfigByOrg ?? seed.loyaltyConfigByOrg,
             loyaltyLedgerByOrg: parsed.loyaltyLedgerByOrg ?? {},
             reservationsByBranch: parsed.reservationsByBranch ?? {},
             storefrontByBranch: parsed.storefrontByBranch ?? seed.storefrontByBranch,

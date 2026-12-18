@@ -42,6 +42,8 @@ import type {
   LlmProviderKind,
   LoyaltyLedgerType,
   LoyaltyPointEntry,
+  LoyaltyProgramConfig,
+  LoyaltyReward,
   MemberRecord,
   MembershipRole,
   ModifierGroup,
@@ -662,6 +664,7 @@ export const apiClient = {
       }>;
       discountCents?: number;
       appliedBenefit?: AppliedBenefit | null;
+      customerId?: string | null;
     },
     idempotencyKey?: string,
   ) {
@@ -672,6 +675,7 @@ export const apiClient = {
       balanceDueCents: number;
       changeTotalCents: number;
       createdPayments: OrderPaymentEntry[];
+      pointsEarned?: number;
       ticket: SaleTicketView;
     }>(
       `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/payments`,
@@ -1112,11 +1116,39 @@ export const apiClient = {
       requestId: string;
       branchId: string;
       customers: CustomerRecord[];
+      loyaltyConfig: LoyaltyProgramConfig;
       loyaltyLedger: LoyaltyPointEntry[];
       reservations: ReservationRecord[];
       tables: DiningTable[];
       areas: Array<{ id: string; name: string }>;
+      products: CatalogProduct[];
     }>(`/branches/${encodeURIComponent(branchId)}/crm`);
+  },
+
+  updateLoyaltyConfig(
+    branchId: string,
+    payload: {
+      enabled?: boolean;
+      pesosPerPoint?: number;
+      rewards?: LoyaltyReward[];
+    },
+  ) {
+    return apiFetch<{ requestId: string; loyaltyConfig: LoyaltyProgramConfig }>(
+      `/branches/${encodeURIComponent(branchId)}/crm/loyalty/config`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  redeemLoyaltyReward(branchId: string, payload: { customerId: string; rewardId: string }) {
+    return apiFetch<{
+      requestId: string;
+      customer: CustomerRecord;
+      reward: LoyaltyReward;
+      couponCode: string;
+    }>(`/branches/${encodeURIComponent(branchId)}/crm/loyalty/redeem`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   upsertCustomer(

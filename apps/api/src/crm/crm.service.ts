@@ -11,6 +11,8 @@ import {
   type CustomerRecord,
   type LoyaltyLedgerType,
   type LoyaltyPointEntry,
+  type LoyaltyProgramConfig,
+  type LoyaltyReward,
   type ReservationRecord,
   type ReservationStatus,
 } from '@mesa-norte/contracts';
@@ -76,15 +78,113 @@ export class CrmService {
       (r) => r.organizationId === organizationId,
     );
     const floor = db.floorsByBranch[branchId];
+    const loyaltyConfig = this.getOrInitLoyaltyConfig(organizationId);
+    const products = db.productsByOrg[organizationId] ?? [];
 
     return {
       branchId,
       customers,
+      loyaltyConfig,
       loyaltyLedger: ledger,
       reservations,
       tables: floor?.tables ?? [],
       areas: floor?.areas ?? [],
+      products,
     };
+  }
+
+  getOrInitLoyaltyConfig(organizationId: string): LoyaltyProgramConfig {
+    const db = this.store.getRawDatabase();
+    let cfg = db.loyaltyConfigByOrg[organizationId];
+    if (!cfg) {
+      cfg = {
+        organizationId,
+        enabled: true,
+        pesosPerPoint: 10,
+        rewards: [],
+        updatedAt: new Date().toISOString(),
+      };
+      db.loyaltyConfigByOrg[organizationId] = cfg;
+    }
+    return cfg;
+  }
+
+  updateLoyaltyConfig(
+    organizationId: string,
+    input: {
+      enabled?: boolean;
+      pesosPerPoint?: number;
+      rewards?: LoyaltyReward[];
+    },
+    actor: { userId: string; fullName: string },
+  ): { loyaltyConfig: LoyaltyProgramConfig } {
+    const cfg = this.getOrInitLoyaltyConfig(organizationId);
+    if (input.enabled !== undefined) cfg.enabled = Boolean(input.enabled);
+    if (input.pesosPerPoint !== undefined) {
+      const p = Math.max(1, Math.round(Number(input.pesosPerPoint) || 10));
+      cfg.pesosPerPoint = p;
+    }
+    if (Array.isArray(input.rewards)) {
+      cfg.rewards = input.rewards.map((r, idx) => ({
+        id: r.id?.trim() || `rew-${Date.now().toString(36)}-${idx}`,
+        name: r.name.trim() || 'Premio',
+        pointsCost: Math.max(1, Math.round(Number(r.pointsCost) || 100)),
+        rewardType: r.rewardType === 'descuento_fijo' ? 'descuento_fijo' : 'producto_gratis',
+        productId: r.productId ?? null,
+        discountCents: Math.max(0, Math.round(Number(r.discountCents) || 0)),
+        active: r.active ?? true,
+      }));
+    }
+    cfg.updatedAt = new Date().toISOString();
+    this.store.persistAndAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'crm.loyalty_config_updated',
+      targetType: 'loyalty_config',
+      targetId: organizationId,
+      reason: `Programa de puntos actualizado: $${cfg.pesosPerPoint} MXN = 1 pt (${cfg.rewards.length} premio(s))`,
+    });
+    return { loyaltyConfig: cfg };
+  }
+
+  redeemReward(
+    organizationId: string,
+    customerId: string,
+    rewardId: string,
+    actor: { userId: string; fullName: string },
+  ): { customer: CustomerRecord; reward: LoyaltyReward; couponCode: string } {
+    const db = this.store.getRawDatabase();
+    const cfg = this.getOrInitLoyaltyConfig(organizationId);
+    const reward = cfg.rewards.find((r) => r.id === rewardId && r.active);
+    if (!reward) throw new NotFoundException('Premio no encontrado o inactivo.');
+
+    const customer = (db.customersByOrg[organizationId] ?? []).find(
+      (c) => c.id === customerId,
+    );
+    if (!customer) throw new NotFoundException('Cliente no encontrado.');
+    if (customer.pointsBalance < reward.pointsCost) {
+      throw new ConflictException(
+        `${customer.name} tiene ${customer.pointsBalance} pts y necesita ${reward.pointsCost} pts para «${reward.name}».`,
+      );
+    }
+
+    const couponCode = `PREMIO-${reward.pointsCost}PTS-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+    this.applyLoyaltyEvent(
+      organizationId,
+      {
+        customerId: customer.id,
+        type: 'canje',
+        points: reward.pointsCost,
+        reference: `Canje: ${reward.name} (${couponCode})`,
+        eventKey: `redeem-${customer.id}-${reward.id}-${Date.now()}`,
+      },
+      actor,
+    );
+    customer.assignedCoupons = [couponCode, ...customer.assignedCoupons];
+    this.store.persistAndAudit();
+    return { customer, reward, couponCode };
   }
 
   upsertCustomer(
