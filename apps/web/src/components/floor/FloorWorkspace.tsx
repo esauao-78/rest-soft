@@ -157,13 +157,10 @@ export function FloorWorkspace({
       setFloorState(loaded);
     }
 
-    // En celular (< 768px) lista por defecto; en tablet (768-1279px) barra plegada
+    // En celular (< 768px) lista por defecto; barra lateral siempre expandida con nombres visibles
     if (typeof window !== 'undefined') {
       if (window.innerWidth < 768) {
         setViewMode('lista');
-      }
-      if (window.innerWidth < 1280) {
-        setSidebarCollapsed(true);
       }
     }
   }, [dataSource, isAuthenticated, initialFloorState]);
@@ -816,14 +813,14 @@ export function FloorWorkspace({
 
       {/* CUERPO PRINCIPAL */}
       <div className="flex min-h-0 flex-1">
-        {/* BARRA LATERAL (Escritorio 224px plegable a 72px; Tablet 72px; oculta en celular) */}
+        {/* BARRA LATERAL (224px con ícono y nombre siempre visible por defecto; plegable a 72px; oculta en celular) */}
         <aside
           aria-label="Navegación principal"
-          className={`hidden shrink-0 flex-col justify-between border-r border-[#DFE5E8] bg-white transition-all md:flex ${
-            sidebarCollapsed ? 'w-[72px]' : 'w-[196px]'
+          className={`sticky top-16 hidden max-h-[calc(100vh-64px)] shrink-0 flex-col justify-between border-r border-[#DFE5E8] bg-white transition-all md:flex ${
+            sidebarCollapsed ? 'w-[72px]' : 'w-[224px]'
           }`}
         >
-          <div className="space-y-4 p-2.5">
+          <div className="flex-1 space-y-4 overflow-y-auto p-2.5">
             <div>
               {!sidebarCollapsed && (
                 <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
