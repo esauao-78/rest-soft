@@ -80,6 +80,7 @@ export default function InventarioRecetasPage() {
   ]);
   const [selectedIngCategoryFilter, setSelectedIngCategoryFilter] = useState<string>('Todas');
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [editingIngredientId, setEditingIngredientId] = useState<string | null>(null);
   const [ingCategory, setIngCategory] = useState('Proteína');
   const [ingName, setIngName] = useState('');
   const [ingQty, setIngQty] = useState('1');
@@ -107,7 +108,8 @@ export default function InventarioRecetasPage() {
   const [recLineQty, setRecLineQty] = useState('150');
   const [recLineUnit, setRecLineUnit] = useState<InventoryInputUnit>('g');
 
-  // Creador de subrecetas
+  // Creador / Editor de subrecetas
+  const [editingSubRecipeId, setEditingSubRecipeId] = useState<string | null>(null);
   const [subName, setSubName] = useState('');
   const [subYieldQty, setSubYieldQty] = useState('1');
   const [subYieldUnit, setSubYieldUnit] = useState<InventoryInputUnit>('kg');
@@ -133,6 +135,7 @@ export default function InventarioRecetasPage() {
   const [evtKey, setEvtKey] = useState('evt-demo-1');
 
   // Proveedor y Compra
+  const [editingSupplierId, setEditingSupplierId] = useState<string | null>(null);
   const [supName, setSupName] = useState('');
   const [supRfc, setSupRfc] = useState('');
   const [supPhone, setSupPhone] = useState('');
@@ -228,6 +231,7 @@ export default function InventarioRecetasPage() {
     setBusy(true);
     try {
       await apiClient.upsertIngredient(branchId, {
+        id: editingIngredientId ?? undefined,
         name: ingName.trim(),
         category: ingCategory.trim() || 'General',
         quantityInput: Number.parseFloat(ingQty) || 0,
@@ -237,14 +241,64 @@ export default function InventarioRecetasPage() {
         wastePercent: ingWastePctNum,
         avgCostPerMajorUnitCents: ingAutoMajorCostCents,
       });
+      const wasEdit = Boolean(editingIngredientId);
+      setEditingIngredientId(null);
       setIngName('');
       setIngWastePercent('0');
       await loadAll(branchId);
       setNotice(
-        `Ingrediente guardado. Costo real${ingWastePctNum > 0 ? ` (con ${ingWastePctNum}% merma)` : ''}: $${ingAutoCostPerBaseMxn.toFixed(4)} / ${ingConverted.baseUnit}.`,
+        `Ingrediente ${wasEdit ? 'actualizado' : 'guardado'}. Costo real${ingWastePctNum > 0 ? ` (con ${ingWastePctNum}% merma)` : ''}: $${ingAutoCostPerBaseMxn.toFixed(4)} / ${ingConverted.baseUnit}.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar el ingrediente.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartEditIngredient = (ing: InventoryIngredient) => {
+    setEditingIngredientId(ing.id);
+    setIngName(ing.name);
+    setIngCategory(ing.category || 'General');
+    const unitToUse: InventoryInputUnit =
+      ing.baseUnit === 'g' ? 'kg' : ing.baseUnit === 'ml' ? 'L' : 'pza';
+    setIngUnit(unitToUse);
+    setIngQty('1');
+    setIngMinUnit(ing.baseUnit);
+    setIngMin(String(ing.minStockBaseQty));
+    const waste = ing.wastePercent ?? 0;
+    setIngWastePercent(String(waste));
+    const rawMajorPesos =
+      (ing.avgCostPerMajorUnitCents / 100) * (1 - waste / 100);
+    setIngPriceTotalMxn(rawMajorPesos.toFixed(2));
+    setError(null);
+    setNotice(`Editando ingrediente "${ing.name}".`);
+  };
+
+  const handleCancelEditIngredient = () => {
+    setEditingIngredientId(null);
+    setIngName('');
+    setIngWastePercent('0');
+  };
+
+  const handleDeleteIngredient = async (ing: InventoryIngredient) => {
+    if (!branchId) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`¿Eliminar el ingrediente "${ing.name}" de esta sucursal?`)
+    ) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await apiClient.deleteIngredient(branchId, ing.id);
+      if (editingIngredientId === ing.id) handleCancelEditIngredient();
+      await loadAll(branchId);
+      setNotice(`Ingrediente "${ing.name}" eliminado.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar el ingrediente.');
     } finally {
       setBusy(false);
     }
@@ -393,20 +447,74 @@ export default function InventarioRecetasPage() {
         subYieldUnit,
       );
       await apiClient.saveSubRecipe(branchId, {
+        id: editingSubRecipeId ?? undefined,
         name: subName.trim(),
         yieldBaseQty: Math.max(0.01, yieldConverted.baseQty),
         yieldUnit: yieldConverted.baseUnit,
         yieldPercent: Number.parseFloat(subYieldPct) || 100,
         lines,
       });
+      const wasEdit = Boolean(editingSubRecipeId);
+      setEditingSubRecipeId(null);
       setSubName('');
       setSubLines([]);
       await loadAll(branchId);
       setNotice(
-        'Subreceta guardada. Ya aparece disponible dentro del menú de insumos al crear recetas de productos.',
+        `Subreceta ${wasEdit ? 'actualizada' : 'guardada'}. Ya aparece disponible dentro del menú de insumos al crear recetas de productos.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la subreceta.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartEditSubRecipe = (sr: SubRecipe) => {
+    setEditingSubRecipeId(sr.id);
+    setSubName(sr.name);
+    setSubYieldQty(String(sr.yieldBaseQty));
+    setSubYieldUnit(sr.yieldUnit);
+    setSubYieldPct(String(sr.yieldPercent || 100));
+    setSubLines(
+      sr.lines
+        .filter((l) => l.kind === 'ingredient')
+        .map((l) => {
+          const ing = ingredients.find((i) => i.id === l.refId);
+          return {
+            ingredientId: l.refId,
+            quantityInput: String(l.quantityBase),
+            unit: (ing?.baseUnit ?? 'g') as InventoryInputUnit,
+          };
+        }),
+    );
+    setError(null);
+    setNotice(`Editando subreceta "${sr.name}".`);
+  };
+
+  const handleCancelEditSubRecipe = () => {
+    setEditingSubRecipeId(null);
+    setSubName('');
+    setSubLines([]);
+  };
+
+  const handleDeleteSubRecipe = async (sr: SubRecipe) => {
+    if (!branchId) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`¿Eliminar la subreceta "${sr.name}"?`)
+    ) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await apiClient.deleteSubRecipe(branchId, sr.id);
+      if (editingSubRecipeId === sr.id) handleCancelEditSubRecipe();
+      await loadAll(branchId);
+      setNotice(`Subreceta "${sr.name}" eliminada.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar la subreceta.');
     } finally {
       setBusy(false);
     }
@@ -616,18 +724,67 @@ export default function InventarioRecetasPage() {
     setNotice(null);
     setBusy(true);
     try {
-      await apiClient.createSupplier(branchId, {
-        name: supName.trim(),
-        rfc: supRfc.trim(),
-        phone: supPhone.trim(),
-      });
+      if (editingSupplierId) {
+        await apiClient.updateSupplier(branchId, editingSupplierId, {
+          name: supName.trim(),
+          rfc: supRfc.trim(),
+          phone: supPhone.trim(),
+        });
+        setEditingSupplierId(null);
+        setNotice('Proveedor actualizado.');
+      } else {
+        await apiClient.createSupplier(branchId, {
+          name: supName.trim(),
+          rfc: supRfc.trim(),
+          phone: supPhone.trim(),
+        });
+        setNotice('Proveedor registrado.');
+      }
       setSupName('');
       setSupRfc('');
       setSupPhone('');
       await loadAll(branchId);
-      setNotice('Proveedor registrado.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo registrar proveedor.');
+      setError(err instanceof Error ? err.message : 'No se pudo guardar el proveedor.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartEditSupplier = (s: SupplierRecord) => {
+    setEditingSupplierId(s.id);
+    setSupName(s.name);
+    setSupRfc(s.rfc || '');
+    setSupPhone(s.phone || '');
+    setError(null);
+    setNotice(`Editando proveedor "${s.name}".`);
+  };
+
+  const handleCancelEditSupplier = () => {
+    setEditingSupplierId(null);
+    setSupName('');
+    setSupRfc('');
+    setSupPhone('');
+  };
+
+  const handleDeleteSupplier = async (s: SupplierRecord) => {
+    if (!branchId) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`¿Eliminar al proveedor "${s.name}"?`)
+    ) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await apiClient.deleteSupplier(branchId, s.id);
+      if (editingSupplierId === s.id) handleCancelEditSupplier();
+      await loadAll(branchId);
+      setNotice(`Proveedor "${s.name}" eliminado.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar al proveedor.');
     } finally {
       setBusy(false);
     }
@@ -905,6 +1062,24 @@ export default function InventarioRecetasPage() {
                           )}
                         </div>
                       </div>
+                      <div className="mt-2.5 flex flex-wrap gap-2 border-t border-[#DFE5E8] pt-2">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditIngredient(ing)}
+                          disabled={busy}
+                          className="h-7 rounded-lg border border-[#103D40] bg-white px-2.5 text-[11px] font-bold text-[#103D40] hover:bg-[#F0F7F7]"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteIngredient(ing)}
+                          disabled={busy}
+                          className="h-7 rounded-lg border border-red-300 bg-white px-2.5 text-[11px] font-bold text-red-700 hover:bg-red-50"
+                        >
+                          Eliminar
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -935,9 +1110,20 @@ export default function InventarioRecetasPage() {
                 onSubmit={(e) => void handleCreateIngredient(e)}
                 className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4"
               >
-                <h2 className="text-sm font-extrabold text-[#162A32]">
-                  Nuevo ingrediente
-                </h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-extrabold text-[#162A32]">
+                    {editingIngredientId ? 'Editando ingrediente' : 'Nuevo ingrediente'}
+                  </h2>
+                  {editingIngredientId && (
+                    <button
+                      type="button"
+                      onClick={handleCancelEditIngredient}
+                      className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 py-1 text-[11px] font-bold text-[#48606A]"
+                    >
+                      Cancelar
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   required
@@ -1476,8 +1662,21 @@ export default function InventarioRecetasPage() {
                   onSubmit={(e) => void handleSaveSubRecipe(e)}
                   className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3"
                 >
-                  <div className="text-xs font-bold text-[#103D40]">
-                    Nueva subreceta (ej. Salsa Tampico, Arroz Avinagrado)
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-[#103D40]">
+                      {editingSubRecipeId
+                        ? 'Editando subreceta'
+                        : 'Nueva subreceta (ej. Salsa Tampico, Arroz Avinagrado)'}
+                    </div>
+                    {editingSubRecipeId && (
+                      <button
+                        type="button"
+                        onClick={handleCancelEditSubRecipe}
+                        className="rounded-lg border border-[#DFE5E8] bg-white px-2 py-0.5 text-[11px] font-bold text-[#48606A]"
+                      >
+                        Cancelar
+                      </button>
+                    )}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-3">
                     <input
@@ -1635,6 +1834,24 @@ export default function InventarioRecetasPage() {
                       Rinde {formatBaseQuantity(s.yieldBaseQty, s.yieldUnit)} ({s.yieldPercent}
                       %) · {s.lines.length} insumo(s)
                     </div>
+                    <div className="mt-2 flex flex-wrap gap-2 border-t border-[#DFE5E8] pt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditSubRecipe(s)}
+                        disabled={busy}
+                        className="h-7 rounded-lg border border-[#103D40] bg-white px-2.5 text-[11px] font-bold text-[#103D40] hover:bg-[#F0F7F7]"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteSubRecipe(s)}
+                        disabled={busy}
+                        className="h-7 rounded-lg border border-red-300 bg-white px-2.5 text-[11px] font-bold text-red-700 hover:bg-red-50"
+                      >
+                        Eliminar
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1769,6 +1986,24 @@ export default function InventarioRecetasPage() {
                         {formatMxn(s.balanceCents)}
                       </div>
                     </div>
+                    <div className="flex w-full flex-wrap gap-2 border-t border-[#DFE5E8] pt-2">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditSupplier(s)}
+                        disabled={busy}
+                        className="h-7 rounded-lg border border-[#103D40] bg-white px-2.5 text-[11px] font-bold text-[#103D40] hover:bg-[#F0F7F7]"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteSupplier(s)}
+                        disabled={busy}
+                        className="h-7 rounded-lg border border-red-300 bg-white px-2.5 text-[11px] font-bold text-red-700 hover:bg-red-50"
+                      >
+                        Eliminar
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1777,7 +2012,20 @@ export default function InventarioRecetasPage() {
                 onSubmit={(e) => void handleCreateSupplier(e)}
                 className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-white p-4"
               >
-                <h3 className="text-sm font-extrabold text-[#162A32]">Nuevo proveedor</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-[#162A32]">
+                    {editingSupplierId ? 'Editando proveedor' : 'Nuevo proveedor'}
+                  </h3>
+                  {editingSupplierId && (
+                    <button
+                      type="button"
+                      onClick={handleCancelEditSupplier}
+                      className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 py-1 text-[11px] font-bold text-[#48606A]"
+                    >
+                      Cancelar
+                    </button>
+                  )}
+                </div>
                 <div className="grid gap-2 sm:grid-cols-3">
                   <input
                     type="text"

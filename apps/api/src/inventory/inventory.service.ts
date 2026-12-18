@@ -521,6 +521,120 @@ export class InventoryService {
     return { deleted: true, productId };
   }
 
+  deleteIngredient(
+    organizationId: string,
+    branchId: string,
+    ingredientId: string,
+    actor: { userId: string; fullName: string },
+  ): { deleted: true; ingredientId: string } {
+    const db = this.store.getRawDatabase();
+    const list = db.ingredientsByBranch[branchId] ?? [];
+    const target = list.find(
+      (i) => i.id === ingredientId && i.organizationId === organizationId,
+    );
+    if (!target) {
+      throw new NotFoundException('No se encontró el ingrediente a eliminar.');
+    }
+    db.ingredientsByBranch[branchId] = list.filter((i) => i.id !== ingredientId);
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'inventory.ingredient_deleted',
+      targetType: 'inventory_ingredient',
+      targetId: ingredientId,
+      reason: `Ingrediente eliminado: ${target.name}`,
+    });
+    return { deleted: true, ingredientId };
+  }
+
+  deleteSubRecipe(
+    organizationId: string,
+    branchId: string,
+    subRecipeId: string,
+    actor: { userId: string; fullName: string },
+  ): { deleted: true; subRecipeId: string } {
+    const db = this.store.getRawDatabase();
+    const list = db.subRecipesByOrg[organizationId] ?? [];
+    const target = list.find((s) => s.id === subRecipeId);
+    if (!target) {
+      throw new NotFoundException('No se encontró la subreceta a eliminar.');
+    }
+    db.subRecipesByOrg[organizationId] = list.filter((s) => s.id !== subRecipeId);
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'inventory.subrecipe_deleted',
+      targetType: 'sub_recipe',
+      targetId: subRecipeId,
+      reason: `Subreceta eliminada: ${target.name}`,
+    });
+    return { deleted: true, subRecipeId };
+  }
+
+  updateSupplier(
+    organizationId: string,
+    supplierId: string,
+    input: CreateSupplierInput,
+    actor: { userId: string; fullName: string },
+  ): { supplier: SupplierRecord } {
+    const db = this.store.getRawDatabase();
+    const list = db.suppliersByOrg[organizationId] ?? [];
+    const target = list.find((s) => s.id === supplierId);
+    if (!target) {
+      throw new NotFoundException('No se encontró el proveedor a editar.');
+    }
+    const name = (input.name ?? target.name).trim();
+    if (name.length < 2) {
+      throw new BadRequestException('Escribe un nombre válido para el proveedor.');
+    }
+    target.name = name;
+    if (input.rfc !== undefined) target.rfc = input.rfc.trim().toUpperCase();
+    if (input.phone !== undefined) target.phone = input.phone.trim();
+    if (input.email !== undefined) target.email = input.email.trim();
+    target.updatedAt = new Date().toISOString();
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'inventory.supplier_updated',
+      targetType: 'supplier',
+      targetId: supplierId,
+      reason: `Proveedor actualizado: ${target.name}`,
+    });
+    return { supplier: target };
+  }
+
+  deleteSupplier(
+    organizationId: string,
+    supplierId: string,
+    actor: { userId: string; fullName: string },
+  ): { deleted: true; supplierId: string } {
+    const db = this.store.getRawDatabase();
+    const list = db.suppliersByOrg[organizationId] ?? [];
+    const target = list.find((s) => s.id === supplierId);
+    if (!target) {
+      throw new NotFoundException('No se encontró el proveedor a eliminar.');
+    }
+    db.suppliersByOrg[organizationId] = list.filter((s) => s.id !== supplierId);
+    this.store.persistAndAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'inventory.supplier_deleted',
+      targetType: 'supplier',
+      targetId: supplierId,
+      reason: `Proveedor eliminado: ${target.name}`,
+    });
+    return { deleted: true, supplierId };
+  }
+
   createSupplier(
     organizationId: string,
     input: CreateSupplierInput,

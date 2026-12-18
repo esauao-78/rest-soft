@@ -939,6 +939,38 @@ export const apiClient = {
     );
   },
 
+  deleteIngredient(branchId: string, ingredientId: string) {
+    return apiFetch<{ requestId: string; deleted: true; ingredientId: string }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/ingredients/${encodeURIComponent(ingredientId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  deleteSubRecipe(branchId: string, subRecipeId: string) {
+    return apiFetch<{ requestId: string; deleted: true; subRecipeId: string }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/subrecipes/${encodeURIComponent(subRecipeId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  updateSupplier(
+    branchId: string,
+    supplierId: string,
+    payload: { name: string; rfc?: string; phone?: string; email?: string },
+  ) {
+    return apiFetch<{ requestId: string; supplier: SupplierRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/suppliers/${encodeURIComponent(supplierId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  deleteSupplier(branchId: string, supplierId: string) {
+    return apiFetch<{ requestId: string; deleted: true; supplierId: string }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/suppliers/${encodeURIComponent(supplierId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
   createSupplier(
     branchId: string,
     payload: { name: string; rfc?: string; phone?: string; email?: string },

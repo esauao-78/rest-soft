@@ -1340,6 +1340,90 @@ export class ApiController {
     };
   }
 
+  @Delete('branches/:branchId/inventory/ingredients/:ingredientId')
+  deleteIngredient(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('ingredientId') ingredientId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-ing-del',
+      ...this.inventory.deleteIngredient(
+        session.organization.id,
+        branchId,
+        ingredientId,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Delete('branches/:branchId/inventory/subrecipes/:subRecipeId')
+  deleteSubRecipe(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('subRecipeId') subRecipeId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-sub-del',
+      ...this.inventory.deleteSubRecipe(
+        session.organization.id,
+        branchId,
+        subRecipeId,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Patch('branches/:branchId/inventory/suppliers/:supplierId')
+  updateSupplier(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('supplierId') supplierId: string,
+    @Body() body: CreateSupplierInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-sup-upd',
+      ...this.inventory.updateSupplier(
+        session.organization.id,
+        supplierId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Delete('branches/:branchId/inventory/suppliers/:supplierId')
+  deleteSupplier(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('supplierId') supplierId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-sup-del',
+      ...this.inventory.deleteSupplier(
+        session.organization.id,
+        supplierId,
+        this.toActor(session),
+      ),
+    };
+  }
+
   @Post('branches/:branchId/inventory/suppliers')
   createSupplier(
     @Headers('authorization') authHeader: string | undefined,
