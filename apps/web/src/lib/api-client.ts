@@ -932,6 +932,13 @@ export const apiClient = {
     );
   },
 
+  deleteProductRecipe(branchId: string, productId: string) {
+    return apiFetch<{ requestId: string; deleted: true; productId: string }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/recipes/${encodeURIComponent(productId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
   createSupplier(
     branchId: string,
     payload: { name: string; rfc?: string; phone?: string; email?: string },

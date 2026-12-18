@@ -89,7 +89,8 @@ export default function InventarioRecetasPage() {
   const [ingPriceTotalMxn, setIngPriceTotalMxn] = useState('50.00');
   const [ingWastePercent, setIngWastePercent] = useState('0');
 
-  // Creador de recetas de productos (soporta ingredientes agrupados por categoría + subrecetas)
+  // Creador / Editor de recetas de productos (soporta ingredientes agrupados por categoría + subrecetas)
+  const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [recTargetProductId, setRecTargetProductId] = useState('new');
   const [recCustomName, setRecCustomName] = useState('');
   const [recRequiresPrep, setRecRequiresPrep] = useState(true);
@@ -437,20 +438,94 @@ export default function InventarioRecetasPage() {
         );
         return { kind: l.kind, refId: l.refId, quantityBase: baseQty };
       });
-      const res = await apiClient.saveProductRecipe(branchId, recTargetProductId, {
+      const targetIdForApi = editingRecipeId ?? recTargetProductId;
+      const res = await apiClient.saveProductRecipe(branchId, targetIdForApi, {
         recipeName: targetName,
         requiresPreparation: recRequiresPrep,
         yieldPercent: Number.parseFloat(recYieldPct) || 100,
         lines,
       });
+      setEditingRecipeId(null);
+      setRecTargetProductId('new');
       setRecCustomName('');
       setRecLines([]);
       await loadAll(branchId);
       setNotice(
-        `Receta "${res.recipe.recipeName ?? targetName}" guardada (costo total: ${formatMxn(res.recipe.computedCostCents)}). Ya aparece en automático al crear un Nuevo producto.`,
+        `Receta "${res.recipe.recipeName ?? targetName}" ${editingRecipeId ? 'actualizada' : 'guardada'} (costo total: ${formatMxn(res.recipe.computedCostCents)}). Ya aparece en automático al crear un Nuevo producto.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la receta.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartEditRecipe = (rec: ProductRecipe) => {
+    const linkedProd = products.find((p) => p.id === rec.productId);
+    setEditingRecipeId(rec.productId);
+    setRecTargetProductId(linkedProd ? linkedProd.id : 'new');
+    setRecCustomName(linkedProd?.name ?? rec.recipeName ?? '');
+    setRecRequiresPrep(rec.requiresPreparation);
+    setRecYieldPct(String(rec.yieldPercent || 100));
+    setRecLines(
+      rec.lines.map((l) => {
+        if (l.kind === 'subrecipe') {
+          const sr = subRecipes.find((s) => s.id === l.refId);
+          return {
+            kind: 'subrecipe' as const,
+            refId: l.refId,
+            quantityInput: String(l.quantityBase),
+            unit: (sr?.yieldUnit ?? 'g') as InventoryInputUnit,
+          };
+        }
+        const ing = ingredients.find((i) => i.id === l.refId);
+        return {
+          kind: 'ingredient' as const,
+          refId: l.refId,
+          quantityInput: String(l.quantityBase),
+          unit: (ing?.baseUnit ?? 'g') as InventoryInputUnit,
+        };
+      }),
+    );
+    setError(null);
+    setNotice(
+      `Editando receta "${linkedProd?.name ?? rec.recipeName ?? rec.productId}". Modifica insumos o cantidades y haz clic en Guardar cambios.`,
+    );
+  };
+
+  const handleCancelEditRecipe = () => {
+    setEditingRecipeId(null);
+    setRecTargetProductId('new');
+    setRecCustomName('');
+    setRecLines([]);
+    setRecRequiresPrep(true);
+    setRecYieldPct('100');
+  };
+
+  const handleDeleteRecipe = async (rec: ProductRecipe) => {
+    if (!branchId) return;
+    const label =
+      products.find((p) => p.id === rec.productId)?.name ??
+      rec.recipeName ??
+      rec.productId;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`¿Eliminar la receta "${label}"? Esta acción no borra tus ingredientes.`)
+    ) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await apiClient.deleteProductRecipe(branchId, rec.productId);
+      if (editingRecipeId === rec.productId) {
+        handleCancelEditRecipe();
+      }
+      await loadAll(branchId);
+      setNotice(`Receta "${label}" eliminada correctamente.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar la receta.');
     } finally {
       setBusy(false);
     }
@@ -1116,9 +1191,22 @@ export default function InventarioRecetasPage() {
                 onSubmit={(e) => void handleSaveRecipe(e)}
                 className="space-y-3 rounded-xl border border-[#103D40]/30 bg-white p-4"
               >
-                <h2 className="text-sm font-extrabold text-[#103D40]">
-                  Crear receta de producto (con costo automático total)
-                </h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-extrabold text-[#103D40]">
+                    {editingRecipeId
+                      ? 'Editando receta de producto'
+                      : 'Crear receta de producto (con costo automático total)'}
+                  </h2>
+                  {editingRecipeId && (
+                    <button
+                      type="button"
+                      onClick={handleCancelEditRecipe}
+                      className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 py-1 text-[11px] font-bold text-[#48606A] hover:bg-white"
+                    >
+                      Cancelar edición
+                    </button>
+                  )}
+                </div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
@@ -1302,7 +1390,11 @@ export default function InventarioRecetasPage() {
                   className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#BD400D] px-4 text-xs font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Guardar receta de producto</span>
+                  <span>
+                    {editingRecipeId
+                      ? 'Guardar cambios de la receta'
+                      : 'Guardar receta de producto'}
+                  </span>
                 </button>
               </form>
 
@@ -1352,6 +1444,24 @@ export default function InventarioRecetasPage() {
                           );
                         })}
                       </ul>
+                      <div className="mt-2.5 flex flex-wrap gap-2 border-t border-[#DFE5E8] pt-2">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditRecipe(rec)}
+                          disabled={busy}
+                          className="h-8 rounded-lg border border-[#103D40] bg-white px-3 text-[11px] font-bold text-[#103D40] hover:bg-[#F0F7F7]"
+                        >
+                          Editar receta
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteRecipe(rec)}
+                          disabled={busy}
+                          className="h-8 rounded-lg border border-red-300 bg-white px-3 text-[11px] font-bold text-red-700 hover:bg-red-50"
+                        >
+                          Eliminar
+                        </button>
+                      </div>
                     </div>
                   );
                 })}

@@ -493,6 +493,34 @@ export class InventoryService {
     return { recipe };
   }
 
+  deleteProductRecipe(
+    organizationId: string,
+    branchId: string,
+    productId: string,
+    actor: { userId: string; fullName: string },
+  ): { deleted: true; productId: string } {
+    const db = this.store.getRawDatabase();
+    const list = db.productRecipesByOrg[organizationId] ?? [];
+    const target = list.find((r) => r.productId === productId);
+    if (!target) {
+      throw new NotFoundException('No se encontró la receta a eliminar.');
+    }
+    db.productRecipesByOrg[organizationId] = list.filter(
+      (r) => r.productId !== productId,
+    );
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'inventory.recipe_deleted',
+      targetType: 'product_recipe',
+      targetId: productId,
+      reason: `Receta eliminada: ${target.recipeName ?? productId}`,
+    });
+    return { deleted: true, productId };
+  }
+
   createSupplier(
     organizationId: string,
     input: CreateSupplierInput,

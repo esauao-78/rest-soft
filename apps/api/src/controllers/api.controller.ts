@@ -1319,6 +1319,27 @@ export class ApiController {
     };
   }
 
+  @Delete('branches/:branchId/inventory/recipes/:productId')
+  deleteProductRecipe(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('productId') productId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-rec-del',
+      ...this.inventory.deleteProductRecipe(
+        session.organization.id,
+        branchId,
+        productId,
+        this.toActor(session),
+      ),
+    };
+  }
+
   @Post('branches/:branchId/inventory/suppliers')
   createSupplier(
     @Headers('authorization') authHeader: string | undefined,
