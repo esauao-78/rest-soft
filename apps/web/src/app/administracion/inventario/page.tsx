@@ -19,6 +19,7 @@ import {
 import {
   INVENTORY_MOVEMENT_LABELS,
   INVENTORY_UNIT_LABELS,
+  convertToBaseUnit,
   formatBaseQuantity,
   formatMxn,
   getIngredientAvailableBaseQty,
@@ -74,7 +75,7 @@ export default function InventarioRecetasPage() {
   const [ingUnit, setIngUnit] = useState<InventoryInputUnit>('kg');
   const [ingMin, setIngMin] = useState('300');
   const [ingMinUnit, setIngMinUnit] = useState<InventoryInputUnit>('g');
-  const [ingCostMxn, setIngCostMxn] = useState('50.00');
+  const [ingPriceTotalMxn, setIngPriceTotalMxn] = useState('50.00');
 
   // Conteo físico / Merma / Traspaso
   const [opIngId, setOpIngId] = useState('');
@@ -92,6 +93,7 @@ export default function InventarioRecetasPage() {
   // Proveedor y Compra
   const [supName, setSupName] = useState('');
   const [supRfc, setSupRfc] = useState('');
+  const [supPhone, setSupPhone] = useState('');
   const [purType, setPurType] = useState<'compra' | 'devolucion'>('compra');
   const [purSupplierId, setPurSupplierId] = useState('');
   const [purInvoice, setPurInvoice] = useState('FAC-2026-01');
@@ -154,6 +156,15 @@ export default function InventarioRecetasPage() {
     };
   }, [loadAll]);
 
+  const ingConverted = convertToBaseUnit(Number.parseFloat(ingQty) || 0, ingUnit);
+  const ingPriceMxnNum = Math.max(0, Number.parseFloat(ingPriceTotalMxn) || 0);
+  const ingAutoCostPerBaseMxn =
+    ingConverted.baseQty > 0 ? ingPriceMxnNum / ingConverted.baseQty : 0;
+  const ingAutoMajorCostCents =
+    ingConverted.baseUnit === 'pza'
+      ? Math.round(ingAutoCostPerBaseMxn * 100)
+      : Math.round(ingAutoCostPerBaseMxn * 1000 * 100);
+
   const handleCreateIngredient = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!branchId) return;
@@ -161,18 +172,19 @@ export default function InventarioRecetasPage() {
     setNotice(null);
     setBusy(true);
     try {
-      const costCents = Math.round((Number.parseFloat(ingCostMxn) || 0) * 100);
       await apiClient.upsertIngredient(branchId, {
         name: ingName.trim(),
         quantityInput: Number.parseFloat(ingQty) || 0,
         unit: ingUnit,
         minStockInput: Number.parseFloat(ingMin) || 0,
         minStockUnit: ingMinUnit,
-        avgCostPerMajorUnitCents: costCents,
+        avgCostPerMajorUnitCents: ingAutoMajorCostCents,
       });
       setIngName('');
       await loadAll(branchId);
-      setNotice('Ingrediente guardado correctamente.');
+      setNotice(
+        `Ingrediente guardado. Costo calculado automáticamente: $${ingAutoCostPerBaseMxn.toFixed(4)} / ${ingConverted.baseUnit}.`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar el ingrediente.');
     } finally {
@@ -268,9 +280,11 @@ export default function InventarioRecetasPage() {
       await apiClient.createSupplier(branchId, {
         name: supName.trim(),
         rfc: supRfc.trim(),
+        phone: supPhone.trim(),
       });
       setSupName('');
       setSupRfc('');
+      setSupPhone('');
       await loadAll(branchId);
       setNotice('Proveedor registrado.');
     } catch (err) {
@@ -473,16 +487,24 @@ export default function InventarioRecetasPage() {
                           </span>{' '}
                           <strong className="text-sm text-[#162A32]">{ing.name}</strong>
                           <div className="mt-1 text-[11px] text-[#48606A]">
-                            Costo promedio ponderado:{' '}
+                            Costo promedio:{' '}
                             <strong className="text-[#103D40]">
-                              {formatMxn(ing.avgCostPerMajorUnitCents)} /{' '}
-                              {ing.baseUnit === 'g'
-                                ? 'kg'
-                                : ing.baseUnit === 'ml'
-                                  ? 'L'
-                                  : 'pza'}
+                              $
+                              {(
+                                ing.avgCostPerMajorUnitCents /
+                                (ing.baseUnit === 'pza' ? 100 : 100000)
+                              ).toFixed(4)}{' '}
+                              / {ing.baseUnit}
                             </strong>{' '}
-                            · Mínimo: {formatBaseQuantity(ing.minStockBaseQty, ing.baseUnit)}
+                            (
+                            {formatMxn(ing.avgCostPerMajorUnitCents)} /{' '}
+                            {ing.baseUnit === 'g'
+                              ? 'kg'
+                              : ing.baseUnit === 'ml'
+                                ? 'L'
+                                : 'pza'}
+                            ) · Mínimo:{' '}
+                            {formatBaseQuantity(ing.minStockBaseQty, ing.baseUnit)}
                           </div>
                         </div>
                         <div className="text-right font-mono">
@@ -546,50 +568,89 @@ export default function InventarioRecetasPage() {
                   className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs"
                 />
                 <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={ingQty}
-                    onChange={(e) => setIngQty(e.target.value)}
-                    placeholder="Existencia inicial"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
-                  />
-                  <select
-                    value={ingUnit}
-                    onChange={(e) => {
-                      const next = e.target.value as InventoryInputUnit;
-                      setIngUnit(next);
-                      setIngMinUnit(next === 'kg' ? 'g' : next === 'L' ? 'ml' : next);
-                    }}
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
-                  >
-                    {(Object.keys(INVENTORY_UNIT_LABELS) as InventoryInputUnit[]).map((u) => (
-                      <option key={u} value={u}>
-                        {INVENTORY_UNIT_LABELS[u]}
-                      </option>
-                    ))}
-                  </select>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
+                      Cantidad comprada
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      value={ingQty}
+                      onChange={(e) => setIngQty(e.target.value)}
+                      placeholder="Ej. 1 o 750"
+                      className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
+                      Unidad
+                    </label>
+                    <select
+                      value={ingUnit}
+                      onChange={(e) => {
+                        const next = e.target.value as InventoryInputUnit;
+                        setIngUnit(next);
+                        setIngMinUnit(next === 'kg' ? 'g' : next === 'L' ? 'ml' : next);
+                      }}
+                      className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
+                    >
+                      {(Object.keys(INVENTORY_UNIT_LABELS) as InventoryInputUnit[]).map((u) => (
+                        <option key={u} value={u}>
+                          {INVENTORY_UNIT_LABELS[u]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={ingMin}
-                    onChange={(e) => setIngMin(e.target.value)}
-                    placeholder="Stock mínimo"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
-                  />
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={ingCostMxn}
-                    onChange={(e) => setIngCostMxn(e.target.value)}
-                    placeholder="Costo ($/kg, $/L, $/pza)"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
-                  />
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
+                      Precio total ($ MXN)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={ingPriceTotalMxn}
+                      onChange={(e) => setIngPriceTotalMxn(e.target.value)}
+                      placeholder="Ej. 180.00"
+                      className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
+                      Stock mínimo ({ingMinUnit})
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={ingMin}
+                      onChange={(e) => setIngMin(e.target.value)}
+                      placeholder="Stock mínimo"
+                      className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-950">
+                  <div className="flex items-center justify-between gap-2 font-bold">
+                    <span>Costo automático por {ingConverted.baseUnit}:</span>
+                    <span className="font-mono text-sm text-[#103D40]">
+                      ${ingAutoCostPerBaseMxn.toFixed(4)} / {ingConverted.baseUnit}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-emerald-900/80">
+                    Base: {ingConverted.baseQty.toLocaleString('es-MX')} {ingConverted.baseUnit} · Equivale a{' '}
+                    <strong>
+                      {formatMxn(ingAutoMajorCostCents)} /{' '}
+                      {ingConverted.baseUnit === 'g'
+                        ? 'kg'
+                        : ingConverted.baseUnit === 'ml'
+                          ? 'L'
+                          : 'pza'}
+                    </strong>
+                  </div>
                 </div>
                 <button
                   type="submit"
@@ -892,21 +953,28 @@ export default function InventarioRecetasPage() {
                 className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-white p-4"
               >
                 <h3 className="text-sm font-extrabold text-[#162A32]">Nuevo proveedor</h3>
-                <div className="flex flex-wrap gap-2">
+                <div className="grid gap-2 sm:grid-cols-3">
                   <input
                     type="text"
                     required
                     value={supName}
                     onChange={(e) => setSupName(e.target.value)}
                     placeholder="Razón social / Nombre"
-                    className="h-10 flex-1 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs sm:col-span-3"
+                  />
+                  <input
+                    type="tel"
+                    value={supPhone}
+                    onChange={(e) => setSupPhone(e.target.value)}
+                    placeholder="Teléfono (ej. 669-912-3456)"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs sm:col-span-2"
                   />
                   <input
                     type="text"
                     value={supRfc}
                     onChange={(e) => setSupRfc(e.target.value)}
                     placeholder="RFC"
-                    className="h-10 w-36 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs"
                   />
                 </div>
                 <button
