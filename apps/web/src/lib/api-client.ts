@@ -892,6 +892,26 @@ export const apiClient = {
     );
   },
 
+  saveSubRecipe(
+    branchId: string,
+    payload: {
+      id?: string;
+      name: string;
+      yieldBaseQty: number;
+      yieldUnit: InventoryBaseUnit;
+      yieldPercent?: number;
+      lines: RecipeLine[];
+    },
+  ) {
+    return apiFetch<{ requestId: string; subRecipe: SubRecipe }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/subrecipes`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
   saveProductRecipe(
     branchId: string,
     productId: string,

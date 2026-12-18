@@ -11,18 +11,20 @@ export const INVENTORY_UNIT_LABELS: Record<InventoryInputUnit, string> = {
 };
 
 /**
- * Convierte cualquier unidad de entrada (kg/g, L/ml, pza) a su unidad base entera (g, ml, pza).
+ * Convierte cualquier unidad de entrada (kg/g, L/ml, pza) a su unidad base (g, ml, pza),
+ * conservando fracciones exactas (ej. 0.5 pza de alga nori).
  */
 export function convertToBaseUnit(
   quantity: number,
   unit: InventoryInputUnit,
 ): { baseQty: number; baseUnit: InventoryBaseUnit } {
   const clean = Math.max(0, Number(quantity) || 0);
-  if (unit === 'kg') return { baseQty: Math.round(clean * 1000), baseUnit: 'g' };
-  if (unit === 'g') return { baseQty: Math.round(clean), baseUnit: 'g' };
-  if (unit === 'L') return { baseQty: Math.round(clean * 1000), baseUnit: 'ml' };
-  if (unit === 'ml') return { baseQty: Math.round(clean), baseUnit: 'ml' };
-  return { baseQty: Math.round(clean), baseUnit: 'pza' };
+  const round4 = (n: number) => Math.round(n * 10000) / 10000;
+  if (unit === 'kg') return { baseQty: round4(clean * 1000), baseUnit: 'g' };
+  if (unit === 'g') return { baseQty: round4(clean), baseUnit: 'g' };
+  if (unit === 'L') return { baseQty: round4(clean * 1000), baseUnit: 'ml' };
+  if (unit === 'ml') return { baseQty: round4(clean), baseUnit: 'ml' };
+  return { baseQty: round4(clean), baseUnit: 'pza' };
 }
 
 export function formatBaseQuantity(baseQty: number, baseUnit: InventoryBaseUnit): string {

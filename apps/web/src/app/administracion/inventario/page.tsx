@@ -88,17 +88,34 @@ export default function InventarioRecetasPage() {
   const [ingMinUnit, setIngMinUnit] = useState<InventoryInputUnit>('g');
   const [ingPriceTotalMxn, setIngPriceTotalMxn] = useState('50.00');
 
-  // Creador de recetas de productos
+  // Creador de recetas de productos (soporta ingredientes agrupados por categoría + subrecetas)
   const [recTargetProductId, setRecTargetProductId] = useState('new');
   const [recCustomName, setRecCustomName] = useState('');
   const [recRequiresPrep, setRecRequiresPrep] = useState(true);
   const [recYieldPct, setRecYieldPct] = useState('100');
   const [recLines, setRecLines] = useState<
-    Array<{ ingredientId: string; quantityInput: string; unit: InventoryInputUnit }>
+    Array<{
+      kind: 'ingredient' | 'subrecipe';
+      refId: string;
+      quantityInput: string;
+      unit: InventoryInputUnit;
+    }>
   >([]);
-  const [recLineIngId, setRecLineIngId] = useState('');
+  const [recLineSelection, setRecLineSelection] = useState('');
   const [recLineQty, setRecLineQty] = useState('150');
   const [recLineUnit, setRecLineUnit] = useState<InventoryInputUnit>('g');
+
+  // Creador de subrecetas
+  const [subName, setSubName] = useState('');
+  const [subYieldQty, setSubYieldQty] = useState('1000');
+  const [subYieldUnit, setSubYieldUnit] = useState<InventoryBaseUnit>('g');
+  const [subYieldPct, setSubYieldPct] = useState('100');
+  const [subLineIngId, setSubLineIngId] = useState('');
+  const [subLineQty, setSubLineQty] = useState('200');
+  const [subLineUnit, setSubLineUnit] = useState<InventoryInputUnit>('g');
+  const [subLines, setSubLines] = useState<
+    Array<{ ingredientId: string; quantityInput: string; unit: InventoryInputUnit }>
+  >([]);
 
   // Conteo físico / Merma / Traspaso
   const [opIngId, setOpIngId] = useState('');
@@ -140,7 +157,10 @@ export default function InventarioRecetasPage() {
 
     setOpIngId((prev) => prev || res.ingredients[0]?.id || '');
     setPurIngId((prev) => prev || res.ingredients[0]?.id || '');
-    setRecLineIngId((prev) => prev || res.ingredients[0]?.id || '');
+    setRecLineSelection((prev) =>
+      prev || (res.ingredients[0]?.id ? `ing:${res.ingredients[0].id}` : ''),
+    );
+    setSubLineIngId((prev) => prev || res.ingredients[0]?.id || '');
     setPurSupplierId((prev) => prev || res.suppliers[0]?.id || '');
     const customCats = res.ingredients
       .map((i) => i.category?.trim())
@@ -232,31 +252,71 @@ export default function InventarioRecetasPage() {
     setNotice(`Categoría de insumos "${clean}" agregada.`);
   };
 
+  // Agrupar ingredientes por categoría para los menús desplegables
+  const ingredientsByCategory = (() => {
+    const map = new Map<string, InventoryIngredient[]>();
+    for (const ing of ingredients) {
+      const cat = ing.category?.trim() || 'General';
+      const arr = map.get(cat) ?? [];
+      arr.push(ing);
+      map.set(cat, arr);
+    }
+    return Array.from(map.entries());
+  })();
+
+  const computeSubRecipeTotalCostCents = (sub: SubRecipe): number => {
+    let raw = 0;
+    for (const l of sub.lines) {
+      if (l.kind === 'ingredient') {
+        const ing = ingredients.find((i) => i.id === l.refId);
+        if (!ing) continue;
+        const divisor = ing.baseUnit === 'pza' ? 1 : 1000;
+        raw += Math.round((ing.avgCostPerMajorUnitCents * l.quantityBase) / divisor);
+      }
+    }
+    const yPct = Math.min(100, Math.max(1, sub.yieldPercent || 100));
+    return Math.round((raw * 100) / yPct);
+  };
+
   const handleAddRecipeLine = () => {
-    if (!recLineIngId) return;
+    if (!recLineSelection) return;
     const qty = Number.parseFloat(recLineQty) || 0;
     if (qty <= 0) {
-      setError('La cantidad del ingrediente en la receta debe ser mayor a 0.');
+      setError('La cantidad del insumo en la receta debe ser mayor a 0.');
       return;
     }
+    const isSub = recLineSelection.startsWith('sub:');
+    const refId = recLineSelection.replace(/^(ing:|sub:)/, '');
     setError(null);
     setRecLines((prev) => [
       ...prev,
-      { ingredientId: recLineIngId, quantityInput: recLineQty, unit: recLineUnit },
+      {
+        kind: isSub ? 'subrecipe' : 'ingredient',
+        refId,
+        quantityInput: recLineQty,
+        unit: recLineUnit,
+      },
     ]);
   };
 
   const computeRecipeDraftLineCostCents = (line: {
-    ingredientId: string;
+    kind: 'ingredient' | 'subrecipe';
+    refId: string;
     quantityInput: string;
     unit: InventoryInputUnit;
   }): number => {
-    const ing = ingredients.find((i) => i.id === line.ingredientId);
-    if (!ing) return 0;
     const { baseQty } = convertToBaseUnit(
       Number.parseFloat(line.quantityInput) || 0,
       line.unit,
     );
+    if (line.kind === 'subrecipe') {
+      const sub = subRecipes.find((s) => s.id === line.refId);
+      if (!sub || sub.yieldBaseQty <= 0) return 0;
+      const subTotalCents = computeSubRecipeTotalCostCents(sub);
+      return Math.round((subTotalCents * baseQty) / sub.yieldBaseQty);
+    }
+    const ing = ingredients.find((i) => i.id === line.refId);
+    if (!ing) return 0;
     const divisor = ing.baseUnit === 'pza' ? 1 : 1000;
     return Math.round((ing.avgCostPerMajorUnitCents * baseQty) / divisor);
   };
@@ -270,11 +330,82 @@ export default function InventarioRecetasPage() {
     return Math.round((rawSum * 100) / yieldPct);
   })();
 
+  const handleAddSubRecipeLine = () => {
+    if (!subLineIngId) return;
+    const qty = Number.parseFloat(subLineQty) || 0;
+    if (qty <= 0) {
+      setError('La cantidad del insumo en la subreceta debe ser mayor a 0.');
+      return;
+    }
+    setError(null);
+    setSubLines((prev) => [
+      ...prev,
+      { ingredientId: subLineIngId, quantityInput: subLineQty, unit: subLineUnit },
+    ]);
+  };
+
+  const subDraftTotalCostCents = (() => {
+    const raw = subLines.reduce((sum, l) => {
+      const ing = ingredients.find((i) => i.id === l.ingredientId);
+      if (!ing) return sum;
+      const { baseQty } = convertToBaseUnit(
+        Number.parseFloat(l.quantityInput) || 0,
+        l.unit,
+      );
+      const divisor = ing.baseUnit === 'pza' ? 1 : 1000;
+      return sum + Math.round((ing.avgCostPerMajorUnitCents * baseQty) / divisor);
+    }, 0);
+    const yPct = Math.min(100, Math.max(1, Number.parseFloat(subYieldPct) || 100));
+    return Math.round((raw * 100) / yPct);
+  })();
+
+  const handleSaveSubRecipe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId) return;
+    if (subName.trim().length < 2) {
+      setError('Escribe un nombre válido para la subreceta.');
+      return;
+    }
+    if (subLines.length === 0) {
+      setError('Agrega al menos un ingrediente a la subreceta.');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const lines = subLines.map((l) => {
+        const { baseQty } = convertToBaseUnit(
+          Number.parseFloat(l.quantityInput) || 0,
+          l.unit,
+        );
+        return { kind: 'ingredient' as const, refId: l.ingredientId, quantityBase: baseQty };
+      });
+      await apiClient.saveSubRecipe(branchId, {
+        name: subName.trim(),
+        yieldBaseQty: Math.max(1, Number.parseFloat(subYieldQty) || 1000),
+        yieldUnit: subYieldUnit,
+        yieldPercent: Number.parseFloat(subYieldPct) || 100,
+        lines,
+      });
+      setSubName('');
+      setSubLines([]);
+      await loadAll(branchId);
+      setNotice(
+        'Subreceta guardada. Ya aparece disponible dentro del menú de insumos al crear recetas de productos.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar la subreceta.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSaveRecipe = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!branchId) return;
     if (recLines.length === 0) {
-      setError('Agrega al menos un ingrediente a la receta.');
+      setError('Agrega al menos un ingrediente o subreceta.');
       return;
     }
     const targetName =
@@ -294,7 +425,7 @@ export default function InventarioRecetasPage() {
           Number.parseFloat(l.quantityInput) || 0,
           l.unit,
         );
-        return { kind: 'ingredient' as const, refId: l.ingredientId, quantityBase: baseQty };
+        return { kind: l.kind, refId: l.refId, quantityBase: baseQty };
       });
       const res = await apiClient.saveProductRecipe(branchId, recTargetProductId, {
         recipeName: targetName,
@@ -991,27 +1122,47 @@ export default function InventarioRecetasPage() {
 
                 <div className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-3">
                   <div className="mb-1.5 text-[11px] font-bold text-[#162A32]">
-                    Agregar insumos requeridos para 1 porción:
+                    Agregar insumos o subrecetas requeridos para 1 porción:
                   </div>
                   <div className="grid grid-cols-12 gap-1.5">
                     <select
-                      value={recLineIngId}
+                      value={recLineSelection}
                       onChange={(e) => {
-                        const nextId = e.target.value;
-                        setRecLineIngId(nextId);
-                        const found = ingredients.find((i) => i.id === nextId);
-                        if (found) setRecLineUnit(found.baseUnit);
+                        const val = e.target.value;
+                        setRecLineSelection(val);
+                        if (val.startsWith('sub:')) {
+                          const s = subRecipes.find((sr) => sr.id === val.slice(4));
+                          if (s) setRecLineUnit(s.yieldUnit);
+                        } else if (val.startsWith('ing:')) {
+                          const found = ingredients.find((i) => i.id === val.slice(4));
+                          if (found) setRecLineUnit(found.baseUnit);
+                        }
                       }}
                       className="col-span-5 h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
                     >
-                      {ingredients.length === 0 ? (
-                        <option value="">Crea insumos primero</option>
+                      {ingredients.length === 0 && subRecipes.length === 0 ? (
+                        <option value="">Crea insumos o subrecetas primero</option>
                       ) : (
-                        ingredients.map((i) => (
-                          <option key={i.id} value={i.id}>
-                            {i.name} ({i.baseUnit})
-                          </option>
-                        ))
+                        <>
+                          {ingredientsByCategory.map(([cat, list]) => (
+                            <optgroup key={cat} label={cat}>
+                              {list.map((i) => (
+                                <option key={i.id} value={`ing:${i.id}`}>
+                                  {i.name} ({i.baseUnit})
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                          {subRecipes.length > 0 && (
+                            <optgroup label="Subrecetas">
+                              {subRecipes.map((s) => (
+                                <option key={s.id} value={`sub:${s.id}`}>
+                                  [Subreceta] {s.name} ({s.yieldUnit})
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                        </>
                       )}
                     </select>
                     <input
@@ -1020,7 +1171,7 @@ export default function InventarioRecetasPage() {
                       min="0.01"
                       value={recLineQty}
                       onChange={(e) => setRecLineQty(e.target.value)}
-                      placeholder="Cant."
+                      placeholder="Cant. (ej. 0.5)"
                       className="col-span-3 h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 font-mono text-xs font-bold"
                     />
                     <select
@@ -1037,7 +1188,7 @@ export default function InventarioRecetasPage() {
                     <button
                       type="button"
                       onClick={handleAddRecipeLine}
-                      disabled={!recLineIngId}
+                      disabled={!recLineSelection}
                       className="col-span-2 h-9 rounded-lg bg-[#103D40] text-xs font-bold text-white disabled:opacity-50"
                     >
                       + Insumo
@@ -1047,16 +1198,18 @@ export default function InventarioRecetasPage() {
                   {recLines.length > 0 && (
                     <ul className="mt-2.5 space-y-1 text-xs">
                       {recLines.map((l, idx) => {
-                        const ing = ingredients.find((i) => i.id === l.ingredientId);
+                        const label =
+                          l.kind === 'subrecipe'
+                            ? `[Subreceta] ${subRecipes.find((s) => s.id === l.refId)?.name ?? l.refId}`
+                            : (ingredients.find((i) => i.id === l.refId)?.name ?? l.refId);
                         const lineCost = computeRecipeDraftLineCostCents(l);
                         return (
                           <li
-                            key={`${l.ingredientId}-${idx}`}
+                            key={`${l.kind}-${l.refId}-${idx}`}
                             className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5"
                           >
                             <span>
-                              <strong>{ing?.name ?? l.ingredientId}</strong> · {l.quantityInput}{' '}
-                              {l.unit}
+                              <strong>{label}</strong> · {l.quantityInput} {l.unit}
                             </span>
                             <div className="flex items-center gap-2">
                               <span className="font-mono font-bold text-[#103D40]">
@@ -1148,6 +1301,15 @@ export default function InventarioRecetasPage() {
                       </div>
                       <ul className="mt-1.5 list-disc pl-4 text-[11px] text-[#162A32]">
                         {rec.lines.map((l, idx) => {
+                          if (l.kind === 'subrecipe') {
+                            const sr = subRecipes.find((s) => s.id === l.refId);
+                            return (
+                              <li key={idx}>
+                                [Subreceta] {sr?.name ?? l.refId}: {l.quantityBase}{' '}
+                                {sr?.yieldUnit ?? ''}
+                              </li>
+                            );
+                          }
                           const ing = ingredients.find((i) => i.id === l.refId);
                           return (
                             <li key={idx}>
@@ -1161,17 +1323,172 @@ export default function InventarioRecetasPage() {
                 })}
               </div>
 
-              <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-white p-4">
+              <div className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4">
                 <h2 className="text-sm font-extrabold text-[#162A32]">
                   Subrecetas sin ciclos ({subRecipes.length})
                 </h2>
+
+                <form
+                  onSubmit={(e) => void handleSaveSubRecipe(e)}
+                  className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3"
+                >
+                  <div className="text-xs font-bold text-[#103D40]">
+                    Nueva subreceta (ej. Salsa Tampico, Arroz Avinagrado)
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      required
+                      value={subName}
+                      onChange={(e) => setSubName(e.target.value)}
+                      placeholder="Nombre subreceta *"
+                      className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs sm:col-span-3"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="1"
+                      value={subYieldQty}
+                      onChange={(e) => setSubYieldQty(e.target.value)}
+                      placeholder="Rinde (ej. 1000)"
+                      className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
+                    />
+                    <select
+                      value={subYieldUnit}
+                      onChange={(e) => setSubYieldUnit(e.target.value as InventoryBaseUnit)}
+                      className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
+                    >
+                      <option value="g">Gramos (g)</option>
+                      <option value="ml">Mililitros (ml)</option>
+                      <option value="pza">Piezas (pza)</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      value={subYieldPct}
+                      onChange={(e) => setSubYieldPct(e.target.value)}
+                      placeholder="Rend. %"
+                      title="Rendimiento %"
+                      className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-12 gap-1.5">
+                    <select
+                      value={subLineIngId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setSubLineIngId(nextId);
+                        const found = ingredients.find((i) => i.id === nextId);
+                        if (found) setSubLineUnit(found.baseUnit);
+                      }}
+                      className="col-span-5 h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
+                    >
+                      {ingredients.length === 0 ? (
+                        <option value="">Crea insumos primero</option>
+                      ) : (
+                        ingredientsByCategory.map(([cat, list]) => (
+                          <optgroup key={cat} label={cat}>
+                            {list.map((i) => (
+                              <option key={i.id} value={i.id}>
+                                {i.name} ({i.baseUnit})
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))
+                      )}
+                    </select>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      value={subLineQty}
+                      onChange={(e) => setSubLineQty(e.target.value)}
+                      placeholder="Cant."
+                      className="col-span-3 h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 font-mono text-xs font-bold"
+                    />
+                    <select
+                      value={subLineUnit}
+                      onChange={(e) => setSubLineUnit(e.target.value as InventoryInputUnit)}
+                      className="col-span-2 h-9 rounded-lg border border-[#DFE5E8] bg-white px-1 text-xs"
+                    >
+                      <option value="g">g</option>
+                      <option value="kg">kg</option>
+                      <option value="ml">ml</option>
+                      <option value="L">L</option>
+                      <option value="pza">pza</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleAddSubRecipeLine}
+                      disabled={!subLineIngId}
+                      className="col-span-2 h-9 rounded-lg bg-[#103D40] text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      + Insumo
+                    </button>
+                  </div>
+
+                  {subLines.length > 0 && (
+                    <ul className="space-y-1 text-xs">
+                      {subLines.map((l, idx) => {
+                        const ing = ingredients.find((i) => i.id === l.ingredientId);
+                        return (
+                          <li
+                            key={`${l.ingredientId}-${idx}`}
+                            className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1"
+                          >
+                            <span>
+                              <strong>{ing?.name ?? l.ingredientId}</strong> · {l.quantityInput}{' '}
+                              {l.unit}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSubLines((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-[11px] font-bold text-red-700"
+                            >
+                              Quitar
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#48606A]">
+                      Costo total subreceta:{' '}
+                      <strong className="font-mono text-[#103D40]">
+                        {formatMxn(subDraftTotalCostCents)}
+                      </strong>
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={busy || subLines.length === 0}
+                      className="h-9 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      Guardar subreceta
+                    </button>
+                  </div>
+                </form>
+
                 {subRecipes.map((s) => (
                   <div
                     key={s.id}
                     className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-2.5 text-xs"
                   >
-                    <strong>{s.name}</strong> · Rinde{' '}
-                    {formatBaseQuantity(s.yieldBaseQty, s.yieldUnit)} ({s.yieldPercent}%)
+                    <div className="flex items-center justify-between gap-2">
+                      <strong>{s.name}</strong>
+                      <span className="font-mono font-bold text-[#103D40]">
+                        {formatMxn(computeSubRecipeTotalCostCents(s))}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#48606A]">
+                      Rinde {formatBaseQuantity(s.yieldBaseQty, s.yieldUnit)} ({s.yieldPercent}
+                      %) · {s.lines.length} insumo(s)
+                    </div>
                   </div>
                 ))}
               </div>
