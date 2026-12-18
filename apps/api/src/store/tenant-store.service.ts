@@ -92,6 +92,11 @@ export class TenantStoreService {
             driversByBranch: parsed.driversByBranch ?? seed.driversByBranch,
             deliveryAssignmentsByBranch: parsed.deliveryAssignmentsByBranch ?? {},
             orderTrackingByToken: parsed.orderTrackingByToken ?? {},
+            whatsappConfigByBranch:
+              parsed.whatsappConfigByBranch ?? seed.whatsappConfigByBranch,
+            whatsappConversationsByBranch: parsed.whatsappConversationsByBranch ?? {},
+            aiUsageMetricsByBranch: parsed.aiUsageMetricsByBranch ?? {},
+            processedWhatsappEventIds: parsed.processedWhatsappEventIds ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

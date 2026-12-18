@@ -22,6 +22,7 @@ import {
   List,
   LogOut,
   MapPin,
+  MessageSquare,
   Package,
   Pencil,
   Plus,
@@ -923,6 +924,19 @@ export function FloorWorkspace({
                         aria-hidden="true"
                       />
                       {!sidebarCollapsed && <span>Tienda, QR y reparto</span>}
+                    </Link>
+                    <Link
+                      href="/operacion/whatsapp-ia"
+                      title="WhatsApp y agentes de IA"
+                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                        sidebarCollapsed ? 'justify-center px-0' : ''
+                      }`}
+                    >
+                      <MessageSquare
+                        className="h-5 w-5 shrink-0 text-[#48606A]"
+                        aria-hidden="true"
+                      />
+                      {!sidebarCollapsed && <span>WhatsApp e IA</span>}
                     </Link>
                   </>
                 )}

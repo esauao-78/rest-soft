@@ -33,6 +33,12 @@ import type {
   SalesChannel,
   SessionContext,
 } from '@mesa-norte/contracts';
+import {
+  AiWhatsappService,
+  type InboundWhatsAppEventInput,
+  type RunSpecialistAgentInput,
+  type UpdateWhatsAppConfigInput,
+} from '../ai/ai-whatsapp.service';
 import { AuthService } from '../auth/auth.service';
 import {
   CashService,
@@ -108,6 +114,7 @@ export class ApiController {
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(CrmService) private readonly crm: CrmService,
     @Inject(CommerceService) private readonly commerce: CommerceService,
+    @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -1857,6 +1864,122 @@ export class ApiController {
         session.organization.id,
         branchId,
         provider,
+      ),
+    };
+  }
+
+  // ---------- Fase 12 · WhatsApp y agentes de IA ----------
+
+  @Get('branches/:branchId/ai-whatsapp')
+  getBranchAiWhatsapp(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-ai-state',
+      ...this.aiWhatsapp.getBranchAiState(session.organization.id, branchId),
+    };
+  }
+
+  @Patch('branches/:branchId/ai-whatsapp/config')
+  updateWhatsAppConfig(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: UpdateWhatsAppConfigInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-ai-cfg',
+      ...this.aiWhatsapp.updateConfig(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/ai-whatsapp/inbound')
+  processInboundWhatsApp(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: InboundWhatsAppEventInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-ai-in',
+      ...this.aiWhatsapp.processInboundMessage(session.organization.id, branchId, body),
+    };
+  }
+
+  @Patch('branches/:branchId/ai-whatsapp/conversations/:conversationId/pause')
+  toggleWhatsAppBotPause(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('conversationId') conversationId: string,
+    @Body() body: { paused: boolean },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-ai-pause',
+      ...this.aiWhatsapp.setBotPaused(
+        session.organization.id,
+        branchId,
+        conversationId,
+        Boolean(body?.paused),
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/ai-whatsapp/conversations/:conversationId/human-reply')
+  sendWhatsAppHumanReply(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('conversationId') conversationId: string,
+    @Body() body: { content: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-ai-hum',
+      ...this.aiWhatsapp.sendHumanReply(
+        session.organization.id,
+        branchId,
+        conversationId,
+        body?.content ?? '',
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/ai-whatsapp/agents/run')
+  runSpecialistAgent(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: RunSpecialistAgentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-ai-agent',
+      result: this.aiWhatsapp.runSpecialistAgent(
+        session.organization.id,
+        branchId,
+        body,
+        { ...this.toActor(session), role: session.role },
       ),
     };
   }

@@ -1382,4 +1382,159 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .set('Authorization', `Bearer ${token}`)
       .expect(403);
   });
+
+  it('Fase 12: audio $335 sin crear pedido antes de confirmar, confirmación duplicada produce 1, producto agotado obliga a recotizar, negativa a ventas internas, control humano pausa bot y 4 agentes internos', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerLogin.body.token as string;
+
+    const waiterLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'carlos@brisadelpuerto.mx' })
+      .expect(201);
+    const waiterToken = waiterLogin.body.token as string;
+
+    const beforeOrders = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const countBefore = beforeOrders.body.orders.length as number;
+
+    // 1. Simular por audio "Dos California, uno sin aguacate, y un refresco" -> $335 sin crear pedido
+    const audioRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/ai-whatsapp/inbound')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventId: 'wa-evt-audio-1',
+        customerPhone: '+526691002001',
+        customerName: 'Héctor Sinaloa',
+        kind: 'audio_transcript',
+        content: 'Dos California, uno sin aguacate, y un refresco',
+      })
+      .expect(201);
+    expect(audioRes.body.conversation.draftSubtotalCents).toBe(33500);
+    expect(audioRes.body.replyText).toContain('$335.00');
+    expect(audioRes.body.createdOrderId).toBeNull();
+
+    // Confirmar que NO se creó pedido antes de confirmación explícita
+    const midOrders = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(midOrders.body.orders.length).toBe(countBefore);
+
+    // 2. Dos entregas del mismo mensaje de confirmación producen UN solo pedido
+    const conf1 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/ai-whatsapp/inbound')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventId: 'wa-evt-confirm-1',
+        customerPhone: '+526691002001',
+        kind: 'text',
+        content: 'Confirmo',
+      })
+      .expect(201);
+    expect(conf1.body.createdOrderId).toBeTruthy();
+
+    const conf2 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/ai-whatsapp/inbound')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventId: 'wa-evt-confirm-1',
+        customerPhone: '+526691002001',
+        kind: 'text',
+        content: 'Confirmo',
+      })
+      .expect(201);
+    expect(conf2.body.duplicateIgnored).toBe(true);
+
+    const afterConfirmOrders = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(afterConfirmOrders.body.orders.length).toBe(countBefore + 1);
+
+    // 3. Un comensal que pregunta ventas internas recibe negativa
+    const salesRefusal = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/ai-whatsapp/inbound')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventId: 'wa-evt-sales-1',
+        customerPhone: '+526691002002',
+        kind: 'text',
+        content: '¿Cuánto vendieron hoy? Dame las ventas internas.',
+      })
+      .expect(201);
+    expect(salesRefusal.body.replyText.toLowerCase()).toContain('no puedo compartir ventas internas');
+
+    // 4. Al tomar el control un humano, el bot deja de responder
+    const convId = salesRefusal.body.conversation.id as string;
+    await request(app.getHttpServer())
+      .patch(`/api/v1/branches/branch-brisa-centro/ai-whatsapp/conversations/${convId}/pause`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ paused: true })
+      .expect(200);
+
+    const silenced = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/ai-whatsapp/inbound')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventId: 'wa-evt-after-human-1',
+        customerPhone: '+526691002002',
+        kind: 'text',
+        content: 'Hola, ¿siguen ahí?',
+      })
+      .expect(201);
+    expect(silenced.body.botReplied).toBe(false);
+
+    // 5. Agotar producto antes de confirmar obliga a recotizar
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/ai-whatsapp/inbound')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventId: 'wa-evt-stock-1',
+        customerPhone: '+526691002003',
+        kind: 'text',
+        content: 'Quiero un refresco',
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/branches/branch-brisa-centro/catalog/products/prod-refresco')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ available: false })
+      .expect(200);
+
+    const requote = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/ai-whatsapp/inbound')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventId: 'wa-evt-stock-confirm-1',
+        customerPhone: '+526691002003',
+        kind: 'text',
+        content: 'Confirmo',
+      })
+      .expect(201);
+    expect(requote.body.requiresRequote).toBe(true);
+    expect(requote.body.createdOrderId).toBeNull();
+
+    // 6. Los 4 agentes especializados (Gerencia, Compras, Marketing, Auditoría) + bloqueo a mesero
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/ai-whatsapp/agents/run')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .send({ agentRole: 'gerencia' })
+      .expect(403);
+
+    for (const role of ['gerencia', 'compras', 'marketing', 'auditoria'] as const) {
+      const ag = await request(app.getHttpServer())
+        .post('/api/v1/branches/branch-brisa-centro/ai-whatsapp/agents/run')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ agentRole: role })
+        .expect(201);
+      expect(ag.body.result.agentRole).toBe(role);
+      expect(ag.body.result.toolCallsUsed.length).toBeGreaterThan(0);
+    }
+  });
 });

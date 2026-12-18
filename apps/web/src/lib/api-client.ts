@@ -1,4 +1,6 @@
 import type {
+  AiAgentRole,
+  AiUsageMetric,
   ApiErrorBody,
   AppliedBenefit,
   AuditLogEntry,
@@ -37,6 +39,7 @@ import type {
   KdsTicket,
   KdsTicketStatus,
   KitchenTicket,
+  LlmProviderKind,
   LoyaltyLedgerType,
   LoyaltyPointEntry,
   MemberRecord,
@@ -70,6 +73,7 @@ import type {
   SaleTicketView,
   SalesChannel,
   SessionContext,
+  SpecialistAgentResponse,
   SplitPart,
   StorefrontConfig,
   StorefrontQuoteResponse,
@@ -78,6 +82,9 @@ import type {
   TableQrSession,
   TestAccountSummary,
   WaiterNotification,
+  WhatsAppBotConfig,
+  WhatsAppConversation,
+  WhatsAppProviderKind,
 } from '@mesa-norte/contracts';
 
 const API_BASE =
@@ -1345,6 +1352,90 @@ export const apiClient = {
   assignDriver(branchId: string, payload: { orderId: string; driverId: string }) {
     return apiFetch<{ requestId: string; assignment: DeliveryAssignmentRecord }>(
       `/branches/${encodeURIComponent(branchId)}/commerce/assign`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  // Fase 12 · WhatsApp y Agentes de IA
+  getBranchAiWhatsapp(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      branchId: string;
+      config: WhatsAppBotConfig;
+      conversations: WhatsAppConversation[];
+      metrics: AiUsageMetric[];
+    }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp`);
+  },
+
+  updateWhatsAppConfig(
+    branchId: string,
+    payload: {
+      whatsappProvider?: WhatsAppProviderKind;
+      llmProvider?: LlmProviderKind;
+      phoneNumber?: string;
+      rawSecret?: string;
+      scheduleLabel?: string;
+      personality?: string;
+      monthlyBudgetCents?: number;
+      dailyMessageLimit?: number;
+    },
+  ) {
+    return apiFetch<{ requestId: string; config: WhatsAppBotConfig }>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/config`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  sendInboundWhatsApp(
+    branchId: string,
+    payload: {
+      eventId: string;
+      customerPhone: string;
+      customerName?: string;
+      kind: 'text' | 'audio_transcript' | 'image_receipt';
+      content: string;
+      simulateProviderFailure?: boolean;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      duplicateIgnored: boolean;
+      botReplied: boolean;
+      handedOffToHuman: boolean;
+      conversation: WhatsAppConversation;
+      replyText: string | null;
+      createdOrderId: string | null;
+      requiresRequote: boolean;
+    }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp/inbound`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  toggleWhatsAppBotPause(branchId: string, conversationId: string, paused: boolean) {
+    return apiFetch<{ requestId: string; conversation: WhatsAppConversation }>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/conversations/${encodeURIComponent(conversationId)}/pause`,
+      { method: 'PATCH', body: JSON.stringify({ paused }) },
+    );
+  },
+
+  sendWhatsAppHumanReply(branchId: string, conversationId: string, content: string) {
+    return apiFetch<{ requestId: string; conversation: WhatsAppConversation }>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/conversations/${encodeURIComponent(conversationId)}/human-reply`,
+      { method: 'POST', body: JSON.stringify({ content }) },
+    );
+  },
+
+  runSpecialistAgent(
+    branchId: string,
+    payload: {
+      agentRole: Exclude<AiAgentRole, 'recepcion'>;
+      prompt?: string;
+      invoiceDocumentSample?: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; result: SpecialistAgentResponse }>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/agents/run`,
       { method: 'POST', body: JSON.stringify(payload) },
     );
   },

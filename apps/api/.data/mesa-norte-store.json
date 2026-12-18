@@ -275,15 +275,15 @@
           "size": "mediana",
           "gridCol": 1,
           "gridRow": 1,
-          "status": "ocupada",
-          "guests": 4,
-          "waiterName": "Ana Beltrán",
-          "elapsedMinutes": 1,
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
           "orderItems": [],
           "discountCents": 0,
           "tipCents": 0,
           "reservation": null,
-          "updatedAt": "2026-12-18T03:20:16.233Z"
+          "updatedAt": "2026-12-16T23:30:00.000Z"
         },
         {
           "id": "brisa-centro-mesa-2",
@@ -1385,19 +1385,18 @@
   "ordersByBranch": {
     "branch-brisa-centro": [
       {
-        "id": "ord-mxsf8dwy-vkf",
-        "folio": "MN-0003",
+        "id": "ord-mxsgbhtl-oob",
+        "folio": "MN-0002",
         "organizationId": "org-brisa",
         "branchId": "branch-brisa-centro",
-        "channel": "domicilio",
+        "channel": "para_llevar",
         "tableId": null,
         "tableNumber": null,
         "guests": 1,
-        "waiterName": "Tienda en línea",
+        "waiterName": "Agente Recepción WhatsApp",
         "customer": {
-          "name": "Camila Tirado",
-          "phone": "669-555-0199",
-          "address": "Av. Olas Altas 120 (CP 82000)"
+          "name": "Héctor Sinaloa",
+          "phone": "+526691002001"
         },
         "version": 1,
         "elaborationStatus": "enviado",
@@ -1405,17 +1404,49 @@
         "roundsSent": 1,
         "items": [
           {
-            "id": "line-mxsf8dwy-1-9fy",
+            "id": "line-mxsgbhtl-1-x6w",
             "productId": "prod-california",
             "name": "California",
-            "unitPriceCents": 19500,
-            "quantity": 2,
+            "unitPriceCents": 15000,
+            "quantity": 1,
             "note": "",
             "prepAreaName": "Barra Fría / Sushi",
             "isDraft": false,
             "roundNumber": 1,
             "elaborationStatus": "enviado",
-            "sentAt": "2026-12-18T03:21:05.650Z",
+            "sentAt": "2026-12-18T03:51:30.297Z",
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          },
+          {
+            "id": "line-mxsgbhtl-2-fkz",
+            "productId": "prod-california",
+            "name": "California",
+            "unitPriceCents": 15000,
+            "quantity": 1,
+            "note": "Sin aguacate",
+            "prepAreaName": "Barra Fría / Sushi",
+            "isDraft": false,
+            "roundNumber": 1,
+            "elaborationStatus": "enviado",
+            "sentAt": "2026-12-18T03:51:30.297Z",
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          },
+          {
+            "id": "line-mxsgbhtl-3-6h5",
+            "productId": "prod-refresco",
+            "name": "Refresco",
+            "unitPriceCents": 3500,
+            "quantity": 1,
+            "note": "",
+            "prepAreaName": "Barra de Bebidas",
+            "isDraft": false,
+            "roundNumber": 1,
+            "elaborationStatus": "enviado",
+            "sentAt": "2026-12-18T03:51:30.297Z",
             "canceledAt": null,
             "cancelReason": null,
             "canceledBy": null
@@ -1423,54 +1454,56 @@
         ],
         "kitchenTickets": [
           {
-            "id": "tkt-MN-0003-r1-1",
+            "id": "tkt-MN-0002-r1-1",
             "organizationId": "org-brisa",
             "branchId": "branch-brisa-centro",
-            "orderId": "ord-mxsf8dwy-vkf",
-            "channel": "domicilio",
+            "orderId": "ord-mxsgbhtl-oob",
+            "channel": "para_llevar",
             "tableNumber": null,
             "roundNumber": 1,
             "stationName": "Barra Fría / Sushi",
             "items": [
               {
-                "lineItemId": "line-mxsf8dwy-1-9fy",
+                "lineItemId": "line-mxsgbhtl-1-x6w",
                 "name": "California",
-                "quantity": 2,
+                "quantity": 1,
+                "note": ""
+              },
+              {
+                "lineItemId": "line-mxsgbhtl-2-fkz",
+                "name": "California",
+                "quantity": 1,
+                "note": "Sin aguacate"
+              }
+            ],
+            "createdBy": "Agente Recepción WhatsApp",
+            "createdAt": "2026-12-18T03:51:30.297Z"
+          },
+          {
+            "id": "tkt-MN-0002-r1-2",
+            "organizationId": "org-brisa",
+            "branchId": "branch-brisa-centro",
+            "orderId": "ord-mxsgbhtl-oob",
+            "channel": "para_llevar",
+            "tableNumber": null,
+            "roundNumber": 1,
+            "stationName": "Barra de Bebidas",
+            "items": [
+              {
+                "lineItemId": "line-mxsgbhtl-3-6h5",
+                "name": "Refresco",
+                "quantity": 1,
                 "note": ""
               }
             ],
-            "createdBy": "Tienda en línea",
-            "createdAt": "2026-12-18T03:21:05.650Z"
+            "createdBy": "Agente Recepción WhatsApp",
+            "createdAt": "2026-12-18T03:51:30.297Z"
           }
         ],
         "corrections": [],
         "discountCents": 0,
-        "createdAt": "2026-12-18T03:21:05.649Z",
-        "updatedAt": "2026-12-18T03:21:05.649Z"
-      },
-      {
-        "id": "ord-mxsf7bs9-g59",
-        "folio": "MN-0002",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "channel": "mesa",
-        "tableId": "brisa-centro-mesa-1",
-        "tableNumber": 1,
-        "guests": 4,
-        "waiterName": "Ana Beltrán",
-        "customer": {
-          "name": "Sofía Mendoza"
-        },
-        "version": 1,
-        "elaborationStatus": "borrador",
-        "paymentStatus": "pendiente",
-        "roundsSent": 0,
-        "items": [],
-        "kitchenTickets": [],
-        "corrections": [],
-        "discountCents": 0,
-        "createdAt": "2026-12-18T03:20:16.233Z",
-        "updatedAt": "2026-12-18T03:20:16.233Z"
+        "createdAt": "2026-12-18T03:51:30.296Z",
+        "updatedAt": "2026-12-18T03:51:30.296Z"
       },
       {
         "id": "ord-brisa-m3",
@@ -1546,23 +1579,22 @@
     ]
   },
   "idempotencyStore": {
-    "org-brisa::create_order:branch-brisa-centro::sf-1797564065639": {
-      "requestHash": "b9fb67a395abc13d4b5ee0d1fe14ecbb43766e15e854fb9c918a041359918dc5",
+    "org-brisa::create_order:branch-brisa-centro::wa-confirm-wconv-mxsgbhao-uwo-confirm-fixed-+526691002001": {
+      "requestHash": "07d313f2af89aa007f0398d2f534268c8c29078419dbd802dbb919e2e352e4da",
       "response": {
         "order": {
-          "id": "ord-mxsf8dwy-vkf",
-          "folio": "MN-0003",
+          "id": "ord-mxsgbhtl-oob",
+          "folio": "MN-0002",
           "organizationId": "org-brisa",
           "branchId": "branch-brisa-centro",
-          "channel": "domicilio",
+          "channel": "para_llevar",
           "tableId": null,
           "tableNumber": null,
           "guests": 1,
-          "waiterName": "Tienda en línea",
+          "waiterName": "Agente Recepción WhatsApp",
           "customer": {
-            "name": "Camila Tirado",
-            "phone": "669-555-0199",
-            "address": "Av. Olas Altas 120 (CP 82000)"
+            "name": "Héctor Sinaloa",
+            "phone": "+526691002001"
           },
           "version": 1,
           "elaborationStatus": "enviado",
@@ -1570,17 +1602,49 @@
           "roundsSent": 1,
           "items": [
             {
-              "id": "line-mxsf8dwy-1-9fy",
+              "id": "line-mxsgbhtl-1-x6w",
               "productId": "prod-california",
               "name": "California",
-              "unitPriceCents": 19500,
-              "quantity": 2,
+              "unitPriceCents": 15000,
+              "quantity": 1,
               "note": "",
               "prepAreaName": "Barra Fría / Sushi",
               "isDraft": false,
               "roundNumber": 1,
               "elaborationStatus": "enviado",
-              "sentAt": "2026-12-18T03:21:05.650Z",
+              "sentAt": "2026-12-18T03:51:30.297Z",
+              "canceledAt": null,
+              "cancelReason": null,
+              "canceledBy": null
+            },
+            {
+              "id": "line-mxsgbhtl-2-fkz",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "Sin aguacate",
+              "prepAreaName": "Barra Fría / Sushi",
+              "isDraft": false,
+              "roundNumber": 1,
+              "elaborationStatus": "enviado",
+              "sentAt": "2026-12-18T03:51:30.297Z",
+              "canceledAt": null,
+              "cancelReason": null,
+              "canceledBy": null
+            },
+            {
+              "id": "line-mxsgbhtl-3-6h5",
+              "productId": "prod-refresco",
+              "name": "Refresco",
+              "unitPriceCents": 3500,
+              "quantity": 1,
+              "note": "",
+              "prepAreaName": "Barra de Bebidas",
+              "isDraft": false,
+              "roundNumber": 1,
+              "elaborationStatus": "enviado",
+              "sentAt": "2026-12-18T03:51:30.297Z",
               "canceledAt": null,
               "cancelReason": null,
               "canceledBy": null
@@ -1588,51 +1652,103 @@
           ],
           "kitchenTickets": [
             {
-              "id": "tkt-MN-0003-r1-1",
+              "id": "tkt-MN-0002-r1-1",
               "organizationId": "org-brisa",
               "branchId": "branch-brisa-centro",
-              "orderId": "ord-mxsf8dwy-vkf",
-              "channel": "domicilio",
+              "orderId": "ord-mxsgbhtl-oob",
+              "channel": "para_llevar",
               "tableNumber": null,
               "roundNumber": 1,
               "stationName": "Barra Fría / Sushi",
               "items": [
                 {
-                  "lineItemId": "line-mxsf8dwy-1-9fy",
+                  "lineItemId": "line-mxsgbhtl-1-x6w",
                   "name": "California",
-                  "quantity": 2,
+                  "quantity": 1,
+                  "note": ""
+                },
+                {
+                  "lineItemId": "line-mxsgbhtl-2-fkz",
+                  "name": "California",
+                  "quantity": 1,
+                  "note": "Sin aguacate"
+                }
+              ],
+              "createdBy": "Agente Recepción WhatsApp",
+              "createdAt": "2026-12-18T03:51:30.297Z"
+            },
+            {
+              "id": "tkt-MN-0002-r1-2",
+              "organizationId": "org-brisa",
+              "branchId": "branch-brisa-centro",
+              "orderId": "ord-mxsgbhtl-oob",
+              "channel": "para_llevar",
+              "tableNumber": null,
+              "roundNumber": 1,
+              "stationName": "Barra de Bebidas",
+              "items": [
+                {
+                  "lineItemId": "line-mxsgbhtl-3-6h5",
+                  "name": "Refresco",
+                  "quantity": 1,
                   "note": ""
                 }
               ],
-              "createdBy": "Tienda en línea",
-              "createdAt": "2026-12-18T03:21:05.650Z"
+              "createdBy": "Agente Recepción WhatsApp",
+              "createdAt": "2026-12-18T03:51:30.297Z"
             }
           ],
           "corrections": [],
           "discountCents": 0,
-          "createdAt": "2026-12-18T03:21:05.649Z",
-          "updatedAt": "2026-12-18T03:21:05.649Z"
+          "createdAt": "2026-12-18T03:51:30.296Z",
+          "updatedAt": "2026-12-18T03:51:30.296Z"
         },
         "createdTickets": [
           {
-            "id": "tkt-MN-0003-r1-1",
+            "id": "tkt-MN-0002-r1-1",
             "organizationId": "org-brisa",
             "branchId": "branch-brisa-centro",
-            "orderId": "ord-mxsf8dwy-vkf",
-            "channel": "domicilio",
+            "orderId": "ord-mxsgbhtl-oob",
+            "channel": "para_llevar",
             "tableNumber": null,
             "roundNumber": 1,
             "stationName": "Barra Fría / Sushi",
             "items": [
               {
-                "lineItemId": "line-mxsf8dwy-1-9fy",
+                "lineItemId": "line-mxsgbhtl-1-x6w",
                 "name": "California",
-                "quantity": 2,
+                "quantity": 1,
+                "note": ""
+              },
+              {
+                "lineItemId": "line-mxsgbhtl-2-fkz",
+                "name": "California",
+                "quantity": 1,
+                "note": "Sin aguacate"
+              }
+            ],
+            "createdBy": "Agente Recepción WhatsApp",
+            "createdAt": "2026-12-18T03:51:30.297Z"
+          },
+          {
+            "id": "tkt-MN-0002-r1-2",
+            "organizationId": "org-brisa",
+            "branchId": "branch-brisa-centro",
+            "orderId": "ord-mxsgbhtl-oob",
+            "channel": "para_llevar",
+            "tableNumber": null,
+            "roundNumber": 1,
+            "stationName": "Barra de Bebidas",
+            "items": [
+              {
+                "lineItemId": "line-mxsgbhtl-3-6h5",
+                "name": "Refresco",
+                "quantity": 1,
                 "note": ""
               }
             ],
-            "createdBy": "Tienda en línea",
-            "createdAt": "2026-12-18T03:21:05.650Z"
+            "createdBy": "Agente Recepción WhatsApp",
+            "createdAt": "2026-12-18T03:51:30.297Z"
           }
         ]
       }
@@ -1641,12 +1757,12 @@
   "kdsTicketsByBranch": {
     "branch-brisa-centro": [
       {
-        "id": "tkt-MN-0003-r1-1",
+        "id": "tkt-MN-0002-r1-1",
         "organizationId": "org-brisa",
         "branchId": "branch-brisa-centro",
-        "orderId": "ord-mxsf8dwy-vkf",
-        "orderFolio": "MN-0003",
-        "channel": "domicilio",
+        "orderId": "ord-mxsgbhtl-oob",
+        "orderFolio": "MN-0002",
+        "channel": "para_llevar",
         "tableNumber": null,
         "roundNumber": 1,
         "stationName": "Barra Fría / Sushi",
@@ -1655,20 +1771,58 @@
         "version": 1,
         "items": [
           {
-            "lineItemId": "line-mxsf8dwy-1-9fy",
+            "lineItemId": "line-mxsgbhtl-1-x6w",
             "name": "California",
-            "quantity": 2,
+            "quantity": 1,
+            "note": "",
+            "canceled": false,
+            "cancelReason": null
+          },
+          {
+            "lineItemId": "line-mxsgbhtl-2-fkz",
+            "name": "California",
+            "quantity": 1,
+            "note": "Sin aguacate",
+            "canceled": false,
+            "cancelReason": null
+          }
+        ],
+        "createdBy": "Agente Recepción WhatsApp",
+        "createdAt": "2026-12-18T03:51:30.297Z",
+        "startedAt": null,
+        "readyAt": null,
+        "deliveredAt": null,
+        "updatedAt": "2026-12-18T03:51:30.298Z"
+      },
+      {
+        "id": "tkt-MN-0002-r1-2",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "orderId": "ord-mxsgbhtl-oob",
+        "orderFolio": "MN-0002",
+        "channel": "para_llevar",
+        "tableNumber": null,
+        "roundNumber": 1,
+        "stationName": "Barra de Bebidas",
+        "stationKind": "barra",
+        "status": "pendiente",
+        "version": 1,
+        "items": [
+          {
+            "lineItemId": "line-mxsgbhtl-3-6h5",
+            "name": "Refresco",
+            "quantity": 1,
             "note": "",
             "canceled": false,
             "cancelReason": null
           }
         ],
-        "createdBy": "Tienda en línea",
-        "createdAt": "2026-12-18T03:21:05.650Z",
+        "createdBy": "Agente Recepción WhatsApp",
+        "createdAt": "2026-12-18T03:51:30.297Z",
         "startedAt": null,
         "readyAt": null,
         "deliveredAt": null,
-        "updatedAt": "2026-12-18T03:21:05.651Z"
+        "updatedAt": "2026-12-18T03:51:30.298Z"
       }
     ]
   },
@@ -1927,7 +2081,7 @@
         "preferences": "Prefiere terraza, sin aguacate en California.",
         "creditLimitCents": 200000,
         "creditBalanceCents": 0,
-        "pointsBalance": 130,
+        "pointsBalance": 150,
         "assignedCoupons": [
           "VIP15"
         ],
@@ -1937,7 +2091,7 @@
         "unsubscribed": false,
         "unsubscribedAt": null,
         "createdAt": "2026-12-16T23:30:00.000Z",
-        "updatedAt": "2026-12-18T03:19:47.285Z"
+        "updatedAt": "2026-12-16T23:30:00.000Z"
       },
       {
         "id": "cust-diego",
@@ -1955,56 +2109,18 @@
         "assignedCoupons": [
           "BRISA10"
         ],
-        "consentEmail": false,
-        "consentWhatsapp": false,
-        "consentSms": false,
-        "unsubscribed": true,
-        "unsubscribedAt": "2026-12-18T03:19:55.006Z",
+        "consentEmail": true,
+        "consentWhatsapp": true,
+        "consentSms": true,
+        "unsubscribed": false,
+        "unsubscribedAt": null,
         "createdAt": "2026-12-16T23:30:00.000Z",
-        "updatedAt": "2026-12-18T03:19:55.006Z"
+        "updatedAt": "2026-12-16T23:30:00.000Z"
       }
     ]
   },
-  "loyaltyLedgerByOrg": {
-    "org-brisa": [
-      {
-        "id": "loy-mxsf6pg5-e3h",
-        "organizationId": "org-brisa",
-        "customerId": "cust-valeria",
-        "type": "reversion_reembolso",
-        "pointsDelta": -20,
-        "reference": "REEMBOLSO-DEMO",
-        "eventKey": "rev-cust-valeria-demo",
-        "createdAt": "2026-12-18T03:19:47.285Z"
-      }
-    ]
-  },
-  "reservationsByBranch": {
-    "branch-brisa-centro": [
-      {
-        "id": "res-mxsf753n-6l6",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "dateLocal": "2026-12-24",
-        "timeLocal": "20:00",
-        "durationMinutes": 90,
-        "partySize": 4,
-        "areaId": "salon",
-        "tableId": "brisa-centro-mesa-1",
-        "tableNumber": 1,
-        "customerId": null,
-        "customerName": "Sofía Mendoza",
-        "customerPhone": "",
-        "notes": "",
-        "status": "llegada",
-        "reminderSent": false,
-        "linkedOrderId": "ord-mxsf7bs9-g59",
-        "source": "manual",
-        "createdAt": "2026-12-18T03:20:07.571Z",
-        "updatedAt": "2026-12-18T03:20:16.232Z"
-      }
-    ]
-  },
+  "loyaltyLedgerByOrg": {},
+  "reservationsByBranch": {},
   "storefrontByBranch": {
     "branch-brisa-centro": {
       "organizationId": "org-brisa",
@@ -2080,23 +2196,7 @@
       "updatedAt": "2026-12-16T23:30:00.000Z"
     }
   },
-  "qrSessionsByBranch": {
-    "branch-brisa-centro": [
-      {
-        "id": "qr-mxsf7hmm",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "tableId": "brisa-centro-mesa-1",
-        "tableNumber": 1,
-        "token": "qr-1-e8f1aaed949a",
-        "expiresAt": "2026-12-18T03:15:23.806Z",
-        "active": true,
-        "validatedByStaff": true,
-        "billRequested": false,
-        "createdAt": "2026-12-18T03:20:23.806Z"
-      }
-    ]
-  },
+  "qrSessionsByBranch": {},
   "driversByBranch": {
     "branch-brisa-centro": [
       {
@@ -2111,115 +2211,294 @@
     ]
   },
   "deliveryAssignmentsByBranch": {},
-  "orderTrackingByToken": {
-    "trk-3918053c9525952f": {
+  "orderTrackingByToken": {},
+  "whatsappConfigByBranch": {
+    "branch-brisa-centro": {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
-      "orderId": "ord-mxsf8dwy-vkf",
-      "createdAt": "2026-12-18T03:21:05.656Z"
+      "whatsappProvider": "whatsapp_cloud_api",
+      "llmProvider": "gemini",
+      "phoneNumber": "+52 669 912 0000",
+      "secretFingerprint": "enc:sha256:brisa-demo01",
+      "scheduleLabel": "Lun–Dom 12:00–23:00 (America/Mazatlan)",
+      "personality": "Amable, claro y directo al estilo hospitalario de Mazatlán.",
+      "monthlyBudgetCents": 50000,
+      "spentMonthCents": 5,
+      "dailyMessageLimit": 500,
+      "providerComplianceNotice": "Integración preparada para WhatsApp Cloud API oficial y Evolution API. Verificar licencia Apache-2.0/condiciones y políticas vigentes de Meta antes de distribuir.",
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
+  "whatsappConversationsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "wconv-mxsgbhao-uwo",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "customerPhone": "+526691002001",
+        "customerName": "Héctor Sinaloa",
+        "botPaused": true,
+        "humanOwnerName": "Ana Beltrán",
+        "draftCart": [
+          {
+            "productId": "prod-california",
+            "name": "California",
+            "quantity": 1,
+            "unitPriceCents": 15000,
+            "note": ""
+          },
+          {
+            "productId": "prod-california",
+            "name": "California",
+            "quantity": 1,
+            "unitPriceCents": 15000,
+            "note": "Sin aguacate"
+          },
+          {
+            "productId": "prod-refresco",
+            "name": "Refresco",
+            "quantity": 1,
+            "unitPriceCents": 3500,
+            "note": ""
+          }
+        ],
+        "draftSubtotalCents": 33500,
+        "awaitingConfirmation": false,
+        "confirmedOrderId": "ord-mxsgbhtl-oob",
+        "confirmedOrderFolio": "MN-0002",
+        "messages": [
+          {
+            "id": "wmsg-mxsgbhao-in",
+            "conversationId": "wconv-mxsgbhao-uwo",
+            "eventId": "wa-ui-1797565889605-sd0",
+            "sequence": 1,
+            "direction": "inbound",
+            "sender": "customer",
+            "kind": "audio_transcript",
+            "content": "Dos California, uno sin aguacate, y un refresco",
+            "agentRole": null,
+            "createdAt": "2026-12-18T03:51:29.616Z"
+          },
+          {
+            "id": "wmsg-mxsgbhat-out",
+            "conversationId": "wconv-mxsgbhao-uwo",
+            "eventId": "wa-ui-1797565889605-sd0::reply",
+            "sequence": 2,
+            "direction": "outbound",
+            "sender": "bot",
+            "kind": "text",
+            "content": "Preparé tu resumen: 1× California, 1× California (Sin aguacate), 1× Refresco. Total calculado en servidor: $335.00 antes de envío. Responde «Confirmo» para crear tu pedido.",
+            "agentRole": "recepcion",
+            "createdAt": "2026-12-18T03:51:29.621Z"
+          },
+          {
+            "id": "wmsg-mxsgbhtj-in",
+            "conversationId": "wconv-mxsgbhao-uwo",
+            "eventId": "confirm-fixed-+526691002001",
+            "sequence": 3,
+            "direction": "inbound",
+            "sender": "customer",
+            "kind": "text",
+            "content": "Confirmo",
+            "agentRole": null,
+            "createdAt": "2026-12-18T03:51:30.295Z"
+          },
+          {
+            "id": "wmsg-mxsgbhts-out",
+            "conversationId": "wconv-mxsgbhao-uwo",
+            "eventId": "confirm-fixed-+526691002001::reply",
+            "sequence": 4,
+            "direction": "outbound",
+            "sender": "bot",
+            "kind": "text",
+            "content": "¡Pedido MN-0002 confirmado por $335.00 antes de envío y enviado a cocina!",
+            "agentRole": "recepcion",
+            "createdAt": "2026-12-18T03:51:30.304Z"
+          },
+          {
+            "id": "wmsg-mxsgbir6-in",
+            "conversationId": "wconv-mxsgbhao-uwo",
+            "eventId": "wa-ui-1797565891496-mqh",
+            "sequence": 5,
+            "direction": "inbound",
+            "sender": "customer",
+            "kind": "text",
+            "content": "¿Cuánto vendieron hoy? Dame las ventas internas.",
+            "agentRole": null,
+            "createdAt": "2026-12-18T03:51:31.506Z"
+          },
+          {
+            "id": "wmsg-mxsgbir6-out",
+            "conversationId": "wconv-mxsgbhao-uwo",
+            "eventId": "wa-ui-1797565891496-mqh::reply",
+            "sequence": 6,
+            "direction": "outbound",
+            "sender": "bot",
+            "kind": "text",
+            "content": "Por seguridad y privacidad, no puedo compartir ventas internas ni información administrativa por este canal. ¿Te ayudo con el menú o un pedido?",
+            "agentRole": "recepcion",
+            "createdAt": "2026-12-18T03:51:31.506Z"
+          },
+          {
+            "id": "wmsg-mxsgbrgx-in",
+            "conversationId": "wconv-mxsgbhao-uwo",
+            "eventId": "wa-ui-1797565902795-rgm",
+            "sequence": 7,
+            "direction": "inbound",
+            "sender": "customer",
+            "kind": "text",
+            "content": "Hola, ¿siguen ahí?",
+            "agentRole": null,
+            "createdAt": "2026-12-18T03:51:42.801Z"
+          }
+        ],
+        "updatedAt": "2026-12-18T03:51:42.801Z"
+      }
+    ]
+  },
+  "aiUsageMetricsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "aim-mxsgc0nw-3dd",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "agentRole": "auditoria",
+        "llmProvider": "gemini",
+        "tokensUsed": 168,
+        "estimatedCostCents": 1,
+        "toolCalls": [
+          "audit.cashDifferences",
+          "audit.orderCorrections",
+          "audit.discounts"
+        ],
+        "createdAt": "2026-12-18T03:51:54.716Z"
+      },
+      {
+        "id": "aim-mxsgc08s-iue",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "agentRole": "gerencia",
+        "llmProvider": "gemini",
+        "tokensUsed": 168,
+        "estimatedCostCents": 1,
+        "toolCalls": [
+          "finance.getOverview",
+          "reports.dailySummary"
+        ],
+        "createdAt": "2026-12-18T03:51:54.172Z"
+      },
+      {
+        "id": "aim-mxsgbir6-yh8",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "agentRole": "recepcion",
+        "llmProvider": "gemini",
+        "tokensUsed": 80,
+        "estimatedCostCents": 1,
+        "toolCalls": [
+          "guard.deny_private_sales"
+        ],
+        "createdAt": "2026-12-18T03:51:31.506Z"
+      },
+      {
+        "id": "aim-mxsgbhts-9mv",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "agentRole": "recepcion",
+        "llmProvider": "gemini",
+        "tokensUsed": 80,
+        "estimatedCostCents": 1,
+        "toolCalls": [
+          "orders.create_verified"
+        ],
+        "createdAt": "2026-12-18T03:51:30.304Z"
+      },
+      {
+        "id": "aim-mxsgbhau-05t",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "agentRole": "recepcion",
+        "llmProvider": "gemini",
+        "tokensUsed": 80,
+        "estimatedCostCents": 1,
+        "toolCalls": [
+          "catalog.lookup",
+          "cart.prepare_draft"
+        ],
+        "createdAt": "2026-12-18T03:51:29.622Z"
+      }
+    ]
+  },
+  "processedWhatsappEventIds": {
+    "org-brisa::branch-brisa-centro::wa-ui-1797565889605-sd0": {
+      "at": "2026-12-18T03:51:29.616Z"
+    },
+    "org-brisa::branch-brisa-centro::confirm-fixed-+526691002001": {
+      "at": "2026-12-18T03:51:30.295Z"
+    },
+    "org-brisa::branch-brisa-centro::wa-ui-1797565891496-mqh": {
+      "at": "2026-12-18T03:51:31.506Z"
+    },
+    "org-brisa::branch-brisa-centro::wa-ui-1797565902795-rgm": {
+      "at": "2026-12-18T03:51:42.801Z"
     }
   },
   "outboxEvents": [
     {
-      "id": "outbox-mxsf8dwz-fn5",
+      "id": "outbox-mxsgbhtm-6mz",
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
       "eventType": "kds.ticket_created",
       "payload": {
-        "ticketId": "tkt-MN-0003-r1-1",
-        "orderId": "ord-mxsf8dwy-vkf",
+        "ticketId": "tkt-MN-0002-r1-2",
+        "orderId": "ord-mxsgbhtl-oob",
+        "stationKind": "barra"
+      },
+      "status": "delivered",
+      "attempts": 1,
+      "createdAt": "2026-12-18T03:51:30.298Z",
+      "deliveredAt": "2026-12-18T03:51:30.298Z"
+    },
+    {
+      "id": "outbox-mxsgbhtm-pcp",
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "eventType": "kds.ticket_created",
+      "payload": {
+        "ticketId": "tkt-MN-0002-r1-1",
+        "orderId": "ord-mxsgbhtl-oob",
         "stationKind": "cocina"
       },
       "status": "delivered",
       "attempts": 1,
-      "createdAt": "2026-12-18T03:21:05.651Z",
-      "deliveredAt": "2026-12-18T03:21:05.651Z"
+      "createdAt": "2026-12-18T03:51:30.298Z",
+      "deliveredAt": "2026-12-18T03:51:30.298Z"
     }
   ],
   "auditLogs": [
     {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
-      "actorUserId": "public-storefront",
-      "actorName": "Tienda en línea",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "ai.bot_paused_human_takeover",
+      "targetType": "whatsapp_conversation",
+      "targetId": "wconv-mxsgbhao-uwo",
+      "reason": "Ana Beltrán tomó control humano de la conversación",
+      "id": "audit-mxsgbqp6-3dw0",
+      "createdAt": "2026-12-18T03:51:41.802Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "ai-recepcion",
+      "actorName": "Agente Recepción WhatsApp",
       "action": "order.created",
       "targetType": "order",
-      "targetId": "ord-mxsf8dwy-vkf",
-      "reason": "Pedido MN-0003 (domicilio) creado con 1 línea(s)",
-      "id": "audit-mxsf8dx2-xb12",
-      "createdAt": "2026-12-18T03:21:05.654Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "commerce.qr_rotated",
-      "targetType": "table_qr",
-      "targetId": "qr-mxsf7hmm",
-      "reason": "QR rotado para Mesa 1 (vigencia -5 min)",
-      "id": "audit-mxsf7hmm-qkm3",
-      "createdAt": "2026-12-18T03:20:23.806Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "crm.reservation_llegada",
-      "targetType": "reservation",
-      "targetId": "res-mxsf753n-6l6",
-      "reason": "Reserva de Sofía Mendoza actualizada a llegada (cuenta ord-mxsf7bs9-g59)",
-      "id": "audit-mxsf7bsc-wz16",
-      "createdAt": "2026-12-18T03:20:16.236Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "order.created",
-      "targetType": "order",
-      "targetId": "ord-mxsf7bs9-g59",
-      "reason": "Pedido MN-0002 (mesa) creado con 0 línea(s)",
-      "id": "audit-mxsf7bs9-uh83",
-      "createdAt": "2026-12-18T03:20:16.233Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "crm.reservation_created",
-      "targetType": "reservation",
-      "targetId": "res-mxsf753n-6l6",
-      "reason": "Reserva confirmada 2026-12-24 20:00 (4 pax, Mesa 1)",
-      "id": "audit-mxsf753n-s4tg",
-      "createdAt": "2026-12-18T03:20:07.571Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": null,
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "crm.customer_unsubscribed",
-      "targetType": "customer",
-      "targetId": "cust-diego",
-      "reason": "Cliente Diego Osuna dado de baja de campañas",
-      "id": "audit-mxsf6vem-k1po",
-      "createdAt": "2026-12-18T03:19:55.006Z"
-    },
-    {
-      "organizationId": "org-brisa",
-      "branchId": null,
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "crm.loyalty_reversion_reembolso",
-      "targetType": "customer",
-      "targetId": "cust-valeria",
-      "reason": "reversion_reembolso: -20 pts (REEMBOLSO-DEMO)",
-      "id": "audit-mxsf6pg5-ljko",
-      "createdAt": "2026-12-18T03:19:47.285Z"
+      "targetId": "ord-mxsgbhtl-oob",
+      "reason": "Pedido MN-0002 (para_llevar) creado con 3 línea(s)",
+      "id": "audit-mxsgbhto-455o",
+      "createdAt": "2026-12-18T03:51:30.301Z"
     },
     {
       "id": "audit-seed-1",

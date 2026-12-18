@@ -1,4 +1,5 @@
 import type {
+  AiUsageMetric,
   AuditLogEntry,
   AuthUserProfile,
   BankAccountRecord,
@@ -43,6 +44,8 @@ import type {
   SupplierRecord,
   TableQrSession,
   WaiterNotification,
+  WhatsAppBotConfig,
+  WhatsAppConversation,
 } from '@mesa-norte/contracts';
 import {
   createInitialCategoriesByOrg,
@@ -96,6 +99,10 @@ export interface PersistedTenantDatabase {
     string,
     { organizationId: string; branchId: string; orderId: string; createdAt: string }
   >;
+  whatsappConfigByBranch: Record<string, WhatsAppBotConfig>;
+  whatsappConversationsByBranch: Record<string, WhatsAppConversation[]>;
+  aiUsageMetricsByBranch: Record<string, AiUsageMetric[]>;
+  processedWhatsappEventIds: Record<string, unknown>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];
@@ -1038,6 +1045,27 @@ export function createSeedDatabase(): PersistedTenantDatabase {
     },
     deliveryAssignmentsByBranch: {},
     orderTrackingByToken: {},
+    whatsappConfigByBranch: {
+      [branchBrisaCentro.id]: {
+        organizationId: orgBrisa.id,
+        branchId: branchBrisaCentro.id,
+        whatsappProvider: 'whatsapp_cloud_api',
+        llmProvider: 'gemini',
+        phoneNumber: '+52 669 912 0000',
+        secretFingerprint: 'enc:sha256:brisa-demo01',
+        scheduleLabel: 'Lun–Dom 12:00–23:00 (America/Mazatlan)',
+        personality: 'Amable, claro y directo al estilo hospitalario de Mazatlán.',
+        monthlyBudgetCents: 50000, // $500.00 MXN/mes
+        spentMonthCents: 0,
+        dailyMessageLimit: 500,
+        providerComplianceNotice:
+          'Integración preparada para WhatsApp Cloud API oficial y Evolution API. Verificar licencia Apache-2.0/condiciones y políticas vigentes de Meta antes de distribuir.',
+        updatedAt: SEED_TS,
+      },
+    },
+    whatsappConversationsByBranch: {},
+    aiUsageMetricsByBranch: {},
+    processedWhatsappEventIds: {},
     outboxEvents: [],
     auditLogs,
   };

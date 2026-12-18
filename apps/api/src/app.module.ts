@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AiWhatsappService } from './ai/ai-whatsapp.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
 import { CommerceService } from './commerce/commerce.service';
@@ -24,6 +25,7 @@ import { TenantStoreService } from './store/tenant-store.service';
     FinanceService,
     CrmService,
     CommerceService,
+    AiWhatsappService,
   ],
 })
 export class AppModule {}

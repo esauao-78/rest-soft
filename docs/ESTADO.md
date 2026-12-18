@@ -5,10 +5,10 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
 
 ## Resumen de avance
 
-- **Fase activa:** Fases 10 y 11 · Clientes/reservas + Tienda, QR y reparto
+- **Fase activa:** Fase 12 · WhatsApp y agentes de IA
 - **Estado de la fase activa:** **Lista para revisión**
-- **Última instrucción de aprobación registrada:** `Continua con la fase 10 y 11` (2026-12-17 — Fase 09 aprobada)
-- **Próximo paso autorizado:** Esperar revisión y aprobación expresa de las Fases 10 y 11 antes de iniciar la Fase 12.
+- **Última instrucción de aprobación registrada:** `Continua siguiente etapa` (2026-12-17 — Fases 10 y 11 aprobadas)
+- **Próximo paso autorizado:** Esperar revisión y aprobación expresa de la Fase 12 antes de iniciar la Fase 13.
 
 ## Matriz de las 16 fases
 
@@ -23,9 +23,9 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
 | 07 | Impresión y contingencias | Fases 05 y 06 aprobadas | **Aprobada** | [docs/fases/07.md](./fases/07.md) |
 | 08 | Recetas, proveedores e inventario | Fase 06 aprobada | **Aprobada** | [docs/fases/08.md](./fases/08.md) |
 | 09 | Gastos, finanzas y reportes | Fases 06 y 08 aprobadas | **Aprobada** | [docs/fases/09.md](./fases/09.md) |
-| 10 | Clientes, fidelización y reservas | Fase 04 aprobada | **Lista para revisión** | [docs/fases/10.md](./fases/10.md) |
-| 11 | Tienda, QR y reparto | Fases 03, 04 y 10 aprobadas | **Lista para revisión** | [docs/fases/11.md](./fases/11.md) |
-| 12 | WhatsApp y agentes de IA | Fases 04, 10 y 11 aprobadas | Pendiente | — |
+| 10 | Clientes, fidelización y reservas | Fase 04 aprobada | **Aprobada** | [docs/fases/10.md](./fases/10.md) |
+| 11 | Tienda, QR y reparto | Fases 03, 04 y 10 aprobadas | **Aprobada** | [docs/fases/11.md](./fases/11.md) |
+| 12 | WhatsApp y agentes de IA | Fases 04, 10 y 11 aprobadas | **Lista para revisión** | [docs/fases/12.md](./fases/12.md) |
 | 13 | Pagos del restaurante y CFDI | Fase 06 aprobada | Pendiente | — |
 | 14 | Suscripciones y panel del propietario SaaS | Fases 02 y 13 aprobadas | Pendiente | — |
 | 15 | Seguridad, despliegue de prueba y recuperación | Fases 01–14 aprobadas | Pendiente | — |
@@ -52,8 +52,8 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
    - Ajustado el buscador en móvil (`390×844`) a ancho completo para evitar recorte del placeholder.
    - Ocultado el badge de turno en el encabezado por debajo de `xl` para evitar compresión en tablet (`1024×768`).
 
-## Funcionalidades pendientes (fuera del alcance de Fases 01–11)
+## Funcionalidades pendientes (fuera del alcance de Fases 01–12)
 
-- Prueba física con hardware térmico real, validación en vivo de migraciones SQL (`0001`–`0010`) + RLS sobre PostgreSQL 16 y Redis 7 (requiere encender Docker Desktop), Clerk Organizations real y activación autorizada de conectores externos (Uber Direct, Uber Eats, DiDi Food, Rappi).
-- WhatsApp y agentes de IA (Fase 12).
-- Pagos del restaurante Mercado Pago/CFDI, suscripciones SaaS, seguridad/recuperación y piloto comercial (Fases 13–16).
+- Credenciales reales de WhatsApp Cloud API / Evolution API y OpenAI / Gemini; prueba física con hardware térmico; validación en vivo con Docker Desktop (PostgreSQL 16 + Redis 7 + migraciones `0001`–`0011`), Clerk Organizations real y conectores externos autorizados.
+- Pagos del restaurante Mercado Pago y CFDI (Fase 13).
+- Suscripciones SaaS, seguridad/despliegue de prueba y piloto comercial (Fases 14–16).
