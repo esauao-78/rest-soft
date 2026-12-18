@@ -1,0 +1,1037 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as crypto from 'node:crypto';
+import {
+  SAAS_DATA_RETENTION_POLICY,
+  formatMxn,
+  type PlatformOverviewResponse,
+  type PlatformSupportAccessGrant,
+  type SaasBillingEvent,
+  type SaasCoupon,
+  type SaasModuleKey,
+  type SaasPlanCode,
+  type SaasPlanVersion,
+  type SaasSubscriptionRecord,
+  type SaasUsageSummary,
+  type SessionContext,
+} from '@mesa-norte/contracts';
+import { TenantStoreService } from '../store/tenant-store.service';
+
+export interface SelfServiceRegisterInput {
+  restaurantName: string;
+  city: string;
+  ownerName: string;
+  ownerEmail: string;
+  planCode: SaasPlanCode;
+  branchCount?: number;
+  couponCode?: string;
+}
+
+export interface ChangeSubscriptionPlanInput {
+  planCode: SaasPlanCode;
+  branchCount?: number;
+  couponCode?: string | null;
+  remainingDaysInCycle?: number;
+}
+
+export interface StripeTestWebhookInput {
+  eventId: string;
+  organizationId: string;
+  type:
+    | 'invoice.paid'
+    | 'invoice.payment_failed'
+    | 'subscription.trial_expired'
+    | 'customer.subscription.deleted';
+  amountCents?: number;
+}
+
+export interface UpdatePlanPriceInput {
+  monthlyPricePerBranchCents?: number;
+  trialDays?: number;
+  published?: boolean;
+  autoOverageEnabled?: boolean;
+  aiRunsMonthly?: number;
+  whatsappMessagesMonthly?: number;
+  cfdiStampsMonthly?: number;
+}
+
+export interface GrantSupportAccessInput {
+  organizationId: string;
+  reason: string;
+  durationMinutes?: number;
+}
+
+const PLATFORM_ADMIN_EMAIL = 'admin@mesanorte.mx';
+const PLATFORM_ADMIN_NAME = 'Dirección SaaS Mesa Norte';
+const PLATFORM_TEST_MFA_CODE = '654321';
+
+@Injectable()
+export class SaasBillingService {
+  private readonly pendingMfaChallenges = new Map<
+    string,
+    { email: string; createdAt: number }
+  >();
+  private readonly activePlatformTokens = new Map<
+    string,
+    { email: string; fullName: string; verifiedAt: string }
+  >();
+
+  constructor(
+    @Inject(TenantStoreService) private readonly store: TenantStoreService,
+  ) {}
+
+  private getLatestPlanVersion(code: SaasPlanCode): SaasPlanVersion {
+    const db = this.store.getRawDatabase();
+    const matches = db.saasPlans
+      .filter((p) => p.code === code)
+      .sort((a, b) => b.version - a.version);
+    const plan = matches[0];
+    if (!plan) {
+      throw new NotFoundException(`No existe el plan ${code}.`);
+    }
+    return plan;
+  }
+
+  private calculatePricing(
+    plan: SaasPlanVersion,
+    branchCount: number,
+    couponCode: string | null,
+  ): {
+    subtotalBeforeIvaCents: number;
+    discountCents: number;
+    netBeforeIvaCents: number;
+    ivaCents: number;
+    totalWithIvaCents: number;
+    appliedCoupon: string | null;
+  } {
+    const safeBranches = Math.max(1, Math.round(branchCount));
+    const subtotalBeforeIvaCents = plan.monthlyPricePerBranchCents * safeBranches;
+    let discountCents = 0;
+    let appliedCoupon: string | null = null;
+
+    if (couponCode?.trim()) {
+      const db = this.store.getRawDatabase();
+      const coupon = db.saasCoupons.find(
+        (c) => c.active && c.code.toUpperCase() === couponCode.trim().toUpperCase(),
+      );
+      if (!coupon) {
+        throw new BadRequestException({
+          code: 'INVALID_COUPON',
+          message: `El cupón "${couponCode}" no existe o está inactivo.`,
+        });
+      }
+      appliedCoupon = coupon.code;
+      if (coupon.percentOff && coupon.percentOff > 0) {
+        discountCents = Math.round((subtotalBeforeIvaCents * coupon.percentOff) / 100);
+      } else if (coupon.fixedOffCents && coupon.fixedOffCents > 0) {
+        discountCents = Math.min(subtotalBeforeIvaCents, coupon.fixedOffCents);
+      }
+    }
+
+    const netBeforeIvaCents = Math.max(0, subtotalBeforeIvaCents - discountCents);
+    const ivaCents = Math.round(netBeforeIvaCents * 0.16);
+    const totalWithIvaCents = netBeforeIvaCents + ivaCents;
+    return {
+      subtotalBeforeIvaCents,
+      discountCents,
+      netBeforeIvaCents,
+      ivaCents,
+      totalWithIvaCents,
+      appliedCoupon,
+    };
+  }
+
+  // ==================== LANDING PÚBLICA Y ALTA AUTOSERVICIO ====================
+
+  getPublicPlansAndPolicy(): {
+    plans: SaasPlanVersion[];
+    coupons: SaasCoupon[];
+    policy: typeof SAAS_DATA_RETENTION_POLICY;
+    pricingNotice: string;
+  } {
+    const db = this.store.getRawDatabase();
+    const latestByCode = (['basico', 'profesional', 'premium_ia'] as SaasPlanCode[]).map(
+      (code) => this.getLatestPlanVersion(code),
+    );
+    return {
+      plans: latestByCode,
+      coupons: db.saasCoupons.filter((c) => c.active),
+      policy: SAAS_DATA_RETENTION_POLICY,
+      pricingNotice:
+        'Valores iniciales editables en MXN mensuales por sucursal antes de IVA. Precios en modo de prueba (sin publicación comercial ni excedentes automáticos activos sin aprobación).',
+    };
+  }
+
+  registerSelfService(input: SelfServiceRegisterInput): {
+    organizationId: string;
+    branchId: string;
+    ownerEmail: string;
+    subscription: SaasSubscriptionRecord;
+    loginHint: string;
+  } {
+    const name = input.restaurantName?.trim();
+    const city = input.city?.trim() || 'Mazatlán, Sin.';
+    const ownerName = input.ownerName?.trim();
+    const ownerEmail = input.ownerEmail?.trim().toLowerCase();
+
+    if (!name || name.length < 3) {
+      throw new BadRequestException('Ingresa el nombre del restaurante (mínimo 3 caracteres).');
+    }
+    if (!ownerName || ownerName.length < 3) {
+      throw new BadRequestException('Ingresa el nombre completo del responsable.');
+    }
+    if (!ownerEmail || !ownerEmail.includes('@')) {
+      throw new BadRequestException('Ingresa un correo electrónico válido.');
+    }
+
+    const db = this.store.getRawDatabase();
+    if (db.users.some((u) => u.email.toLowerCase() === ownerEmail)) {
+      throw new ConflictException(
+        'Ya existe una cuenta registrada con ese correo electrónico.',
+      );
+    }
+
+    const plan = this.getLatestPlanVersion(input.planCode ?? 'profesional');
+    const branchCount = Math.max(1, Math.min(20, Math.round(input.branchCount ?? 1)));
+    const pricing = this.calculatePricing(plan, branchCount, input.couponCode ?? null);
+
+    const slug =
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || `rest-${Date.now()}`;
+    const orgId = `org-${slug}-${Date.now().toString(36).slice(-4)}`;
+    const branchId = `branch-${slug}-1`;
+    const userId = `user-${Date.now().toString(36)}`;
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const trialEnd = new Date(now.getTime() + plan.trialDays * 24 * 60 * 60 * 1000).toISOString();
+
+    db.organizations.push({
+      id: orgId,
+      externalOrgId: `clerk_${orgId}`,
+      name,
+      slug,
+      timezone: 'America/Mazatlan',
+    });
+    db.branches.push({
+      id: branchId,
+      organizationId: orgId,
+      name: 'Sucursal Matriz',
+      city,
+      timezone: 'America/Mazatlan',
+      scheduleSummary: 'Lun–Dom 12:00–23:00',
+    });
+    db.users.push({
+      id: userId,
+      email: ownerEmail,
+      fullName: ownerName,
+    });
+    db.memberships.push({
+      membershipId: `mem-${orgId}-owner`,
+      organizationId: orgId,
+      userId,
+      email: ownerEmail,
+      fullName: ownerName,
+      role: 'owner',
+      status: 'active',
+      branchIds: [branchId],
+      revokedAt: null,
+    });
+
+    const sub: SaasSubscriptionRecord = {
+      id: `sub-${orgId}`,
+      organizationId: orgId,
+      organizationName: name,
+      planCode: plan.code,
+      planVersionId: plan.id,
+      branchCount,
+      status: 'trialing',
+      trialEndsAt: trialEnd,
+      currentPeriodStart: nowIso,
+      currentPeriodEnd: trialEnd,
+      gracePeriodEndsAt: null,
+      couponCode: pricing.appliedCoupon,
+      subtotalBeforeIvaCents: pricing.subtotalBeforeIvaCents,
+      discountCents: pricing.discountCents,
+      netBeforeIvaCents: pricing.netBeforeIvaCents,
+      ivaCents: pricing.ivaCents,
+      totalWithIvaCents: pricing.totalWithIvaCents,
+      prorationCreditCents: 0,
+      prorationChargeCents: 0,
+      lastProrationSummary: `Prueba gratuita de ${plan.trialDays} días iniciada (Stripe modo prueba).`,
+      paymentRetryCount: 0,
+      maxRetries: 3,
+      stripeCustomerId: `cus_test_${orgId}`,
+      stripeSubscriptionId: `sub_test_${orgId}`,
+      stripePortalUrl: `https://billing.stripe.com/p/session/test_${orgId}`,
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      dataRetentionUntil: null,
+      branchModuleOverrides: {},
+      updatedAt: nowIso,
+    };
+
+    db.saasSubscriptionsByOrg[orgId] = sub;
+    db.saasBillingEvents.push({
+      id: `sbe-${Date.now()}`,
+      eventId: `evt_signup_${orgId}`,
+      organizationId: orgId,
+      type: 'subscription.created',
+      amountCents: 0,
+      detail: `Alta autoservicio ${name} en plan ${plan.name} (${branchCount} sucursal(es), prueba ${plan.trialDays} días).`,
+      createdAt: nowIso,
+    });
+
+    this.store.persistAndAudit({
+      organizationId: orgId,
+      branchId,
+      actorUserId: userId,
+      actorName: ownerName,
+      action: 'saas.self_service_registered',
+      targetType: 'saas_subscription',
+      targetId: sub.id,
+      reason: `Alta autoservicio con prueba de ${plan.trialDays} días en plan ${plan.name}.`,
+    });
+
+    return {
+      organizationId: orgId,
+      branchId,
+      ownerEmail,
+      subscription: sub,
+      loginHint: `Ya puedes iniciar sesión en /acceso ingresando ${ownerEmail}.`,
+    };
+  }
+
+  // ==================== PERMISOS DE MÓDULOS Y MEDICIÓN DE CONSUMO ====================
+
+  getOrganizationSubscription(organizationId: string): SaasSubscriptionRecord {
+    const db = this.store.getRawDatabase();
+    let sub = db.saasSubscriptionsByOrg[organizationId];
+    if (!sub) {
+      const org = db.organizations.find((o) => o.id === organizationId);
+      const plan = this.getLatestPlanVersion('basico');
+      const pricing = this.calculatePricing(plan, 1, null);
+      const nowIso = new Date().toISOString();
+      sub = {
+        id: `sub-${organizationId}`,
+        organizationId,
+        organizationName: org?.name ?? organizationId,
+        planCode: plan.code,
+        planVersionId: plan.id,
+        branchCount: 1,
+        status: 'active',
+        trialEndsAt: null,
+        currentPeriodStart: nowIso,
+        currentPeriodEnd: new Date(Date.now() + 30 * 86400000).toISOString(),
+        gracePeriodEndsAt: null,
+        couponCode: null,
+        subtotalBeforeIvaCents: pricing.subtotalBeforeIvaCents,
+        discountCents: pricing.discountCents,
+        netBeforeIvaCents: pricing.netBeforeIvaCents,
+        ivaCents: pricing.ivaCents,
+        totalWithIvaCents: pricing.totalWithIvaCents,
+        prorationCreditCents: 0,
+        prorationChargeCents: 0,
+        lastProrationSummary: null,
+        paymentRetryCount: 0,
+        maxRetries: 3,
+        stripeCustomerId: `cus_test_${organizationId}`,
+        stripeSubscriptionId: `sub_test_${organizationId}`,
+        stripePortalUrl: `https://billing.stripe.com/p/session/test_${organizationId}`,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        dataRetentionUntil: null,
+        branchModuleOverrides: {},
+        updatedAt: nowIso,
+      };
+      db.saasSubscriptionsByOrg[organizationId] = sub;
+      this.store.persistAndAudit();
+    }
+    return sub;
+  }
+
+  getAllowedModules(organizationId: string, branchId?: string): SaasModuleKey[] {
+    const sub = this.getOrganizationSubscription(organizationId);
+    if (branchId && sub.branchModuleOverrides[branchId]?.length) {
+      return sub.branchModuleOverrides[branchId];
+    }
+    const plan = this.getLatestPlanVersion(sub.planCode);
+    return plan.modules;
+  }
+
+  /**
+   * Valida en backend que el plan de la empresa (y sucursal) autorice el módulo.
+   * Nunca interrumpe el cierre de ventas activas ni caja por impago (`past_due` / `grace_period`).
+   */
+  assertModuleEntitled(
+    organizationId: string,
+    branchId: string,
+    moduleKey: SaasModuleKey,
+  ): void {
+    const sub = this.getOrganizationSubscription(organizationId);
+    const plan = this.getLatestPlanVersion(sub.planCode);
+    const allowedModules = this.getAllowedModules(organizationId, branchId);
+
+    if (!allowedModules.includes(moduleKey)) {
+      throw new ForbiddenException({
+        code: 'PLAN_MODULE_LOCKED',
+        message: `Tu plan actual (${plan.name}) no incluye el módulo "${moduleKey}". Actualiza tu suscripción en /administracion/suscripcion para habilitarlo.`,
+      });
+    }
+
+    // Protección de cierre de ventas activas ante impago: POS y Caja nunca se bloquean en grace_period/past_due
+    const isCoreSalesClose = moduleKey === 'pos_mesas' || moduleKey === 'caja';
+    if (
+      (sub.status === 'canceled' || sub.status === 'expired') &&
+      !isCoreSalesClose
+    ) {
+      throw new ForbiddenException({
+        code: 'SUBSCRIPTION_INACTIVE',
+        message:
+          'Tu suscripción está vencida o cancelada. Conservas acceso de solo lectura para exportar datos y puedes reactivar en /administracion/suscripcion.',
+      });
+    }
+  }
+
+  getOrganizationUsage(organizationId: string): SaasUsageSummary {
+    const db = this.store.getRawDatabase();
+    const sub = this.getOrganizationSubscription(organizationId);
+    const plan = this.getLatestPlanVersion(sub.planCode);
+    const orgBranches = db.branches
+      .filter((b) => b.organizationId === organizationId)
+      .map((b) => b.id);
+
+    let aiRunsUsed = 0;
+    let whatsappMessagesUsed = 0;
+    for (const bId of orgBranches) {
+      aiRunsUsed += (db.aiUsageMetricsByBranch[bId] ?? []).length;
+      const convs = db.whatsappConversationsByBranch[bId] ?? [];
+      for (const c of convs) {
+        whatsappMessagesUsed += c.messages.length;
+      }
+    }
+    const cfdiStampsUsed = (db.cfdiInvoicesByOrg[organizationId] ?? []).filter(
+      (i) => i.scope === 'restaurant_to_guest' && i.status === 'timbrado',
+    ).length;
+
+    const aiRunsQuota = plan.quotas.aiRunsMonthly * sub.branchCount;
+    const whatsappMessagesQuota = plan.quotas.whatsappMessagesMonthly * sub.branchCount;
+    const cfdiStampsQuota = plan.quotas.cfdiStampsMonthly * sub.branchCount;
+
+    const overageBlocked =
+      !plan.autoOverageEnabled &&
+      ((aiRunsQuota > 0 && aiRunsUsed >= aiRunsQuota) ||
+        (whatsappMessagesQuota > 0 && whatsappMessagesUsed >= whatsappMessagesQuota) ||
+        (cfdiStampsQuota > 0 && cfdiStampsUsed >= cfdiStampsQuota));
+
+    return {
+      organizationId,
+      periodLabel: 'Diciembre 2026',
+      aiRunsUsed,
+      aiRunsQuota,
+      whatsappMessagesUsed,
+      whatsappMessagesQuota,
+      cfdiStampsUsed,
+      cfdiStampsQuota,
+      overageBlocked,
+    };
+  }
+
+  // ==================== PORTAL DEL CLIENTE (DUEÑO DEL RESTAURANTE) ====================
+
+  getTenantBillingOverview(session: SessionContext) {
+    const db = this.store.getRawDatabase();
+    const orgId = session.organization.id;
+    const subscription = this.getOrganizationSubscription(orgId);
+    const usage = this.getOrganizationUsage(orgId);
+    const plans = (['basico', 'profesional', 'premium_ia'] as SaasPlanCode[]).map((c) =>
+      this.getLatestPlanVersion(c),
+    );
+    const events = db.saasBillingEvents
+      .filter((e) => e.organizationId === orgId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+    return {
+      subscription,
+      usage,
+      plans,
+      coupons: db.saasCoupons.filter((c) => c.active),
+      events,
+      policy: SAAS_DATA_RETENTION_POLICY,
+    };
+  }
+
+  changePlan(
+    session: SessionContext,
+    input: ChangeSubscriptionPlanInput,
+  ): { subscription: SaasSubscriptionRecord } {
+    if (session.role !== 'owner' && session.role !== 'manager') {
+      throw new ForbiddenException('Solo el dueño o gerente puede modificar la suscripción.');
+    }
+    const db = this.store.getRawDatabase();
+    const sub = this.getOrganizationSubscription(session.organization.id);
+    const newPlan = this.getLatestPlanVersion(input.planCode);
+    const nextBranches = Math.max(
+      1,
+      Math.min(50, Math.round(input.branchCount ?? sub.branchCount)),
+    );
+    const nextCoupon =
+      input.couponCode === undefined ? sub.couponCode : input.couponCode;
+    const pricing = this.calculatePricing(newPlan, nextBranches, nextCoupon);
+
+    // Prorrateo explícito basado en días restantes del ciclo de 30 días
+    const remainingDays = Math.max(
+      1,
+      Math.min(30, Math.round(input.remainingDaysInCycle ?? 15)),
+    );
+    const prorationCreditCents = Math.round((sub.netBeforeIvaCents * remainingDays) / 30);
+    const prorationChargeCents = Math.round(
+      (pricing.netBeforeIvaCents * remainingDays) / 30,
+    );
+    const prorationDeltaCents = prorationChargeCents - prorationCreditCents;
+    const nowIso = new Date().toISOString();
+
+    sub.planCode = newPlan.code;
+    sub.planVersionId = newPlan.id;
+    sub.branchCount = nextBranches;
+    sub.couponCode = pricing.appliedCoupon;
+    sub.subtotalBeforeIvaCents = pricing.subtotalBeforeIvaCents;
+    sub.discountCents = pricing.discountCents;
+    sub.netBeforeIvaCents = pricing.netBeforeIvaCents;
+    sub.ivaCents = pricing.ivaCents;
+    sub.totalWithIvaCents = pricing.totalWithIvaCents;
+    sub.prorationCreditCents = prorationCreditCents;
+    sub.prorationChargeCents = prorationChargeCents;
+    sub.lastProrationSummary = `Cambio a ${newPlan.name} (${nextBranches} sucursal(es), ${remainingDays}/30 días restantes): crédito ${formatMxn(prorationCreditCents)} vs cargo ${formatMxn(prorationChargeCents)} → ajuste neto ${formatMxn(prorationDeltaCents)} antes de IVA.`;
+    sub.updatedAt = nowIso;
+
+    db.saasBillingEvents.push({
+      id: `sbe-${Date.now()}`,
+      eventId: `evt_plan_change_${sub.organizationId}_${Date.now()}`,
+      organizationId: sub.organizationId,
+      type: 'subscription.plan_changed',
+      amountCents: Math.max(0, prorationDeltaCents),
+      detail: sub.lastProrationSummary,
+      createdAt: nowIso,
+    });
+
+    this.store.persistAndAudit({
+      organizationId: session.organization.id,
+      branchId: null,
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'saas.plan.changed',
+      targetType: 'saas_subscription',
+      targetId: sub.id,
+      reason: sub.lastProrationSummary,
+    });
+
+    return { subscription: sub };
+  }
+
+  cancelSubscription(
+    session: SessionContext,
+    immediate = false,
+  ): { subscription: SaasSubscriptionRecord } {
+    if (session.role !== 'owner') {
+      throw new ForbiddenException('Solo el dueño puede cancelar la suscripción.');
+    }
+    const db = this.store.getRawDatabase();
+    const sub = this.getOrganizationSubscription(session.organization.id);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const retentionUntil = new Date(
+      now.getTime() + SAAS_DATA_RETENTION_POLICY.totalRetentionDaysBeforePurge * 86400000,
+    ).toISOString();
+
+    sub.cancelAtPeriodEnd = !immediate;
+    sub.canceledAt = nowIso;
+    sub.dataRetentionUntil = retentionUntil;
+    if (immediate) {
+      sub.status = 'canceled';
+    }
+    sub.updatedAt = nowIso;
+
+    db.saasBillingEvents.push({
+      id: `sbe-${Date.now()}`,
+      eventId: `evt_cancel_${sub.organizationId}_${Date.now()}`,
+      organizationId: sub.organizationId,
+      type: 'subscription.canceled',
+      amountCents: 0,
+      detail: immediate
+        ? `Suscripción cancelada de inmediato. Datos conservados hasta ${retentionUntil.slice(0, 10)}.`
+        : `Cancelación programada al fin del periodo (${sub.currentPeriodEnd.slice(0, 10)}).`,
+      createdAt: nowIso,
+    });
+
+    this.store.persistAndAudit({
+      organizationId: session.organization.id,
+      branchId: null,
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'saas.subscription.canceled',
+      targetType: 'saas_subscription',
+      targetId: sub.id,
+      reason: immediate ? 'Cancelación inmediata' : 'Cancelación al final del periodo',
+    });
+
+    return { subscription: sub };
+  }
+
+  reactivateSubscription(session: SessionContext): {
+    subscription: SaasSubscriptionRecord;
+  } {
+    if (session.role !== 'owner') {
+      throw new ForbiddenException('Solo el dueño puede reactivar la suscripción.');
+    }
+    const db = this.store.getRawDatabase();
+    const sub = this.getOrganizationSubscription(session.organization.id);
+    const nowIso = new Date().toISOString();
+
+    sub.status = 'active';
+    sub.cancelAtPeriodEnd = false;
+    sub.canceledAt = null;
+    sub.gracePeriodEndsAt = null;
+    sub.paymentRetryCount = 0;
+    sub.dataRetentionUntil = null;
+    sub.updatedAt = nowIso;
+
+    db.saasBillingEvents.push({
+      id: `sbe-${Date.now()}`,
+      eventId: `evt_reactivate_${sub.organizationId}_${Date.now()}`,
+      organizationId: sub.organizationId,
+      type: 'subscription.reactivated',
+      amountCents: sub.totalWithIvaCents,
+      detail: `Suscripción reactivada en plan ${sub.planCode} (${sub.branchCount} sucursal(es)).`,
+      createdAt: nowIso,
+    });
+
+    this.store.persistAndAudit({
+      organizationId: session.organization.id,
+      branchId: null,
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'saas.subscription.reactivated',
+      targetType: 'saas_subscription',
+      targetId: sub.id,
+      reason: 'Reactivación desde portal del cliente',
+    });
+
+    return { subscription: sub };
+  }
+
+  exportTenantData(session: SessionContext) {
+    const db = this.store.getRawDatabase();
+    const orgId = session.organization.id;
+    const branches = db.branches.filter((b) => b.organizationId === orgId);
+    const orders = branches.flatMap((b) => db.ordersByBranch[b.id] ?? []);
+    const invoices = db.cfdiInvoicesByOrg[orgId] ?? [];
+    const customers = db.customersByOrg[orgId] ?? [];
+
+    return {
+      exportedAt: new Date().toISOString(),
+      organization: session.organization,
+      retentionPolicy: SAAS_DATA_RETENTION_POLICY,
+      counts: {
+        branches: branches.length,
+        orders: orders.length,
+        customers: customers.length,
+        invoices: invoices.length,
+      },
+      data: {
+        branches,
+        customers,
+        invoices,
+      },
+    };
+  }
+
+  // ==================== WEBHOOK STRIPE BILLING (MODO PRUEBA) ====================
+
+  processStripeTestWebhook(input: StripeTestWebhookInput): {
+    duplicateIgnored: boolean;
+    subscription: SaasSubscriptionRecord;
+    event: SaasBillingEvent | null;
+    detail: string;
+  } {
+    const db = this.store.getRawDatabase();
+    const sub = this.getOrganizationSubscription(input.organizationId);
+
+    // Deduplicación estricta: un webhook duplicado NUNCA duplica licencias ni eventos
+    if (db.processedStripeEventIds[input.eventId]) {
+      return {
+        duplicateIgnored: true,
+        subscription: sub,
+        event: null,
+        detail: `Webhook Stripe duplicado (${input.eventId}) ignorado idempotentemente sin duplicar licencias.`,
+      };
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    let eventType: SaasBillingEvent['type'] = 'invoice.paid';
+    let detail = '';
+
+    if (input.type === 'invoice.paid') {
+      sub.status = 'active';
+      sub.paymentRetryCount = 0;
+      sub.gracePeriodEndsAt = null;
+      sub.trialEndsAt = null;
+      sub.cancelAtPeriodEnd = false;
+      sub.currentPeriodStart = nowIso;
+      sub.currentPeriodEnd = new Date(now.getTime() + 30 * 86400000).toISOString();
+      eventType = 'invoice.paid';
+      detail = `Pago Stripe modo prueba confirmado (${formatMxn(input.amountCents ?? sub.totalWithIvaCents)}). Suscripción activa/renovada.`;
+    } else if (input.type === 'invoice.payment_failed') {
+      sub.paymentRetryCount += 1;
+      sub.status = 'grace_period';
+      if (!sub.gracePeriodEndsAt) {
+        sub.gracePeriodEndsAt = new Date(
+          now.getTime() + SAAS_DATA_RETENTION_POLICY.gracePeriodDays * 86400000,
+        ).toISOString();
+      }
+      eventType = 'invoice.payment_failed';
+      detail = `Intento de cobro #${sub.paymentRetryCount}/${sub.maxRetries} fallido. Periodo de gracia activo hasta ${sub.gracePeriodEndsAt.slice(0, 10)}; los turnos y cierres de caja activos NO se interrumpen.`;
+    } else if (input.type === 'subscription.trial_expired') {
+      sub.status = 'expired';
+      sub.trialEndsAt = nowIso;
+      eventType = 'subscription.trial_expired';
+      detail = 'Periodo de prueba de 14 días expirado. Pendiente de suscripción activa.';
+    } else if (input.type === 'customer.subscription.deleted') {
+      sub.status = 'canceled';
+      sub.canceledAt = nowIso;
+      sub.dataRetentionUntil = new Date(
+        now.getTime() + SAAS_DATA_RETENTION_POLICY.totalRetentionDaysBeforePurge * 86400000,
+      ).toISOString();
+      eventType = 'subscription.canceled';
+      detail = 'Suscripción cancelada por webhook Stripe modo prueba.';
+    }
+
+    sub.updatedAt = nowIso;
+    const event: SaasBillingEvent = {
+      id: `sbe-${Date.now()}-${db.saasBillingEvents.length + 1}`,
+      eventId: input.eventId,
+      organizationId: sub.organizationId,
+      type: eventType,
+      amountCents: input.amountCents ?? sub.totalWithIvaCents,
+      detail,
+      createdAt: nowIso,
+    };
+
+    db.saasBillingEvents.push(event);
+    db.processedStripeEventIds[input.eventId] = {
+      type: input.type,
+      receivedAt: nowIso,
+    };
+    this.store.persistAndAudit();
+
+    return {
+      duplicateIgnored: false,
+      subscription: sub,
+      event,
+      detail,
+    };
+  }
+
+  // ==================== PANEL /PLATAFORMA SEPARADO CON MFA ====================
+
+  platformLoginStart(email: string, password: string): {
+    challengeId: string;
+    mfaRequired: true;
+    hint: string;
+  } {
+    const cleanEmail = email?.trim().toLowerCase();
+    if (cleanEmail !== PLATFORM_ADMIN_EMAIL || !password || password.length < 4) {
+      throw new UnauthorizedException(
+        'Credenciales de propietario SaaS inválidas. Los dueños de restaurantes nunca tienen acceso a /plataforma.',
+      );
+    }
+    const challengeId = `mfa-${crypto.randomBytes(8).toString('hex')}`;
+    this.pendingMfaChallenges.set(challengeId, {
+      email: cleanEmail,
+      createdAt: Date.now(),
+    });
+    return {
+      challengeId,
+      mfaRequired: true,
+      hint: 'Ingresa el código MFA de 6 dígitos (654321 en entorno local de pruebas).',
+    };
+  }
+
+  platformVerifyMfa(challengeId: string, mfaCode: string): {
+    platformToken: string;
+    admin: { email: string; fullName: string; mfaVerified: true };
+  } {
+    const challenge = this.pendingMfaChallenges.get(challengeId);
+    if (!challenge) {
+      throw new UnauthorizedException('Desafío MFA inválido o expirado.');
+    }
+    if (mfaCode.trim() !== PLATFORM_TEST_MFA_CODE) {
+      throw new UnauthorizedException('Código MFA incorrecto.');
+    }
+    this.pendingMfaChallenges.delete(challengeId);
+    const platformToken = `platform_${crypto.randomBytes(16).toString('hex')}`;
+    this.activePlatformTokens.set(platformToken, {
+      email: challenge.email,
+      fullName: PLATFORM_ADMIN_NAME,
+      verifiedAt: new Date().toISOString(),
+    });
+    return {
+      platformToken,
+      admin: {
+        email: challenge.email,
+        fullName: PLATFORM_ADMIN_NAME,
+        mfaVerified: true,
+      },
+    };
+  }
+
+  assertPlatformAdmin(authHeader?: string): { email: string; fullName: string } {
+    const token = (authHeader ?? '').replace(/^Bearer\s+/i, '').trim();
+    if (!token) {
+      throw new UnauthorizedException('Autenticación MFA de /plataforma requerida.');
+    }
+    if (!token.startsWith('platform_')) {
+      throw new ForbiddenException({
+        code: 'PLATFORM_ACCESS_DENIED',
+        message:
+          'Acceso denegado: un dueño o usuario de restaurante nunca puede acceder al panel global /plataforma.',
+      });
+    }
+    const admin = this.activePlatformTokens.get(token);
+    if (!admin) {
+      throw new UnauthorizedException('Sesión MFA de /plataforma inválida o expirada.');
+    }
+    return admin;
+  }
+
+  getPlatformOverview(authHeader?: string): PlatformOverviewResponse {
+    this.assertPlatformAdmin(authHeader);
+    const db = this.store.getRawDatabase();
+
+    let mrrBeforeIvaCents = 0;
+    let activeRestaurants = 0;
+    let trialingRestaurants = 0;
+    let pastDueRestaurants = 0;
+    let canceledRestaurants = 0;
+
+    const tenants = db.organizations.map((org) => {
+      const sub = this.getOrganizationSubscription(org.id);
+      const usage = this.getOrganizationUsage(org.id);
+      const branchCount = Math.max(
+        1,
+        db.branches.filter((b) => b.organizationId === org.id).length,
+      );
+
+      if (sub.status === 'active') {
+        activeRestaurants += 1;
+        mrrBeforeIvaCents += sub.netBeforeIvaCents;
+      } else if (sub.status === 'trialing') {
+        trialingRestaurants += 1;
+      } else if (sub.status === 'past_due' || sub.status === 'grace_period') {
+        pastDueRestaurants += 1;
+        mrrBeforeIvaCents += sub.netBeforeIvaCents;
+      } else {
+        canceledRestaurants += 1;
+      }
+
+      return {
+        organizationId: org.id,
+        organizationName: org.name,
+        slug: org.slug,
+        branchCount,
+        subscription: sub,
+        usage,
+      };
+    });
+
+    const totalOrgs = Math.max(1, tenants.length);
+    const churnRatePercent = Number(
+      ((canceledRestaurants / totalOrgs) * 100).toFixed(1),
+    );
+    const estimatedMarginPercent = 78;
+    const estimatedMarginCents = Math.round(
+      (mrrBeforeIvaCents * estimatedMarginPercent) / 100,
+    );
+
+    const plans = (['basico', 'profesional', 'premium_ia'] as SaasPlanCode[]).map((c) =>
+      this.getLatestPlanVersion(c),
+    );
+
+    return {
+      mrrBeforeIvaCents,
+      activeRestaurants,
+      trialingRestaurants,
+      pastDueRestaurants,
+      canceledRestaurants,
+      churnRatePercent,
+      estimatedMarginPercent,
+      estimatedMarginCents,
+      plans,
+      coupons: db.saasCoupons,
+      tenants,
+      integrationHealth: [
+        {
+          name: 'Stripe Billing',
+          status: 'sandbox',
+          detail: 'Modo prueba activo con deduplicación de webhooks y prorrateo explícito.',
+        },
+        {
+          name: 'Mercado Pago',
+          status: 'sandbox',
+          detail: 'Flujo alojado por comercio y firma HMAC-SHA256 verificada.',
+        },
+        {
+          name: 'PAC CFDI 4.0',
+          status: 'sandbox',
+          detail: 'Entorno de pruebas con consulta previa ante timeout y exclusión en global.',
+        },
+        {
+          name: 'WhatsApp / IA',
+          status: 'sandbox',
+          detail: 'Adaptador sandbox con cuotas mensuales por plan y control de gasto.',
+        },
+      ],
+      supportGrants: [...db.platformSupportGrants].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      ),
+      billingEvents: [...db.saasBillingEvents]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 30),
+    };
+  }
+
+  updatePlanVersion(
+    authHeader: string | undefined,
+    planCode: SaasPlanCode,
+    input: UpdatePlanPriceInput,
+  ): SaasPlanVersion {
+    const admin = this.assertPlatformAdmin(authHeader);
+    const db = this.store.getRawDatabase();
+    const current = this.getLatestPlanVersion(planCode);
+    const nowIso = new Date().toISOString();
+
+    const nextVersion: SaasPlanVersion = {
+      ...current,
+      id: `plan-${planCode}-v${current.version + 1}`,
+      version: current.version + 1,
+      monthlyPricePerBranchCents:
+        typeof input.monthlyPricePerBranchCents === 'number' &&
+        input.monthlyPricePerBranchCents >= 0
+          ? Math.round(input.monthlyPricePerBranchCents)
+          : current.monthlyPricePerBranchCents,
+      trialDays:
+        typeof input.trialDays === 'number' && input.trialDays >= 0
+          ? Math.round(input.trialDays)
+          : current.trialDays,
+      published:
+        typeof input.published === 'boolean' ? input.published : current.published,
+      autoOverageEnabled:
+        typeof input.autoOverageEnabled === 'boolean'
+          ? input.autoOverageEnabled
+          : current.autoOverageEnabled,
+      quotas: {
+        aiRunsMonthly:
+          typeof input.aiRunsMonthly === 'number'
+            ? Math.max(0, Math.round(input.aiRunsMonthly))
+            : current.quotas.aiRunsMonthly,
+        whatsappMessagesMonthly:
+          typeof input.whatsappMessagesMonthly === 'number'
+            ? Math.max(0, Math.round(input.whatsappMessagesMonthly))
+            : current.quotas.whatsappMessagesMonthly,
+        cfdiStampsMonthly:
+          typeof input.cfdiStampsMonthly === 'number'
+            ? Math.max(0, Math.round(input.cfdiStampsMonthly))
+            : current.quotas.cfdiStampsMonthly,
+      },
+      updatedAt: nowIso,
+    };
+
+    db.saasPlans.push(nextVersion);
+    this.store.persistAndAudit({
+      organizationId: 'platform',
+      branchId: null,
+      actorUserId: admin.email,
+      actorName: admin.fullName,
+      action: 'platform.plan.versioned',
+      targetType: 'saas_plan',
+      targetId: nextVersion.id,
+      reason: `Nueva versión v${nextVersion.version} del plan ${nextVersion.name} (${formatMxn(nextVersion.monthlyPricePerBranchCents)}/sucursal).`,
+    });
+    return nextVersion;
+  }
+
+  grantTemporarySupportAccess(
+    authHeader: string | undefined,
+    input: GrantSupportAccessInput,
+  ): PlatformSupportAccessGrant {
+    const admin = this.assertPlatformAdmin(authHeader);
+    const db = this.store.getRawDatabase();
+    const org = db.organizations.find((o) => o.id === input.organizationId);
+    if (!org) {
+      throw new NotFoundException('Restaurante no encontrado.');
+    }
+    const reason = input.reason?.trim();
+    if (!reason || reason.length < 5) {
+      throw new BadRequestException(
+        'Debes indicar un motivo auditable para el acceso temporal de soporte.',
+      );
+    }
+    const mins = Math.max(5, Math.min(120, Math.round(input.durationMinutes ?? 30)));
+    const now = new Date();
+    const grant: PlatformSupportAccessGrant = {
+      id: `sup-${Date.now()}`,
+      organizationId: org.id,
+      organizationName: org.name,
+      grantedByAdminEmail: admin.email,
+      reason,
+      expiresAt: new Date(now.getTime() + mins * 60000).toISOString(),
+      revokedAt: null,
+      createdAt: now.toISOString(),
+    };
+    db.platformSupportGrants.push(grant);
+    this.store.persistAndAudit({
+      organizationId: org.id,
+      branchId: null,
+      actorUserId: admin.email,
+      actorName: admin.fullName,
+      action: 'platform.support_access.granted',
+      targetType: 'organization',
+      targetId: org.id,
+      reason: `Acceso temporal de soporte (${mins} min): ${reason}`,
+    });
+    return grant;
+  }
+
+  revokeSupportAccess(
+    authHeader: string | undefined,
+    grantId: string,
+  ): PlatformSupportAccessGrant {
+    const admin = this.assertPlatformAdmin(authHeader);
+    const db = this.store.getRawDatabase();
+    const grant = db.platformSupportGrants.find((g) => g.id === grantId);
+    if (!grant) {
+      throw new NotFoundException('Acceso de soporte no encontrado.');
+    }
+    grant.revokedAt = new Date().toISOString();
+    this.store.persistAndAudit({
+      organizationId: grant.organizationId,
+      branchId: null,
+      actorUserId: admin.email,
+      actorName: admin.fullName,
+      action: 'platform.support_access.revoked',
+      targetType: 'organization',
+      targetId: grant.organizationId,
+      reason: `Revocado acceso temporal de soporte ${grant.id}.`,
+    });
+    return grant;
+  }
+}

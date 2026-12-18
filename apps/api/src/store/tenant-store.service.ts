@@ -107,6 +107,14 @@ export class TenantStoreService {
               parsed.cfdiTaxpayerConfigByBranch ?? seed.cfdiTaxpayerConfigByBranch,
             cfdiInvoicesByOrg: parsed.cfdiInvoicesByOrg ?? seed.cfdiInvoicesByOrg,
             pacSandboxIssuedByRequestId: parsed.pacSandboxIssuedByRequestId ?? {},
+            saasPlans: parsed.saasPlans ?? seed.saasPlans,
+            saasCoupons: parsed.saasCoupons ?? seed.saasCoupons,
+            saasSubscriptionsByOrg:
+              parsed.saasSubscriptionsByOrg ?? seed.saasSubscriptionsByOrg,
+            saasBillingEvents: parsed.saasBillingEvents ?? seed.saasBillingEvents,
+            processedStripeEventIds:
+              parsed.processedStripeEventIds ?? seed.processedStripeEventIds,
+            platformSupportGrants: parsed.platformSupportGrants ?? [],
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

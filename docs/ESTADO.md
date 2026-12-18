@@ -1,14 +1,14 @@
 # Estado del Proyecto · Mesa Norte (Plataforma SaaS para Restaurantes de México)
 
-Última actualización: 2026-12-17
+Última actualización: 2026-12-18
 Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANTES.md)
 
 ## Resumen de avance
 
-- **Fase activa:** Fase 13 · Pagos del restaurante y CFDI
+- **Fase activa:** Fase 14 · Suscripciones y panel del propietario del SaaS
 - **Estado de la fase activa:** **Lista para revisión**
-- **Última instrucción de aprobación registrada:** `continua con la siguiente fase` (2026-12-17 — Fase 12 aprobada)
-- **Próximo paso autorizado:** Esperar revisión y aprobación expresa de la Fase 13 antes de iniciar la Fase 14.
+- **Última instrucción de aprobación registrada:** `continua fase 14` (2026-12-18 — Fase 13 aprobada)
+- **Próximo paso autorizado:** Esperar revisión y aprobación expresa de la Fase 14 antes de iniciar la Fase 15.
 
 ## Matriz de las 16 fases
 
@@ -26,8 +26,8 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
 | 10 | Clientes, fidelización y reservas | Fase 04 aprobada | **Aprobada** | [docs/fases/10.md](./fases/10.md) |
 | 11 | Tienda, QR y reparto | Fases 03, 04 y 10 aprobadas | **Aprobada** | [docs/fases/11.md](./fases/11.md) |
 | 12 | WhatsApp y agentes de IA | Fases 04, 10 y 11 aprobadas | **Aprobada** | [docs/fases/12.md](./fases/12.md) |
-| 13 | Pagos del restaurante y CFDI | Fase 06 aprobada | **Lista para revisión** | [docs/fases/13.md](./fases/13.md) |
-| 14 | Suscripciones y panel del propietario SaaS | Fases 02 y 13 aprobadas | Pendiente | — |
+| 13 | Pagos del restaurante y CFDI | Fase 06 aprobada | **Aprobada** | [docs/fases/13.md](./fases/13.md) |
+| 14 | Suscripciones y panel del propietario SaaS | Fases 02 y 13 aprobadas | **Lista para revisión** | [docs/fases/14.md](./fases/14.md) |
 | 15 | Seguridad, despliegue de prueba y recuperación | Fases 01–14 aprobadas | Pendiente | — |
 | 16 | Piloto y salida comercial | Fase 15 aprobada | Pendiente | — |
 
@@ -52,7 +52,7 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
    - Ajustado el buscador en móvil (`390×844`) a ancho completo para evitar recorte del placeholder.
    - Ocultado el badge de turno en el encabezado por debajo de `xl` para evitar compresión en tablet (`1024×768`).
 
-## Funcionalidades pendientes (fuera del alcance de Fases 01–13)
+## Funcionalidades pendientes (fuera del alcance de Fases 01–14)
 
-- Credenciales reales de Mercado Pago (producción), PAC CFDI autorizado y certificados CSD reales (con validación fiscal previa), WhatsApp Cloud API / Evolution API y OpenAI / Gemini; prueba física con hardware térmico; validación en vivo con Docker Desktop (PostgreSQL 16 + Redis 7 + migraciones `0001`–`0012`), Clerk Organizations real y conectores externos autorizados.
-- Suscripciones SaaS, seguridad/despliegue de prueba y piloto comercial (Fases 14–16).
+- Credenciales reales de Stripe Billing (producción), Mercado Pago (producción), PAC CFDI autorizado y certificados CSD reales (con validación fiscal previa), WhatsApp Cloud API / Evolution API y OpenAI / Gemini; prueba física con hardware térmico; validación en vivo con Docker Desktop (PostgreSQL 16 + Redis 7 + migraciones `0001`–`0013`), Clerk Organizations real y conectores externos autorizados.
+- Seguridad, despliegue de prueba y recuperación (Fase 15) y piloto comercial (Fase 16).

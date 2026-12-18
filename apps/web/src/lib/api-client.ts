@@ -102,6 +102,14 @@ import type {
   GlobalCfdiPreview,
   PacProviderKind,
   SelfInvoiceTicketInfo,
+  PlatformOverviewResponse,
+  PlatformSupportAccessGrant,
+  SaasBillingEvent,
+  SaasCoupon,
+  SaasPlanCode,
+  SaasPlanVersion,
+  SaasSubscriptionRecord,
+  SaasUsageSummary,
 } from '@mesa-norte/contracts';
 
 const API_BASE =
@@ -1740,6 +1748,194 @@ export const apiClient = {
     return apiFetch<{ requestId: string; invoice: CfdiInvoiceRecord }>(
       `/public/self-invoice`,
       { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  // ---------- Fase 14 · Suscripciones SaaS y Panel /plataforma ----------
+
+  getPublicSaasPlans() {
+    return apiFetch<{
+      requestId: string;
+      plans: SaasPlanVersion[];
+      coupons: SaasCoupon[];
+      policy: {
+        activeShiftProtection: string;
+        gracePeriodDays: number;
+        readOnlyExportDaysAfterCancel: number;
+        totalRetentionDaysBeforePurge: number;
+        summary: string;
+      };
+      pricingNotice: string;
+    }>('/public/saas/plans');
+  },
+
+  registerSelfServiceRestaurant(payload: {
+    restaurantName: string;
+    city: string;
+    ownerName: string;
+    ownerEmail: string;
+    planCode: SaasPlanCode;
+    branchCount?: number;
+    couponCode?: string;
+  }) {
+    return apiFetch<{
+      requestId: string;
+      organizationId: string;
+      branchId: string;
+      ownerEmail: string;
+      subscription: SaasSubscriptionRecord;
+      loginHint: string;
+    }>('/public/saas/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getTenantSubscription() {
+    return apiFetch<{
+      requestId: string;
+      subscription: SaasSubscriptionRecord;
+      usage: SaasUsageSummary;
+      plans: SaasPlanVersion[];
+      coupons: SaasCoupon[];
+      events: SaasBillingEvent[];
+      policy: {
+        activeShiftProtection: string;
+        gracePeriodDays: number;
+        readOnlyExportDaysAfterCancel: number;
+        totalRetentionDaysBeforePurge: number;
+        summary: string;
+      };
+    }>('/saas/subscription');
+  },
+
+  changeTenantPlan(payload: {
+    planCode: SaasPlanCode;
+    branchCount?: number;
+    couponCode?: string | null;
+    remainingDaysInCycle?: number;
+  }) {
+    return apiFetch<{ requestId: string; subscription: SaasSubscriptionRecord }>(
+      '/saas/subscription/change-plan',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  cancelTenantSubscription(immediate = false) {
+    return apiFetch<{ requestId: string; subscription: SaasSubscriptionRecord }>(
+      '/saas/subscription/cancel',
+      { method: 'POST', body: JSON.stringify({ immediate }) },
+    );
+  },
+
+  reactivateTenantSubscription() {
+    return apiFetch<{ requestId: string; subscription: SaasSubscriptionRecord }>(
+      '/saas/subscription/reactivate',
+      { method: 'POST' },
+    );
+  },
+
+  exportTenantSubscriptionData() {
+    return apiFetch<{
+      requestId: string;
+      exportBundle: {
+        exportedAt: string;
+        counts: {
+          branches: number;
+          orders: number;
+          customers: number;
+          invoices: number;
+        };
+      };
+    }>('/saas/subscription/export');
+  },
+
+  sendStripeTestWebhook(payload: {
+    eventId: string;
+    organizationId: string;
+    type:
+      | 'invoice.paid'
+      | 'invoice.payment_failed'
+      | 'subscription.trial_expired'
+      | 'customer.subscription.deleted';
+    amountCents?: number;
+  }) {
+    return apiFetch<{
+      requestId: string;
+      duplicateIgnored: boolean;
+      subscription: SaasSubscriptionRecord;
+      event: SaasBillingEvent | null;
+      detail: string;
+    }>('/webhooks/stripe-test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  platformLogin(email: string, password: string) {
+    return apiFetch<{
+      requestId: string;
+      challengeId: string;
+      mfaRequired: true;
+      hint: string;
+    }>('/platform/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
+
+  platformVerifyMfa(challengeId: string, mfaCode: string) {
+    return apiFetch<{
+      requestId: string;
+      platformToken: string;
+      admin: { email: string; fullName: string; mfaVerified: true };
+    }>('/platform/auth/verify-mfa', {
+      method: 'POST',
+      body: JSON.stringify({ challengeId, mfaCode }),
+    });
+  },
+
+  getPlatformOverview(platformToken: string) {
+    return apiFetch<{ requestId: string } & PlatformOverviewResponse>(
+      '/platform/overview',
+      undefined,
+      platformToken,
+    );
+  },
+
+  updatePlatformPlan(
+    platformToken: string,
+    planCode: SaasPlanCode,
+    payload: {
+      monthlyPricePerBranchCents?: number;
+      trialDays?: number;
+      published?: boolean;
+      autoOverageEnabled?: boolean;
+    },
+  ) {
+    return apiFetch<{ requestId: string; plan: SaasPlanVersion }>(
+      `/platform/plans/${encodeURIComponent(planCode)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      platformToken,
+    );
+  },
+
+  grantPlatformSupportAccess(
+    platformToken: string,
+    payload: { organizationId: string; reason: string; durationMinutes?: number },
+  ) {
+    return apiFetch<{ requestId: string; grant: PlatformSupportAccessGrant }>(
+      '/platform/support-access',
+      { method: 'POST', body: JSON.stringify(payload) },
+      platformToken,
+    );
+  },
+
+  revokePlatformSupportAccess(platformToken: string, grantId: string) {
+    return apiFetch<{ requestId: string; grant: PlatformSupportAccessGrant }>(
+      `/platform/support-access/${encodeURIComponent(grantId)}/revoke`,
+      { method: 'POST' },
+      platformToken,
     );
   },
 };

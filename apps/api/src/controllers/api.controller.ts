@@ -104,6 +104,14 @@ import {
   type UpdateMerchantPaymentConfigInput,
   type UpdateTaxpayerConfigInput,
 } from '../payments-cfdi/payments-cfdi.service';
+import {
+  SaasBillingService,
+  type ChangeSubscriptionPlanInput,
+  type GrantSupportAccessInput,
+  type SelfServiceRegisterInput,
+  type StripeTestWebhookInput,
+  type UpdatePlanPriceInput,
+} from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 type RequestWithId = Request & { requestId?: string };
@@ -125,6 +133,7 @@ export class ApiController {
     @Inject(CommerceService) private readonly commerce: CommerceService,
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
+    @Inject(SaasBillingService) private readonly saas: SaasBillingService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -685,6 +694,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'kds');
     const data = this.kds.listTickets(session.organization.id, branchId, {
       stationKind: stationKind || 'todas',
       channel: channel || 'todos',
@@ -1446,6 +1456,7 @@ export class ApiController {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
     this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'finanzas');
     return {
       requestId: req.requestId ?? 'req-fin-overview',
       ...this.finance.getOverview(session.organization.id, branchId),
@@ -1564,6 +1575,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'crm');
     return {
       requestId: req.requestId ?? 'req-crm-state',
       ...this.crm.getBranchCrmState(session.organization.id, branchId),
@@ -1941,6 +1953,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
     return {
       requestId: req.requestId ?? 'req-ai-state',
       ...this.aiWhatsapp.getBranchAiState(session.organization.id, branchId),
@@ -2036,6 +2049,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
     return {
       requestId: req.requestId ?? 'req-ai-agent',
       result: this.aiWhatsapp.runSpecialistAgent(
@@ -2297,6 +2311,170 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-self-inv-issue',
       invoice: this.paymentsCfdi.selfInvoiceByTicket(body),
+    };
+  }
+
+  // ---------- Fase 14 · Suscripciones SaaS y Panel /plataforma ----------
+
+  @Get('public/saas/plans')
+  getPublicSaasPlans(@Req() req: RequestWithId) {
+    return {
+      requestId: req.requestId ?? 'req-saas-plans',
+      ...this.saas.getPublicPlansAndPolicy(),
+    };
+  }
+
+  @Post('public/saas/register')
+  registerSelfServiceRestaurant(
+    @Body() body: SelfServiceRegisterInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-saas-reg',
+      ...this.saas.registerSelfService(body),
+    };
+  }
+
+  @Get('saas/subscription')
+  getTenantSubscription(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-saas-sub',
+      ...this.saas.getTenantBillingOverview(session),
+    };
+  }
+
+  @Post('saas/subscription/change-plan')
+  changeTenantPlan(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ChangeSubscriptionPlanInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-saas-change',
+      ...this.saas.changePlan(session, body),
+    };
+  }
+
+  @Post('saas/subscription/cancel')
+  cancelTenantSubscription(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { immediate?: boolean },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-saas-cancel',
+      ...this.saas.cancelSubscription(session, Boolean(body?.immediate)),
+    };
+  }
+
+  @Post('saas/subscription/reactivate')
+  reactivateTenantSubscription(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-saas-reactivate',
+      ...this.saas.reactivateSubscription(session),
+    };
+  }
+
+  @Get('saas/subscription/export')
+  exportTenantSubscriptionData(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-saas-export',
+      exportBundle: this.saas.exportTenantData(session),
+    };
+  }
+
+  @Post('webhooks/stripe-test')
+  handleStripeTestWebhook(
+    @Body() body: StripeTestWebhookInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-stripe-wh',
+      ...this.saas.processStripeTestWebhook(body),
+    };
+  }
+
+  @Post('platform/auth/login')
+  platformLogin(
+    @Body() body: { email: string; password: string },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-login',
+      ...this.saas.platformLoginStart(body?.email ?? '', body?.password ?? ''),
+    };
+  }
+
+  @Post('platform/auth/verify-mfa')
+  platformVerifyMfa(
+    @Body() body: { challengeId: string; mfaCode: string },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-mfa',
+      ...this.saas.platformVerifyMfa(body?.challengeId ?? '', body?.mfaCode ?? ''),
+    };
+  }
+
+  @Get('platform/overview')
+  getPlatformOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-overview',
+      ...this.saas.getPlatformOverview(authHeader),
+    };
+  }
+
+  @Patch('platform/plans/:planCode')
+  updatePlatformPlan(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('planCode') planCode: 'basico' | 'profesional' | 'premium_ia',
+    @Body() body: UpdatePlanPriceInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-plan',
+      plan: this.saas.updatePlanVersion(authHeader, planCode, body),
+    };
+  }
+
+  @Post('platform/support-access')
+  grantPlatformSupportAccess(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: GrantSupportAccessInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-sup',
+      grant: this.saas.grantTemporarySupportAccess(authHeader, body),
+    };
+  }
+
+  @Post('platform/support-access/:grantId/revoke')
+  revokePlatformSupportAccess(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('grantId') grantId: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-sup-rev',
+      grant: this.saas.revokeSupportAccess(authHeader, grantId),
     };
   }
 

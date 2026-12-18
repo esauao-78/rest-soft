@@ -1797,4 +1797,185 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(selfLookup.body.ticket.eligible).toBe(false);
     expect(selfLookup.body.ticket.alreadyInvoicedUuid).toBe(orderAUuid);
   });
+
+  it('Fase 14: Suscripciones SaaS (2 sucursales Profesional = $1,598 antes IVA, webhook duplicado, impago sin cortar turno, bloqueo Básico en premium y /plataforma MFA)', async () => {
+    // 1. Alta autoservicio con 2 sucursales Profesional sin descuento -> $1,598.00 antes de IVA (159800 cents)
+    const reg = await request(app.getHttpServer())
+      .post('/api/v1/public/saas/register')
+      .send({
+        restaurantName: 'Mariscos La Ola',
+        city: 'Mazatlán, Sin.',
+        ownerName: 'Laura Mendoza',
+        ownerEmail: 'laura@laola.mx',
+        planCode: 'profesional',
+        branchCount: 2,
+      })
+      .expect(201);
+    expect(reg.body.subscription.status).toBe('trialing');
+    expect(reg.body.subscription.netBeforeIvaCents).toBe(159800);
+    const newOrgId = reg.body.organizationId as string;
+
+    const loginLaura = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'laura@laola.mx' })
+      .expect(201);
+    const lauraToken = loginLaura.body.token as string;
+
+    // 2. Expiración de prueba -> Renovación pagada -> Webhook duplicado no duplica licencias
+    const expired = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/stripe-test')
+      .send({
+        eventId: 'evt_f14_trial_exp',
+        organizationId: newOrgId,
+        type: 'subscription.trial_expired',
+      })
+      .expect(201);
+    expect(expired.body.subscription.status).toBe('expired');
+
+    const paid = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/stripe-test')
+      .send({
+        eventId: 'evt_f14_paid_1',
+        organizationId: newOrgId,
+        type: 'invoice.paid',
+      })
+      .expect(201);
+    expect(paid.body.duplicateIgnored).toBe(false);
+    expect(paid.body.subscription.status).toBe('active');
+
+    const paidDup = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/stripe-test')
+      .send({
+        eventId: 'evt_f14_paid_1',
+        organizationId: newOrgId,
+        type: 'invoice.paid',
+      })
+      .expect(201);
+    expect(paidDup.body.duplicateIgnored).toBe(true);
+
+    // 3. Impago en turno activo (entra en grace_period y NO interrumpe caja de Brisa del Puerto)
+    const loginAna = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const anaToken = loginAna.body.token as string;
+
+    const failPay = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/stripe-test')
+      .send({
+        eventId: 'evt_f14_brisa_failed',
+        organizationId: 'org-brisa',
+        type: 'invoice.payment_failed',
+      })
+      .expect(201);
+    expect(failPay.body.subscription.status).toBe('grace_period');
+
+    // Caja sigue respondiendo normalmente durante grace_period
+    await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/cash')
+      .set('Authorization', `Bearer ${anaToken}`)
+      .expect(200);
+
+    // Recuperación de pago
+    const recovered = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/stripe-test')
+      .send({
+        eventId: 'evt_f14_brisa_recovered',
+        organizationId: 'org-brisa',
+        type: 'invoice.paid',
+      })
+      .expect(201);
+    expect(recovered.body.subscription.status).toBe('active');
+
+    // 4. Cambio de plan con prorrateo, cancelación, exportación y reactivación
+    const upgraded = await request(app.getHttpServer())
+      .post('/api/v1/saas/subscription/change-plan')
+      .set('Authorization', `Bearer ${lauraToken}`)
+      .send({ planCode: 'premium_ia', branchCount: 2, remainingDaysInCycle: 15 })
+      .expect(201);
+    expect(upgraded.body.subscription.netBeforeIvaCents).toBe(299800);
+    expect(upgraded.body.subscription.lastProrationSummary).toContain('crédito');
+
+    const canceled = await request(app.getHttpServer())
+      .post('/api/v1/saas/subscription/cancel')
+      .set('Authorization', `Bearer ${lauraToken}`)
+      .send({ immediate: true })
+      .expect(201);
+    expect(canceled.body.subscription.status).toBe('canceled');
+
+    const exported = await request(app.getHttpServer())
+      .get('/api/v1/saas/subscription/export')
+      .set('Authorization', `Bearer ${lauraToken}`)
+      .expect(200);
+    expect(exported.body.exportBundle.counts.branches).toBeGreaterThanOrEqual(1);
+
+    const reactivated = await request(app.getHttpServer())
+      .post('/api/v1/saas/subscription/reactivate')
+      .set('Authorization', `Bearer ${lauraToken}`)
+      .expect(201);
+    expect(reactivated.body.subscription.status).toBe('active');
+
+    // 5. Plan Básico (Mariscos El Faro) NO accede a endpoints premium aunque escriba la URL
+    const loginLuis = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'luis@elfaro.mx' })
+      .expect(201);
+    const luisToken = loginLuis.body.token as string;
+
+    await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-faro-malecon/ai-whatsapp')
+      .set('Authorization', `Bearer ${luisToken}`)
+      .expect(403);
+    await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-faro-malecon/finance/overview')
+      .set('Authorization', `Bearer ${luisToken}`)
+      .expect(403);
+    await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-faro-malecon/kds/tickets')
+      .set('Authorization', `Bearer ${luisToken}`)
+      .expect(403);
+
+    // 6. Panel /plataforma separado con MFA: dueño de restaurante SIEMPRE rechazado (403)
+    await request(app.getHttpServer())
+      .get('/api/v1/platform/overview')
+      .set('Authorization', `Bearer ${anaToken}`)
+      .expect(403);
+
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorteAdmin2026!' })
+      .expect(201);
+    expect(step1.body.mfaRequired).toBe(true);
+
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+
+    const overview = await request(app.getHttpServer())
+      .get('/api/v1/platform/overview')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .expect(200);
+    expect(overview.body.mrrBeforeIvaCents).toBeGreaterThan(0);
+    expect(overview.body.tenants.length).toBeGreaterThanOrEqual(3);
+
+    // Acceso temporal de soporte auditado y revocable
+    const grantRes = await request(app.getHttpServer())
+      .post('/api/v1/platform/support-access')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        organizationId: 'org-brisa',
+        reason: 'Revisión de configuración CFDI solicitada por soporte',
+        durationMinutes: 30,
+      })
+      .expect(201);
+    expect(grantRes.body.grant.organizationId).toBe('org-brisa');
+
+    const revokeRes = await request(app.getHttpServer())
+      .post(`/api/v1/platform/support-access/${grantRes.body.grant.id}/revoke`)
+      .set('Authorization', `Bearer ${platformToken}`)
+      .expect(201);
+    expect(revokeRes.body.grant.revokedAt).toBeTruthy();
+  });
 });
