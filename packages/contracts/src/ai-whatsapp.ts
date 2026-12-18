@@ -17,6 +17,24 @@ export const AI_AGENT_ROLE_LABELS: Record<AiAgentRole, string> = {
   auditoria: 'Auditoría (Alertas y evidencia)',
 };
 
+export type WhatsAppQrConnectionStatus =
+  | 'disconnected'
+  | 'qr_ready'
+  | 'connected'
+  | 'expired';
+
+export interface WhatsAppQrSession {
+  instanceName: string;
+  status: WhatsAppQrConnectionStatus;
+  qrPayload: string | null;
+  pairingCode: string | null;
+  connectedPhone: string | null;
+  connectedDeviceLabel: string | null;
+  expiresAt: string | null;
+  connectedAt: string | null;
+  updatedAt: string;
+}
+
 export interface WhatsAppBotConfig {
   organizationId: string;
   branchId: string;
@@ -32,6 +50,8 @@ export interface WhatsAppBotConfig {
   dailyMessageLimit: number;
   /** Aviso de verificación de licencia/requisitos Evolution API + WhatsApp Cloud API */
   providerComplianceNotice: string;
+  /** Estado de vinculación por código QR (Evolution API / WhatsApp Web) */
+  qrSession?: WhatsAppQrSession;
   updatedAt: string;
 }
 

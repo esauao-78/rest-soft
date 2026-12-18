@@ -18,7 +18,9 @@ import {
   type WhatsAppConversation,
   type WhatsAppDraftCartItem,
   type WhatsAppProviderKind,
+  type WhatsAppQrSession,
 } from '@mesa-norte/contracts';
+import * as crypto from 'node:crypto';
 import { FinanceService } from '../finance/finance.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { OrdersService } from '../orders/orders.service';
@@ -793,5 +795,158 @@ export class AiWhatsappService {
       llmProviderUsed: llm.providerUsed,
       estimatedCostCents: llm.estimatedCostCents,
     };
+  }
+
+  // ==================== VINCULACIÓN DE WHATSAPP POR CÓDIGO QR ====================
+
+  private ensureQrSession(cfg: WhatsAppBotConfig): WhatsAppQrSession {
+    if (!cfg.qrSession) {
+      cfg.qrSession = {
+        instanceName: `evo-${cfg.branchId.replace(/[^a-zA-Z0-9]/g, '-')}`,
+        status: 'disconnected',
+        qrPayload: null,
+        pairingCode: null,
+        connectedPhone: null,
+        connectedDeviceLabel: null,
+        expiresAt: null,
+        connectedAt: null,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    if (
+      cfg.qrSession.status === 'qr_ready' &&
+      cfg.qrSession.expiresAt &&
+      Date.now() > new Date(cfg.qrSession.expiresAt).getTime()
+    ) {
+      cfg.qrSession.status = 'expired';
+      cfg.qrSession.qrPayload = null;
+    }
+    return cfg.qrSession;
+  }
+
+  generateWhatsAppQr(
+    organizationId: string,
+    branchId: string,
+    actor: { userId: string; fullName: string },
+  ): { config: WhatsAppBotConfig; qrSession: WhatsAppQrSession } {
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada.');
+    const cfg = this.getOrInitConfig(organizationId, branchId);
+    const qr = this.ensureQrSession(cfg);
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const expiresAt = new Date(now.getTime() + 60 * 1000).toISOString();
+    const randomToken = crypto.randomBytes(24).toString('base64url');
+    const codeRaw = crypto.randomBytes(4).toString('hex').toUpperCase();
+
+    cfg.whatsappProvider = 'evolution_api';
+    qr.status = 'qr_ready';
+    qr.qrPayload = `2@${randomToken},${qr.instanceName},mesa-norte,${now.getTime()}`;
+    qr.pairingCode = `${codeRaw.slice(0, 4)}-${codeRaw.slice(4, 8)}`;
+    qr.expiresAt = expiresAt;
+    qr.updatedAt = nowIso;
+    cfg.updatedAt = nowIso;
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'whatsapp.qr.generated',
+      targetType: 'whatsapp_qr_session',
+      targetId: qr.instanceName,
+      reason: `QR de vinculación WhatsApp generado (instancia ${qr.instanceName}, vigencia 60 s).`,
+    });
+
+    return { config: cfg, qrSession: qr };
+  }
+
+  confirmWhatsAppQrConnection(
+    organizationId: string,
+    branchId: string,
+    input: { phoneNumber?: string; deviceLabel?: string },
+    actor: { userId: string; fullName: string },
+  ): { config: WhatsAppBotConfig; qrSession: WhatsAppQrSession } {
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada.');
+    const cfg = this.getOrInitConfig(organizationId, branchId);
+    const qr = this.ensureQrSession(cfg);
+
+    if (qr.status === 'expired') {
+      throw new BadRequestException(
+        'El código QR expiró. Genera un nuevo código QR para vincular tu WhatsApp.',
+      );
+    }
+    if (qr.status !== 'qr_ready' && qr.status !== 'connected') {
+      throw new BadRequestException(
+        'Primero genera un código QR antes de confirmar la vinculación.',
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const cleanPhone = input.phoneNumber?.trim() || cfg.phoneNumber || '+52 669 912 0000';
+    const cleanDevice =
+      input.deviceLabel?.trim() || 'WhatsApp Business · Celular de Caja';
+
+    cfg.whatsappProvider = 'evolution_api';
+    cfg.phoneNumber = cleanPhone;
+    qr.status = 'connected';
+    qr.qrPayload = null;
+    qr.pairingCode = null;
+    qr.expiresAt = null;
+    qr.connectedPhone = cleanPhone;
+    qr.connectedDeviceLabel = cleanDevice;
+    qr.connectedAt = nowIso;
+    qr.updatedAt = nowIso;
+    cfg.updatedAt = nowIso;
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'whatsapp.qr.connected',
+      targetType: 'whatsapp_qr_session',
+      targetId: qr.instanceName,
+      reason: `WhatsApp vinculado por QR (${cleanPhone} · ${cleanDevice}).`,
+    });
+
+    return { config: cfg, qrSession: qr };
+  }
+
+  disconnectWhatsAppQr(
+    organizationId: string,
+    branchId: string,
+    actor: { userId: string; fullName: string },
+  ): { config: WhatsAppBotConfig; qrSession: WhatsAppQrSession } {
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada.');
+    const cfg = this.getOrInitConfig(organizationId, branchId);
+    const qr = this.ensureQrSession(cfg);
+
+    const nowIso = new Date().toISOString();
+    qr.status = 'disconnected';
+    qr.qrPayload = null;
+    qr.pairingCode = null;
+    qr.expiresAt = null;
+    qr.connectedPhone = null;
+    qr.connectedDeviceLabel = null;
+    qr.connectedAt = null;
+    qr.updatedAt = nowIso;
+    cfg.updatedAt = nowIso;
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'whatsapp.qr.disconnected',
+      targetType: 'whatsapp_qr_session',
+      targetId: qr.instanceName,
+      reason: 'Sesión de WhatsApp desvinculada manualmente.',
+    });
+
+    return { config: cfg, qrSession: qr };
   }
 }

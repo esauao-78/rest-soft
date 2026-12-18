@@ -87,6 +87,7 @@ import type {
   WhatsAppBotConfig,
   WhatsAppConversation,
   WhatsAppProviderKind,
+  WhatsAppQrSession,
   MerchantPaymentConfig,
   MercadoPagoChannel,
   MercadoPagoIntentRecord,
@@ -1493,6 +1494,40 @@ export const apiClient = {
       `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/agents/run`,
       { method: 'POST', body: JSON.stringify(payload) },
     );
+  },
+
+  generateWhatsAppQr(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      config: WhatsAppBotConfig;
+      qrSession: WhatsAppQrSession;
+    }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp/qr/generate`, {
+      method: 'POST',
+    });
+  },
+
+  confirmWhatsAppQr(
+    branchId: string,
+    payload: { phoneNumber?: string; deviceLabel?: string },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      config: WhatsAppBotConfig;
+      qrSession: WhatsAppQrSession;
+    }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp/qr/confirm`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  disconnectWhatsAppQr(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      config: WhatsAppBotConfig;
+      qrSession: WhatsAppQrSession;
+    }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp/qr/disconnect`, {
+      method: 'POST',
+    });
   },
 
   // ---------- Fase 13 · Pagos Mercado Pago (sandbox) y CFDI 4.0 ----------

@@ -2061,6 +2061,65 @@ export class ApiController {
     };
   }
 
+  @Post('branches/:branchId/ai-whatsapp/qr/generate')
+  generateWhatsAppQr(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
+    return {
+      requestId: req.requestId ?? 'req-wa-qr-gen',
+      ...this.aiWhatsapp.generateWhatsAppQr(
+        session.organization.id,
+        branchId,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/ai-whatsapp/qr/confirm')
+  confirmWhatsAppQr(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { phoneNumber?: string; deviceLabel?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
+    return {
+      requestId: req.requestId ?? 'req-wa-qr-confirm',
+      ...this.aiWhatsapp.confirmWhatsAppQrConnection(
+        session.organization.id,
+        branchId,
+        body ?? {},
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/ai-whatsapp/qr/disconnect')
+  disconnectWhatsAppQr(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
+    return {
+      requestId: req.requestId ?? 'req-wa-qr-disc',
+      ...this.aiWhatsapp.disconnectWhatsAppQr(
+        session.organization.id,
+        branchId,
+        this.toActor(session),
+      ),
+    };
+  }
+
   // ---------- Fase 13 · Pagos del restaurante (Mercado Pago) y CFDI 4.0 ----------
 
   @Get('branches/:branchId/payments-cfdi')

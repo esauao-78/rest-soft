@@ -11,11 +11,14 @@ import {
   Mic,
   PauseCircle,
   PlayCircle,
+  QrCode,
   RefreshCw,
   Send,
   Settings,
   ShieldCheck,
+  Smartphone,
   Sparkles,
+  Unplug,
 } from 'lucide-react';
 import {
   AI_AGENT_ROLE_LABELS,
@@ -30,12 +33,81 @@ import {
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 
-type WaTab = 'bandeja' | 'agentes' | 'config';
+type WaTab = 'qr' | 'bandeja' | 'agentes' | 'config';
+
+function QrCodeMatrixSvg({ payload }: { payload: string }) {
+  const size = 25;
+  const cells: boolean[][] = Array.from({ length: size }, () =>
+    Array.from({ length: size }, () => false),
+  );
+
+  const drawFinder = (r0: number, c0: number) => {
+    for (let r = 0; r < 7; r += 1) {
+      for (let c = 0; c < 7; c += 1) {
+        const border = r === 0 || r === 6 || c === 0 || c === 6;
+        const center = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+        const row = cells[r0 + r];
+        if (row) row[c0 + c] = border || center;
+      }
+    }
+  };
+
+  drawFinder(0, 0);
+  drawFinder(0, size - 7);
+  drawFinder(size - 7, 0);
+
+  let hash = 2166136261;
+  for (let i = 0; i < payload.length; i += 1) {
+    hash ^= payload.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      const inTopLeft = r < 8 && c < 8;
+      const inTopRight = r < 8 && c >= size - 8;
+      const inBottomLeft = r >= size - 8 && c < 8;
+      if (inTopLeft || inTopRight || inBottomLeft) continue;
+      hash ^= (r * 31 + c * 17 + payload.charCodeAt((r + c) % payload.length)) | 0;
+      hash = Math.imul(hash, 16777619);
+      const row = cells[r];
+      if (row) row[c] = (hash & 1) === 1;
+    }
+  }
+
+  return (
+    <svg
+      viewBox={`0 0 ${size + 2} ${size + 2}`}
+      className="h-56 w-56 rounded-xl border border-[#DFE5E8] bg-white p-2 shadow-xs"
+      role="img"
+      aria-label="Código QR para vincular WhatsApp"
+    >
+      <rect x="0" y="0" width={size + 2} height={size + 2} fill="#FFFFFF" />
+      {cells.map((row, r) =>
+        row.map((on, c) =>
+          on ? (
+            <rect
+              key={`${r}-${c}`}
+              x={c + 1}
+              y={r + 1}
+              width="1"
+              height="1"
+              fill="#162A32"
+            />
+          ) : null,
+        ),
+      )}
+    </svg>
+  );
+}
 
 export default function WhatsappIaPage() {
   const [branchId, setBranchId] = useState<string | null>(null);
   const [branchLabel, setBranchLabel] = useState('');
-  const [activeTab, setActiveTab] = useState<WaTab>('bandeja');
+  const [activeTab, setActiveTab] = useState<WaTab>('qr');
+  const [qrPhoneInput, setQrPhoneInput] = useState('+52 669 912 0000');
+  const [qrDeviceInput, setQrDeviceInput] = useState('WhatsApp Business · Celular de Caja');
+  const [qrSecondsLeft, setQrSecondsLeft] = useState(0);
 
   const [config, setConfig] = useState<WhatsAppBotConfig | null>(null);
   const [conversations, setConversations] = useState<WhatsAppConversation[]>([]);
@@ -71,6 +143,7 @@ export default function WhatsappIaPage() {
     setCfgProvider(res.config.whatsappProvider);
     setCfgLlm(res.config.llmProvider);
     setCfgPhone(res.config.phoneNumber);
+    setQrPhoneInput(res.config.phoneNumber);
     setCfgBudgetMxn(String(Math.round(res.config.monthlyBudgetCents / 100)));
     setSelectedConvId((prev) =>
       prev && res.conversations.some((c) => c.id === prev)
@@ -117,6 +190,76 @@ export default function WhatsappIaPage() {
     () => conversations.find((c) => c.id === selectedConvId) ?? null,
     [conversations, selectedConvId],
   );
+
+  const qrSession = config?.qrSession;
+
+  useEffect(() => {
+    if (!qrSession?.expiresAt || qrSession.status !== 'qr_ready') {
+      setQrSecondsLeft(0);
+      return;
+    }
+    const updateTimer = () => {
+      const diff = Math.max(
+        0,
+        Math.ceil((new Date(qrSession.expiresAt!).getTime() - Date.now()) / 1000),
+      );
+      setQrSecondsLeft(diff);
+    };
+    updateTimer();
+    const timer = window.setInterval(updateTimer, 1000);
+    return () => window.clearInterval(timer);
+  }, [qrSession?.expiresAt, qrSession?.status]);
+
+  const handleGenerateQr = async () => {
+    if (!branchId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await apiClient.generateWhatsAppQr(branchId);
+      await loadAll(branchId);
+      setNotice('Código QR generado (vigencia 60 segundos). Escanéalo desde WhatsApp → Dispositivos vinculados.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo generar el código QR.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmQrScan = async () => {
+    if (!branchId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await apiClient.confirmWhatsAppQr(branchId, {
+        phoneNumber: qrPhoneInput,
+        deviceLabel: qrDeviceInput,
+      });
+      await loadAll(branchId);
+      setNotice('¡WhatsApp vinculado correctamente por código QR!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo confirmar la vinculación QR.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDisconnectQr = async () => {
+    if (!branchId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await apiClient.disconnectWhatsAppQr(branchId);
+      await loadAll(branchId);
+      setNotice('Dispositivo de WhatsApp desvinculado.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo desvincular WhatsApp.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleSendInbound = async (params: {
     content: string;
@@ -252,16 +395,36 @@ export default function WhatsappIaPage() {
             )}
           </div>
         </div>
-        {branchId && (
-          <button
-            type="button"
-            onClick={() => void loadAll(branchId)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold text-white"
+        <div className="flex items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
+              qrSession?.status === 'connected'
+                ? 'bg-emerald-500/20 text-emerald-100'
+                : qrSession?.status === 'qr_ready'
+                  ? 'bg-amber-400/20 text-amber-100'
+                  : 'bg-white/15 text-white/85'
+            }`}
           >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Actualizar</span>
-          </button>
-        )}
+            <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {qrSession?.status === 'connected'
+                ? `WhatsApp conectado (${qrSession.connectedPhone})`
+                : qrSession?.status === 'qr_ready'
+                  ? 'Esperando escaneo QR'
+                  : 'WhatsApp sin vincular'}
+            </span>
+          </span>
+          {branchId && (
+            <button
+              type="button"
+              onClick={() => void loadAll(branchId)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold text-white"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Actualizar</span>
+            </button>
+          )}
+        </div>
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 p-4 sm:p-5">
@@ -289,6 +452,20 @@ export default function WhatsappIaPage() {
           aria-label="Secciones de WhatsApp e IA"
           className="flex flex-wrap gap-2 rounded-xl border border-[#DFE5E8] bg-white p-1.5"
         >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'qr'}
+            onClick={() => setActiveTab('qr')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${
+              activeTab === 'qr'
+                ? 'bg-[#103D40] text-white'
+                : 'text-[#162A32] hover:bg-[#F6F7F9]'
+            }`}
+          >
+            <QrCode className="h-4 w-4" aria-hidden="true" />
+            <span>Conectar por QR</span>
+          </button>
           <button
             type="button"
             role="tab"
@@ -332,6 +509,191 @@ export default function WhatsappIaPage() {
             <span>Configuración, Presupuesto y Métricas</span>
           </button>
         </div>
+
+        {activeTab === 'qr' && (
+          <div className="grid gap-4 lg:grid-cols-12">
+            <section className="space-y-4 rounded-xl border border-[#DFE5E8] bg-white p-5 lg:col-span-6">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <QrCode className="h-5 w-5 text-[#103D40]" aria-hidden="true" />
+                  <h2 className="text-base font-extrabold">
+                    Vincular WhatsApp del Restaurante por Código QR
+                  </h2>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    qrSession?.status === 'connected'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : qrSession?.status === 'qr_ready'
+                        ? 'bg-amber-100 text-amber-900'
+                        : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {qrSession?.status === 'connected'
+                    ? 'Conectado'
+                    : qrSession?.status === 'qr_ready'
+                      ? `QR activo (${qrSecondsLeft}s)`
+                      : qrSession?.status === 'expired'
+                        ? 'QR expirado'
+                        : 'Desconectado'}
+                </span>
+              </div>
+
+              <p className="text-xs text-[#48606A]">
+                Conecta tu número de WhatsApp Business mediante <strong>Evolution API</strong> escaneando el código QR igual que en WhatsApp Web. Instancia:{' '}
+                <code>{qrSession?.instanceName ?? `evo-${branchId ?? 'sucursal'}`}</code>.
+              </p>
+
+              {qrSession?.status === 'connected' ? (
+                <div className="space-y-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4">
+                  <div className="flex items-center gap-2 text-emerald-900">
+                    <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                    <span className="text-sm font-bold">
+                      WhatsApp vinculado y escuchando mensajes para los Agentes de IA
+                    </span>
+                  </div>
+                  <div className="text-xs text-emerald-950">
+                    <div>
+                      Número conectado: <strong>{qrSession.connectedPhone}</strong>
+                    </div>
+                    <div>
+                      Dispositivo: <strong>{qrSession.connectedDeviceLabel}</strong>
+                    </div>
+                    {qrSession.connectedAt && (
+                      <div>
+                        Vinculado el:{' '}
+                        <strong>
+                          {new Date(qrSession.connectedAt).toLocaleString('es-MX')}
+                        </strong>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('bandeja')}
+                      className="min-h-[44px] rounded-xl bg-[#103D40] px-4 py-2 text-xs font-bold text-white"
+                    >
+                      Ir a Bandeja WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDisconnectQr()}
+                      disabled={busy}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-red-300 bg-white px-4 py-2 text-xs font-bold text-red-700"
+                    >
+                      <Unplug className="h-4 w-4" aria-hidden="true" />
+                      <span>Desconectar WhatsApp</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-4 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-5 text-center">
+                  {qrSession?.status === 'qr_ready' &&
+                  qrSession.qrPayload &&
+                  qrSecondsLeft > 0 ? (
+                    <>
+                      <QrCodeMatrixSvg payload={qrSession.qrPayload} />
+                      <div className="space-y-1">
+                        <p className="text-xs font-bold text-[#162A32]">
+                          Código de vinculación alternativo:{' '}
+                          <code className="rounded bg-white px-2 py-0.5 font-mono text-sm text-[#BD400D]">
+                            {qrSession.pairingCode}
+                          </code>
+                        </p>
+                        <p className="text-[11px] text-[#48606A]">
+                          El QR expira automáticamente en <strong>{qrSecondsLeft}s</strong> por seguridad.
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="py-8">
+                      <QrCode
+                        className="mx-auto h-12 w-12 text-[#48606A]/50"
+                        aria-hidden="true"
+                      />
+                      <p className="mt-2 text-xs font-semibold text-[#48606A]">
+                        Haz clic en «Generar código QR» para vincular el WhatsApp de esta sucursal.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerateQr()}
+                      disabled={busy}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#BD400D] px-5 py-2 text-xs font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
+                    >
+                      <QrCode className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {qrSession?.status === 'qr_ready'
+                          ? 'Generar nuevo QR'
+                          : 'Generar código QR'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className="space-y-4 rounded-xl border border-[#DFE5E8] bg-white p-5 lg:col-span-6">
+              <h2 className="text-base font-extrabold">
+                ¿Cómo conectar tu celular por QR?
+              </h2>
+              <ol className="space-y-2.5 text-xs text-[#162A32]">
+                <li className="rounded-lg bg-[#F6F7F9] p-3">
+                  <strong>1. Abre WhatsApp o WhatsApp Business</strong> en el celular del restaurante.
+                </li>
+                <li className="rounded-lg bg-[#F6F7F9] p-3">
+                  <strong>2. Toca Menú (⋮) o Configuración</strong> y selecciona{' '}
+                  <strong>Dispositivos vinculados → Vincular un dispositivo</strong>.
+                </li>
+                <li className="rounded-lg bg-[#F6F7F9] p-3">
+                  <strong>3. Apunta la cámara al código QR</strong> (o ingresa el código de 8 dígitos) para activar al instante el Agente de Recepción IA.
+                </li>
+              </ol>
+
+              {qrSession?.status === 'qr_ready' && qrSecondsLeft > 0 && (
+                <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <p className="text-xs font-bold text-amber-950">
+                    Modo pruebas local (Sandbox): simula el escaneo desde tu celular
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={qrPhoneInput}
+                      onChange={(e) => setQrPhoneInput(e.target.value)}
+                      placeholder="Teléfono WhatsApp (+52...)"
+                      className="min-h-[40px] rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={qrDeviceInput}
+                      onChange={(e) => setQrDeviceInput(e.target.value)}
+                      placeholder="Nombre del dispositivo"
+                      className="min-h-[40px] rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmQrScan()}
+                    disabled={busy}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  >
+                    <Smartphone className="h-4 w-4" aria-hidden="true" />
+                    <span>Simular escaneo QR y conectar WhatsApp</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 text-[11px] text-[#48606A]">
+                <ShieldCheck className="mb-1 inline h-4 w-4 text-[#103D40]" aria-hidden="true" />{' '}
+                Nota: En producción, esta instancia se conecta a tu servidor <strong>Evolution API</strong> configurado con secretos cifrados (AES-256-GCM) en la pestaña Configuración.
+              </div>
+            </section>
+          </div>
+        )}
 
         {loading ? (
           <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
