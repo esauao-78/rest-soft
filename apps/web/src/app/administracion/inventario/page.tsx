@@ -296,7 +296,17 @@ export default function InventarioRecetasPage() {
 
   const handleRecordPurchase = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!branchId || !purSupplierId || !purIngId) return;
+    if (!branchId) return;
+    if (!purSupplierId) {
+      setError('Primero selecciona o registra un proveedor.');
+      return;
+    }
+    if (!purIngId) {
+      setError(
+        'Primero registra al menos un ingrediente en la pestaña "Existencias, Conteos y Traspasos" para poder comprarle.',
+      );
+      return;
+    }
     setError(null);
     setNotice(null);
     setBusy(true);
@@ -322,7 +332,7 @@ export default function InventarioRecetasPage() {
       );
       await loadAll(branchId);
       setNotice(
-        `${purType === 'compra' ? 'Compra' : 'Devolución'} ${res.purchase.invoiceRef} registrada (${formatMxn(res.purchase.totalCents)}). Costo promedio ponderado actualizado.`,
+        `${purType === 'compra' ? 'Compra' : 'Devolución'} ${res.purchase.invoiceRef} registrada (${formatMxn(res.purchase.totalCents)}). Existencias y costo promedio (CPP) actualizados automáticamente.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar la operación.');
@@ -1030,14 +1040,31 @@ export default function InventarioRecetasPage() {
                 </select>
                 <select
                   value={purIngId}
-                  onChange={(e) => setPurIngId(e.target.value)}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setPurIngId(nextId);
+                    const found = ingredients.find((i) => i.id === nextId);
+                    if (found) {
+                      setPurUnit(
+                        found.baseUnit === 'g'
+                          ? 'kg'
+                          : found.baseUnit === 'ml'
+                            ? 'L'
+                            : 'pza',
+                      );
+                    }
+                  }}
                   className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
                 >
-                  {ingredients.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name} ({i.baseUnit})
-                    </option>
-                  ))}
+                  {ingredients.length === 0 ? (
+                    <option value="">Sin ingredientes (crea uno primero en Existencias)</option>
+                  ) : (
+                    ingredients.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.name} · Actual: {formatBaseQuantity(i.onHandBaseQty, i.baseUnit)}
+                      </option>
+                    ))
+                  )}
                 </select>
                 <div className="grid grid-cols-3 gap-2">
                   <input
