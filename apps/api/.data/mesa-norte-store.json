@@ -1540,11 +1540,11 @@
         "sku": "ING-ARR-01",
         "name": "Arroz para sushi",
         "baseUnit": "g",
-        "onHandBaseQty": 700,
+        "onHandBaseQty": 1000,
         "reservedBaseQty": 0,
         "minStockBaseQty": 300,
         "avgCostPerMajorUnitCents": 4500,
-        "updatedAt": "2026-12-17T23:57:25.457Z"
+        "updatedAt": "2026-12-16T23:30:00.000Z"
       },
       {
         "id": "ing-camaron-fresco",
@@ -1673,71 +1673,186 @@
   },
   "purchasesByBranch": {},
   "transfersByOrg": {},
-  "inventoryMovementsByBranch": {
-    "branch-brisa-centro": [
+  "inventoryMovementsByBranch": {},
+  "processedInventoryEventKeys": {},
+  "bankAccountsByOrg": {
+    "org-brisa": [
       {
-        "id": "imov-mxs7ygr5-hdhr",
+        "id": "bank-brisa-bbva",
         "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "ingredientId": "ing-arroz-sushi",
-        "ingredientName": "Arroz para sushi",
-        "type": "merma_cancelacion",
-        "deltaOnHandBase": 0,
-        "deltaReservedBase": 0,
-        "unitCostPerMajorCents": 4500,
-        "reference": "BP-0001",
-        "reason": "Merma por cancelación tras preparación (150 g) en BP-0001",
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-17T23:57:25.457Z"
+        "name": "BBVA Cuenta Operativa",
+        "bankName": "BBVA México",
+        "last4": "4821",
+        "balanceCents": 5020300,
+        "updatedAt": "2026-12-18T02:48:50.190Z"
       },
       {
-        "id": "imov-mxs7y93f-infp",
+        "id": "bank-brisa-boveda",
         "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "ingredientId": "ing-arroz-sushi",
-        "ingredientName": "Arroz para sushi",
-        "type": "consumo_preparacion",
-        "deltaOnHandBase": -300,
-        "deltaReservedBase": -300,
-        "unitCostPerMajorCents": 4500,
-        "reference": "BP-0001",
-        "reason": "Consumo al iniciar preparación de BP-0001",
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-17T23:57:15.531Z"
-      },
-      {
-        "id": "imov-mxs7y8er-x8da",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "ingredientId": "ing-arroz-sushi",
-        "ingredientName": "Arroz para sushi",
-        "type": "reserva",
-        "deltaOnHandBase": 0,
-        "deltaReservedBase": 300,
-        "unitCostPerMajorCents": 4500,
-        "reference": "BP-0001",
-        "reason": "Reserva al confirmar BP-0001",
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-17T23:57:14.643Z"
+        "name": "Bóveda Efectivo Sucursal",
+        "bankName": "Efectivo Interno",
+        "last4": "0001",
+        "balanceCents": 1510000,
+        "updatedAt": "2026-12-18T02:48:49.457Z"
       }
     ]
   },
-  "processedInventoryEventKeys": {
-    "org-brisa::branch-brisa-centro::evt-demo-1-confirm_reserve": {
-      "at": "2026-12-17T23:57:14.643Z",
-      "action": "confirm_reserve"
-    },
-    "org-brisa::branch-brisa-centro::evt-demo-1-start_preparation_consume": {
-      "at": "2026-12-17T23:57:15.531Z",
-      "action": "start_preparation_consume"
-    },
-    "org-brisa::branch-brisa-centro::evt-demo-1-cancel_after_prep-merma": {
-      "at": "2026-12-17T23:57:25.457Z",
-      "action": "cancel_after_prep"
-    }
+  "expensesByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "exp-mxse2on6-guo",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "category": "servicios",
+        "description": "Garrafón de agua",
+        "amountCents": 2000,
+        "dueDate": "2026-12-20",
+        "status": "pagado",
+        "isRecurring": false,
+        "recurrencePeriod": null,
+        "isOperating": true,
+        "privateReceiptRef": "REC-PRIV-09",
+        "bankAccountId": "bank-brisa-bbva",
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-18T02:48:40.002Z"
+      }
+    ]
+  },
+  "arApByBranch": {},
+  "bankMovementsByOrg": {
+    "org-brisa": [
+      {
+        "id": "bmov-mxse2wi6-1",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "bankAccountId": "bank-brisa-bbva",
+        "bankAccountName": "BBVA Cuenta Operativa",
+        "type": "importado_estado",
+        "amountCents": -1200,
+        "date": "2026-12-17",
+        "reference": "COM-101",
+        "description": "Comisión terminal",
+        "reconciled": true,
+        "externalHash": "1151a0dea5a1e1ef480499e51958210ef7b1fc5c5363bd8b16c487eb930f878b",
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-18T02:48:50.190Z"
+      },
+      {
+        "id": "bmov-mxse2wi6-0",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "bankAccountId": "bank-brisa-bbva",
+        "bankAccountName": "BBVA Cuenta Operativa",
+        "type": "importado_estado",
+        "amountCents": 33500,
+        "date": "2026-12-17",
+        "reference": "SPEI-101",
+        "description": "Liquidación terminal",
+        "reconciled": true,
+        "externalHash": "d08575f204d1a77789ebc2926c648b989f577fa2c6e220694c7db43bc02c3d83",
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-18T02:48:50.190Z"
+      },
+      {
+        "id": "bmov-mxse2vxt-in",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "bankAccountId": "bank-brisa-boveda",
+        "bankAccountName": "Bóveda Efectivo Sucursal",
+        "type": "traspaso_interno",
+        "amountCents": 10000,
+        "date": "2026-12-18",
+        "reference": "TRASP-mxse2vxt",
+        "description": "Traspaso interno a bóveda",
+        "reconciled": true,
+        "externalHash": null,
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-18T02:48:49.457Z"
+      },
+      {
+        "id": "bmov-mxse2vxt-out",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "bankAccountId": "bank-brisa-bbva",
+        "bankAccountName": "BBVA Cuenta Operativa",
+        "type": "traspaso_interno",
+        "amountCents": -10000,
+        "date": "2026-12-18",
+        "reference": "TRASP-mxse2vxt",
+        "description": "Traspaso interno a bóveda",
+        "reconciled": true,
+        "externalHash": null,
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-18T02:48:49.457Z"
+      },
+      {
+        "id": "bmov-mxse2on6",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "bankAccountId": "bank-brisa-bbva",
+        "bankAccountName": "BBVA Cuenta Operativa",
+        "type": "gasto",
+        "amountCents": -2000,
+        "date": "2026-12-20",
+        "reference": "REC-PRIV-09",
+        "description": "Garrafón de agua",
+        "reconciled": true,
+        "externalHash": null,
+        "createdBy": "Ana Beltrán",
+        "createdAt": "2026-12-18T02:48:40.002Z"
+      }
+    ]
   },
   "outboxEvents": [],
   "auditLogs": [
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "finance.bank_statement_imported",
+      "targetType": "bank_account",
+      "targetId": "bank-brisa-bbva",
+      "reason": "Conciliación BBVA Cuenta Operativa: 0 importado(s), 2 duplicado(s) omitido(s)",
+      "id": "audit-mxse2x46-gu2b",
+      "createdAt": "2026-12-18T02:48:50.982Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "finance.bank_statement_imported",
+      "targetType": "bank_account",
+      "targetId": "bank-brisa-bbva",
+      "reason": "Conciliación BBVA Cuenta Operativa: 2 importado(s), 0 duplicado(s) omitido(s)",
+      "id": "audit-mxse2wi6-bacj",
+      "createdAt": "2026-12-18T02:48:50.190Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "finance.internal_transfer",
+      "targetType": "bank_account",
+      "targetId": "bank-brisa-bbva",
+      "reason": "Traspaso interno $100.00 (BBVA Cuenta Operativa -> Bóveda Efectivo Sucursal) — sin impacto en utilidad",
+      "id": "audit-mxse2vxt-qchy",
+      "createdAt": "2026-12-18T02:48:49.457Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "finance.expense_created",
+      "targetType": "expense",
+      "targetId": "exp-mxse2on6-guo",
+      "reason": "Gasto servicios (pagado): $20.00 — Garrafón de agua",
+      "id": "audit-mxse2on7-hr02",
+      "createdAt": "2026-12-18T02:48:40.003Z"
+    },
     {
       "id": "audit-seed-1",
       "organizationId": "org-brisa",

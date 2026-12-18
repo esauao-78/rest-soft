@@ -1,6 +1,8 @@
 import type {
   AuditLogEntry,
   AuthUserProfile,
+  BankAccountRecord,
+  BankMovementRecord,
   BranchContingencyPolicy,
   BranchOperationalConfig,
   BranchSummary,
@@ -9,6 +11,7 @@ import type {
   CatalogProduct,
   DemoCoupon,
   DemoPromotion,
+  ExpenseRecord,
   FloorState,
   InventoryIngredient,
   InventoryMovement,
@@ -29,6 +32,7 @@ import type {
   ProductCatalogItem,
   ProductRecipe,
   PurchaseRecord,
+  ReceivablePayableRecord,
   SubRecipe,
   SupplierRecord,
   WaiterNotification,
@@ -70,6 +74,10 @@ export interface PersistedTenantDatabase {
   transfersByOrg: Record<string, InventoryTransferRecord[]>;
   inventoryMovementsByBranch: Record<string, InventoryMovement[]>;
   processedInventoryEventKeys: Record<string, unknown>;
+  bankAccountsByOrg: Record<string, BankAccountRecord[]>;
+  expensesByBranch: Record<string, ExpenseRecord[]>;
+  arApByBranch: Record<string, ReceivablePayableRecord[]>;
+  bankMovementsByOrg: Record<string, BankMovementRecord[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];
@@ -854,6 +862,31 @@ export function createSeedDatabase(): PersistedTenantDatabase {
     transfersByOrg: {},
     inventoryMovementsByBranch: {},
     processedInventoryEventKeys: {},
+    bankAccountsByOrg: {
+      [orgBrisa.id]: [
+        {
+          id: 'bank-brisa-bbva',
+          organizationId: orgBrisa.id,
+          name: 'BBVA Cuenta Operativa',
+          bankName: 'BBVA México',
+          last4: '4821',
+          balanceCents: 5000000, // $50,000.00
+          updatedAt: SEED_TS,
+        },
+        {
+          id: 'bank-brisa-boveda',
+          organizationId: orgBrisa.id,
+          name: 'Bóveda Efectivo Sucursal',
+          bankName: 'Efectivo Interno',
+          last4: '0001',
+          balanceCents: 1500000, // $15,000.00
+          updatedAt: SEED_TS,
+        },
+      ],
+    },
+    expensesByBranch: {},
+    arApByBranch: {},
+    bankMovementsByOrg: {},
     outboxEvents: [],
     auditLogs,
   };

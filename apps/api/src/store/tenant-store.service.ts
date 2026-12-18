@@ -80,6 +80,10 @@ export class TenantStoreService {
             transfersByOrg: parsed.transfersByOrg ?? {},
             inventoryMovementsByBranch: parsed.inventoryMovementsByBranch ?? {},
             processedInventoryEventKeys: parsed.processedInventoryEventKeys ?? {},
+            bankAccountsByOrg: parsed.bankAccountsByOrg ?? seed.bankAccountsByOrg,
+            expensesByBranch: parsed.expensesByBranch ?? {},
+            arApByBranch: parsed.arApByBranch ?? {},
+            bankMovementsByOrg: parsed.bankMovementsByOrg ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

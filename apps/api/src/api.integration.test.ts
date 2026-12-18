@@ -1079,4 +1079,129 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(pur2.body.purchase.id).toBe(pur1.body.purchase.id);
     expect(pur1.body.supplierBalanceCents).toBe(6500);
   });
+
+  it('Fase 09: venta $180 - costo $45 = margen $135 - gasto $20 = resultado $115, traspaso interno $100 no cambia utilidad, import bancario idempotente y CSV anti-fórmulas', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerLogin.body.token as string;
+
+    // 1. Crear producto de $180 con costo vendido $45, venderlo y cobrarlo en caja
+    const prodRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/catalog/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        sku: 'FIN-180',
+        name: 'Platillo Prueba Finanzas',
+        categoryId: 'cat-mariscos',
+        basePriceCents: 18000,
+        costCents: 4500,
+        costMode: 'manual',
+        prepAreaId: 'prep-brisa-cocina',
+      })
+      .expect(201);
+    const prodId = prodRes.body.product.id as string;
+
+    const openCash = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/cash/sessions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ registerId: 'reg-brisa-centro-1', openingFloatCents: 100000 })
+      .expect(201);
+    const cashSessionId = openCash.body.session.id as string;
+
+    const orderRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'mostrador',
+        items: [{ productId: prodId, quantity: 1 }],
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/orders/${orderRes.body.order.id}/payments`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        cashSessionId,
+        payments: [{ method: 'efectivo', amountAppliedCents: 18000, tenderedCents: 18000 }],
+      })
+      .expect(201);
+
+    // 2. Registrar gasto operativo de $20 (con texto de fórmula externa para probar sanitización CSV)
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/finance/expenses')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        category: 'servicios',
+        description: '=SUM(1+1) Garrafón agua',
+        amountCents: 2000,
+        dueDate: '2026-12-17',
+        status: 'pagado',
+        isOperating: true,
+        privateReceiptRef: 'REC-PRIV-001',
+      })
+      .expect(201);
+
+    const ov1 = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/finance/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(ov1.body.incomeStatement.netSalesCents).toBe(18000);
+    expect(ov1.body.incomeStatement.costOfGoodsSoldCents).toBe(4500);
+    expect(ov1.body.incomeStatement.grossMarginCents).toBe(13500);
+    expect(ov1.body.incomeStatement.operatingExpensesCents).toBe(2000);
+    expect(ov1.body.incomeStatement.operatingResultCents).toBe(11500);
+
+    // 3. Traspaso interno de $100 NO cambia utilidad
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/finance/transfers')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        fromAccountId: 'bank-brisa-bbva',
+        toAccountId: 'bank-brisa-boveda',
+        amountCents: 10000,
+        description: 'Retiro a bóveda',
+      })
+      .expect(201);
+
+    const ov2 = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/finance/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(ov2.body.incomeStatement.grossMarginCents).toBe(13500);
+    expect(ov2.body.incomeStatement.operatingResultCents).toBe(11500);
+    expect(ov2.body.incomeStatement.internalTransfersVolumeCents).toBe(10000);
+
+    // 4. Importar dos veces el mismo estado bancario CSV NO duplica movimientos
+    const bankCsv = [
+      'fecha,referencia,descripcion,monto_pesos',
+      '2026-12-17,SPEI-01,Liquidacion terminal,180.00',
+      '2026-12-17,COM-01,Comision bancaria,-5.00',
+    ].join('\n');
+
+    const imp1 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/finance/bank-import')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ bankAccountId: 'bank-brisa-bbva', csvText: bankCsv })
+      .expect(201);
+    expect(imp1.body.importedCount).toBe(2);
+    expect(imp1.body.duplicatesSkipped).toBe(0);
+
+    const imp2 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/finance/bank-import')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ bankAccountId: 'bank-brisa-bbva', csvText: bankCsv })
+      .expect(201);
+    expect(imp2.body.importedCount).toBe(0);
+    expect(imp2.body.duplicatesSkipped).toBe(2);
+
+    // 5. Exportación CSV protege contra fórmulas (=SUM...) y refleja resultado operativo 115.00
+    const csvExport = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/finance/export?format=csv')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(csvExport.body.content).toContain("'=SUM(1+1) Garrafón agua");
+    expect(csvExport.body.content).toContain('115.00');
+  });
 });

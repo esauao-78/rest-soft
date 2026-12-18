@@ -2,10 +2,13 @@ import type {
   ApiErrorBody,
   AppliedBenefit,
   AuditLogEntry,
+  BankAccountRecord,
+  BankMovementRecord,
   BranchContingencyPolicy,
   BranchFloorResponse,
   BranchOperationalConfig,
   BranchSummary,
+  CashFlowSummary,
   CashMovement,
   CashMovementType,
   CashPostCloseAdjustment,
@@ -15,7 +18,10 @@ import type {
   CatalogProduct,
   CsvImportCommitResponse,
   CsvImportPreviewResponse,
+  ExpenseCategory,
+  ExpenseRecord,
   FloorState,
+  IncomeStatementSummary,
   InventoryBaseUnit,
   InventoryIngredient,
   InventoryInputUnit,
@@ -30,6 +36,7 @@ import type {
   MembershipRole,
   ModifierGroup,
   OnboardingState,
+  OperationalReportsSummary,
   OrderChannel,
   OrderCustomerInfo,
   OrderInventoryEventAction,
@@ -47,7 +54,9 @@ import type {
   PrinterDeviceConfig,
   ProductRecipe,
   PurchaseRecord,
+  ReceivablePayableRecord,
   RecipeLine,
+  RecurrencePeriod,
   SaleTicketView,
   SalesChannel,
   SessionContext,
@@ -974,5 +983,106 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  getFinanceOverview(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      branchId: string;
+      incomeStatement: IncomeStatementSummary;
+      cashFlow: CashFlowSummary;
+      reports: OperationalReportsSummary;
+      expenses: ExpenseRecord[];
+      arAp: ReceivablePayableRecord[];
+      bankAccounts: BankAccountRecord[];
+      bankMovements: BankMovementRecord[];
+    }>(`/branches/${encodeURIComponent(branchId)}/finance/overview`);
+  },
+
+  createExpense(
+    branchId: string,
+    payload: {
+      category: ExpenseCategory;
+      description: string;
+      amountCents: number;
+      dueDate: string;
+      status?: 'pendiente' | 'pagado' | 'vencido';
+      isRecurring?: boolean;
+      recurrencePeriod?: RecurrencePeriod | null;
+      isOperating?: boolean;
+      privateReceiptRef?: string | null;
+      bankAccountId?: string | null;
+    },
+  ) {
+    return apiFetch<{ requestId: string; expense: ExpenseRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/finance/expenses`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  createArAp(
+    branchId: string,
+    payload: {
+      kind: 'por_cobrar' | 'por_pagar';
+      counterparty: string;
+      description: string;
+      dueDate: string;
+      amountCents: number;
+    },
+  ) {
+    return apiFetch<{ requestId: string; record: ReceivablePayableRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/finance/ar-ap`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  transferInternalBank(
+    branchId: string,
+    payload: {
+      fromAccountId: string;
+      toAccountId: string;
+      amountCents: number;
+      reference?: string;
+      description?: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      fromAccount: BankAccountRecord;
+      toAccount: BankAccountRecord;
+    }>(`/branches/${encodeURIComponent(branchId)}/finance/transfers`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  importBankStatement(
+    branchId: string,
+    payload: { bankAccountId: string; csvText: string },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      importedCount: number;
+      duplicatesSkipped: number;
+      totalRows: number;
+    }>(`/branches/${encodeURIComponent(branchId)}/finance/bank-import`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  exportFinanceReport(branchId: string, format: 'csv' | 'excel' | 'pdf') {
+    return apiFetch<{
+      requestId: string;
+      filename: string;
+      mimeType: string;
+      content: string;
+    }>(`/branches/${encodeURIComponent(branchId)}/finance/export?format=${format}`);
   },
 };

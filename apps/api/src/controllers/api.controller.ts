@@ -44,6 +44,13 @@ import {
   type RefundOrderInput,
 } from '../cash/cash.service';
 import {
+  FinanceService,
+  type CreateArApInput,
+  type CreateExpenseInput,
+  type ImportBankStatementInput,
+  type InternalTransferInput,
+} from '../finance/finance.service';
+import {
   InventoryService,
   type ApplyOrderInventoryEventInput,
   type CreateSupplierInput,
@@ -86,6 +93,7 @@ export class ApiController {
     @Inject(CashService) private readonly cash: CashService,
     @Inject(PrintingService) private readonly printing: PrintingService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(FinanceService) private readonly finance: FinanceService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -1393,6 +1401,125 @@ export class ApiController {
         body,
         this.toActor(session),
       ),
+    };
+  }
+
+  // ---------- Fase 09 · Gastos, finanzas y reportes ----------
+
+  @Get('branches/:branchId/finance/overview')
+  getFinanceOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-fin-overview',
+      ...this.finance.getOverview(session.organization.id, branchId),
+    };
+  }
+
+  @Post('branches/:branchId/finance/expenses')
+  createExpense(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateExpenseInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-fin-exp',
+      ...this.finance.createExpense(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/finance/ar-ap')
+  createArAp(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateArApInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-fin-arap',
+      ...this.finance.createArAp(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/finance/transfers')
+  transferInternal(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: InternalTransferInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-fin-trf',
+      ...this.finance.transferInternal(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/finance/bank-import')
+  importBankStatement(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: ImportBankStatementInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-fin-import',
+      ...this.finance.importBankStatementCsv(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Get('branches/:branchId/finance/export')
+  exportFinanceReport(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Query('format') format: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    const safeFormat: 'csv' | 'excel' | 'pdf' =
+      format === 'excel' || format === 'pdf' ? format : 'csv';
+    return {
+      requestId: req.requestId ?? 'req-fin-export',
+      ...this.finance.exportReport(session.organization.id, branchId, safeFormat),
     };
   }
 
