@@ -1451,15 +1451,24 @@ export class ApiController {
   getFinanceOverview(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
+    @Query('period') period: string | undefined,
     @Req() req: RequestWithId,
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
     this.assertBranchAccess(session, branchId);
     this.saas.assertModuleEntitled(session.organization.id, branchId, 'finanzas');
+    const safePeriod =
+      period === 'dia' ||
+      period === 'semana' ||
+      period === 'quincena' ||
+      period === 'mensual' ||
+      period === 'anual'
+        ? period
+        : 'mensual';
     return {
       requestId: req.requestId ?? 'req-fin-overview',
-      ...this.finance.getOverview(session.organization.id, branchId),
+      ...this.finance.getOverview(session.organization.id, branchId, safePeriod),
     };
   }
 

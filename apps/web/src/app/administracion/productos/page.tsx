@@ -27,6 +27,7 @@ import {
   type CsvImportPreviewResponse,
   type ModifierGroup,
   type PrepAreaConfig,
+  type ProductRecipe,
   type SalesChannel,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
@@ -66,6 +67,8 @@ export default function ProductosCatalogoPage() {
   const [newPlataformasPesos, setNewPlataformasPesos] = useState('195');
   const [newCostMode, setNewCostMode] = useState<'manual' | 'auto_recipe'>('manual');
   const [newCostPesos, setNewCostPesos] = useState('');
+  const [availableRecipes, setAvailableRecipes] = useState<ProductRecipe[]>([]);
+  const [selectedRecipeId, setSelectedRecipeId] = useState('');
   const [newIsCombo, setNewIsCombo] = useState(false);
   const [newPrepAreaId, setNewPrepAreaId] = useState('');
   const [newSelectedTemplateIds, setNewSelectedTemplateIds] = useState<string[]>([]);
@@ -107,6 +110,12 @@ export default function ProductosCatalogoPage() {
     setPrepAreas(res.prepAreas);
     setNewCategoryId((prev) => prev || res.categories[0]?.id || '');
     setNewPrepAreaId((prev) => prev || res.prepAreas[0]?.id || '');
+    try {
+      const invRes = await apiClient.getBranchInventory(targetBranchId);
+      setAvailableRecipes(invRes.productRecipes ?? []);
+    } catch {
+      // Plan básico o sin módulo recetas: continuar sin bloquear catálogo
+    }
   }, []);
 
   useEffect(() => {
@@ -197,10 +206,13 @@ export default function ProductosCatalogoPage() {
     const baseCents = Math.round(Number.parseFloat(newPricePesos) * 100);
     const platPesos = Number.parseFloat(newPlataformasPesos);
     const parsedCostPesos = Number.parseFloat(newCostPesos);
+    const chosenRecipe = availableRecipes.find((r) => r.productId === selectedRecipeId);
     const costCents =
-      newCostMode === 'auto_recipe' || Number.isNaN(parsedCostPesos) || parsedCostPesos < 0
-        ? null
-        : Math.round(parsedCostPesos * 100);
+      newCostMode === 'auto_recipe'
+        ? (chosenRecipe?.computedCostCents ?? null)
+        : Number.isNaN(parsedCostPesos) || parsedCostPesos < 0
+          ? null
+          : Math.round(parsedCostPesos * 100);
 
     const branchChannelPrices =
       !Number.isNaN(platPesos) && platPesos > 0
@@ -1177,10 +1189,99 @@ export default function ProductosCatalogoPage() {
                     />
                   </div>
                 ) : (
-                  <p className="mt-2 text-[11px] text-[#48606A]">
-                    Se calculará automáticamente al asignar los ingredientes en la ficha técnica (Fase 08).
-                  </p>
+                  <div className="mt-2.5 space-y-1.5">
+                    <select
+                      value={selectedRecipeId}
+                      onChange={(e) => {
+                        const rid = e.target.value;
+                        setSelectedRecipeId(rid);
+                        const found = availableRecipes.find((r) => r.productId === rid);
+                        if (found) {
+                          const label =
+                            found.recipeName ||
+                            products.find((p) => p.id === found.productId)?.name ||
+                            '';
+                          if (!newName.trim() && label) {
+                            setNewName(label);
+                          }
+                        }
+                      }}
+                      className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold"
+                    >
+                      <option value="">
+                        {availableRecipes.length === 0
+                          ? 'Sin recetas aún (créalas en Inventario → Recetas)'
+                          : 'Selecciona una receta guardada...'}
+                      </option>
+                      {availableRecipes.map((r) => {
+                        const recLabel =
+                          r.recipeName ||
+                          products.find((p) => p.id === r.productId)?.name ||
+                          r.productId;
+                        return (
+                          <option key={r.productId} value={r.productId}>
+                            {recLabel} · Costo: {formatMxn(r.computedCostCents)}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <p className="text-[11px] text-[#48606A]">
+                      Las recetas que guardes en Inventario → Recetas aparecen aquí en automático con su costo exacto.
+                    </p>
+                  </div>
                 )}
+
+                {/* Margen de ganancia en vivo (Costo vs Precio de Venta) */}
+                {(() => {
+                  const chosenRec = availableRecipes.find(
+                    (r) => r.productId === selectedRecipeId,
+                  );
+                  const liveCostCents =
+                    newCostMode === 'auto_recipe'
+                      ? (chosenRec?.computedCostCents ?? 0)
+                      : Math.max(0, Math.round((Number.parseFloat(newCostPesos) || 0) * 100));
+                  const liveMesaCents = Math.max(
+                    0,
+                    Math.round((Number.parseFloat(newPricePesos) || 0) * 100),
+                  );
+                  const livePlatCents = Math.max(
+                    0,
+                    Math.round((Number.parseFloat(newPlataformasPesos) || 0) * 100),
+                  );
+                  const mesaProfit = liveMesaCents - liveCostCents;
+                  const mesaMarginPct =
+                    liveMesaCents > 0 ? Math.round((mesaProfit / liveMesaCents) * 100) : 0;
+                  const platProfit = livePlatCents - liveCostCents;
+                  const platMarginPct =
+                    livePlatCents > 0 ? Math.round((platProfit / livePlatCents) * 100) : 0;
+
+                  return (
+                    <div className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-950">
+                      <div className="flex items-center justify-between font-bold">
+                        <span>Margen Mesa / Domicilio:</span>
+                        <span
+                          className={`font-mono ${
+                            mesaProfit < 0 ? 'text-red-700' : 'text-[#103D40]'
+                          }`}
+                        >
+                          {formatMxn(mesaProfit)} ({mesaMarginPct}%)
+                        </span>
+                      </div>
+                      {livePlatCents > 0 && (
+                        <div className="mt-0.5 flex items-center justify-between text-[11px] text-emerald-900/90">
+                          <span>Margen Plataformas:</span>
+                          <span className="font-mono font-bold">
+                            {formatMxn(platProfit)} ({platMarginPct}%)
+                          </span>
+                        </div>
+                      )}
+                      <div className="mt-0.5 text-[10px] text-emerald-900/75">
+                        Costo considerado: {formatMxn(liveCostCents)} vs Precio venta:{' '}
+                        {formatMxn(liveMesaCents)}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
               <div>
                 <label className="block text-xs font-bold">Área de preparación</label>

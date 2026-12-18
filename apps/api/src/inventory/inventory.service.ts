@@ -29,6 +29,7 @@ export interface UpsertIngredientInput {
   id?: string;
   sku?: string;
   name: string;
+  category?: string;
   quantityInput: number;
   unit: InventoryInputUnit;
   minStockInput: number;
@@ -46,6 +47,7 @@ export interface SaveSubRecipeInput {
 }
 
 export interface SaveProductRecipeInput {
+  recipeName?: string;
   requiresPreparation: boolean;
   yieldPercent?: number;
   lines: RecipeLine[];
@@ -331,6 +333,7 @@ export class InventoryService {
       branchId,
       sku: (input.sku ?? '').trim() || `ING-${(list.length + 1).toString().padStart(3, '0')}`,
       name,
+      category: input.category?.trim() || existing?.category || 'General',
       baseUnit,
       onHandBaseQty: existing ? existing.onHandBaseQty : baseQty,
       reservedBaseQty: existing ? existing.reservedBaseQty : 0,
@@ -433,11 +436,27 @@ export class InventoryService {
     const product = (db.productsByOrg[organizationId] ?? []).find(
       (p) => p.id === productId,
     );
-    if (!product) throw new NotFoundException('Producto no encontrado en tu catálogo.');
+    const isStandaloneTemplate = productId === 'new' || productId.startsWith('recipe-');
+    const cleanRecipeName = input.recipeName?.trim() || product?.name || '';
+    if (!product && !isStandaloneTemplate) {
+      throw new NotFoundException('Producto no encontrado en tu catálogo.');
+    }
+    if (!product && cleanRecipeName.length < 2) {
+      throw new BadRequestException(
+        'Escribe el nombre del producto o receta (mínimo 2 caracteres).',
+      );
+    }
+
+    const resolvedProductId =
+      product?.id ??
+      (productId.startsWith('recipe-')
+        ? productId
+        : `recipe-${Date.now().toString(36)}`);
 
     const recipe: ProductRecipe = {
-      productId,
+      productId: resolvedProductId,
       organizationId,
+      recipeName: cleanRecipeName,
       requiresPreparation: Boolean(input.requiresPreparation),
       yieldPercent: Math.min(100, Math.max(1, Math.round(input.yieldPercent ?? 100))),
       lines: input.lines ?? [],
@@ -447,10 +466,15 @@ export class InventoryService {
 
     this.recomputeProductRecipeCost(organizationId, branchId, recipe);
 
+    if (product) {
+      product.costCents = recipe.computedCostCents;
+      product.updatedAt = new Date().toISOString();
+    }
+
     const list = db.productRecipesByOrg[organizationId] ?? [];
-    const exists = list.some((r) => r.productId === productId);
+    const exists = list.some((r) => r.productId === resolvedProductId);
     db.productRecipesByOrg[organizationId] = exists
-      ? list.map((r) => (r.productId === productId ? recipe : r))
+      ? list.map((r) => (r.productId === resolvedProductId ? recipe : r))
       : [...list, recipe];
 
     this.store.persistAndAudit({
@@ -460,8 +484,8 @@ export class InventoryService {
       actorName: actor.fullName,
       action: 'inventory.recipe_saved',
       targetType: 'product_recipe',
-      targetId: productId,
-      reason: `Ficha técnica de ${product.name} (${recipe.lines.length} líneas, costo $${(recipe.computedCostCents / 100).toFixed(2)})`,
+      targetId: resolvedProductId,
+      reason: `Ficha técnica de ${cleanRecipeName} (${recipe.lines.length} líneas, costo $${(recipe.computedCostCents / 100).toFixed(2)})`,
     });
 
     return { recipe };

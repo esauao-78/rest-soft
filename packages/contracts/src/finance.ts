@@ -91,13 +91,28 @@ export interface BankMovementRecord {
   createdAt: string;
 }
 
+export type FinancePeriodFilter =
+  | 'dia'
+  | 'semana'
+  | 'quincena'
+  | 'mensual'
+  | 'anual';
+
 export interface IncomeStatementSummary {
+  /** Periodo aplicado al estado de resultados */
+  period?: FinancePeriodFilter;
+  /** Ventas brutas antes de descuentos, cupones y promociones */
+  grossSalesBeforeDiscountsCents?: number;
+  /** Total descontado en promociones, cupones y descuentos */
+  discountsAndPromotionsCents?: number;
   /** Ventas netas sin impuestos ni propinas */
   netSalesCents: number;
   /** Costo vendido (COGS) — separado explícitamente de compras de inventario */
   costOfGoodsSoldCents: number;
   /** Margen bruto = netSalesCents - costOfGoodsSoldCents */
   grossMarginCents: number;
+  /** Porcentaje de margen bruto obtenido sobre ventas netas */
+  grossMarginPercent?: number;
   /** Gastos operativos (incluye comisiones; excluye traspasos internos y no operativos) */
   operatingExpensesCents: number;
   /** Resultado operativo = grossMarginCents - operatingExpensesCents */

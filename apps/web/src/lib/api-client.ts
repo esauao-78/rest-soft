@@ -27,6 +27,7 @@ import type {
   ExpenseCategory,
   ExpenseRecord,
   ExternalDeliveryConnectorState,
+  FinancePeriodFilter,
   FloorState,
   IncomeStatementSummary,
   InventoryBaseUnit,
@@ -874,6 +875,7 @@ export const apiClient = {
       id?: string;
       sku?: string;
       name: string;
+      category?: string;
       quantityInput: number;
       unit: InventoryInputUnit;
       minStockInput: number;
@@ -894,6 +896,7 @@ export const apiClient = {
     branchId: string,
     productId: string,
     payload: {
+      recipeName?: string;
       requiresPreparation: boolean;
       yieldPercent?: number;
       lines: RecipeLine[];
@@ -1033,7 +1036,7 @@ export const apiClient = {
     });
   },
 
-  getFinanceOverview(branchId: string) {
+  getFinanceOverview(branchId: string, period: FinancePeriodFilter = 'mensual') {
     return apiFetch<{
       requestId: string;
       branchId: string;
@@ -1044,7 +1047,9 @@ export const apiClient = {
       arAp: ReceivablePayableRecord[];
       bankAccounts: BankAccountRecord[];
       bankMovements: BankMovementRecord[];
-    }>(`/branches/${encodeURIComponent(branchId)}/finance/overview`);
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/finance/overview?period=${encodeURIComponent(period)}`,
+    );
   },
 
   createExpense(

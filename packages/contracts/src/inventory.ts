@@ -49,6 +49,8 @@ export interface InventoryIngredient {
   branchId: string;
   sku: string;
   name: string;
+  /** Categoría de insumo (ej. Proteína, Vegetales, Abarrotes, Salsas) */
+  category?: string;
   baseUnit: InventoryBaseUnit;
   /** Existencia física actual en unidad base (g, ml o pza) */
   onHandBaseQty: number;
@@ -95,6 +97,8 @@ export interface SubRecipe {
 export interface ProductRecipe {
   productId: string;
   organizationId: string;
+  /** Nombre legible de la receta (útil cuando se crea antes del producto en catálogo) */
+  recipeName?: string;
   /** true = reserva al confirmar y consume al iniciar preparación; false = consume al entregar */
   requiresPreparation: boolean;
   yieldPercent: number;

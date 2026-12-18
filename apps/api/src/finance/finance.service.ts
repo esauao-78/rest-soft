@@ -19,6 +19,7 @@ import {
   type CashFlowSummary,
   type ExpenseCategory,
   type ExpenseRecord,
+  type FinancePeriodFilter,
   type IncomeStatementSummary,
   type OperationalReportsSummary,
   type ReceivablePayableRecord,
@@ -67,7 +68,11 @@ export class FinanceService {
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
   ) {}
 
-  getOverview(organizationId: string, branchId: string): {
+  getOverview(
+    organizationId: string,
+    branchId: string,
+    period: FinancePeriodFilter = 'mensual',
+  ): {
     branchId: string;
     incomeStatement: IncomeStatementSummary;
     cashFlow: CashFlowSummary;
@@ -80,39 +85,64 @@ export class FinanceService {
     const branch = this.store.findBranchScoped(organizationId, branchId);
     if (!branch) throw new NotFoundException('Sucursal no encontrada en tu empresa.');
 
+    const periodDaysMap: Record<FinancePeriodFilter, number> = {
+      dia: 1,
+      semana: 7,
+      quincena: 15,
+      mensual: 30,
+      anual: 365,
+    };
+    const cutoffMs = Date.now() - (periodDaysMap[period] ?? 30) * 24 * 60 * 60 * 1000;
+    const isWithinPeriod = (iso?: string | null) => {
+      if (!iso) return true;
+      const t = new Date(iso).getTime();
+      return Number.isNaN(t) || t >= cutoffMs;
+    };
+
     const db = this.store.getRawDatabase();
     const orders = (db.ordersByBranch[branchId] ?? []).filter(
-      (o) => o.organizationId === organizationId && o.elaborationStatus !== 'cancelado',
+      (o) =>
+        o.organizationId === organizationId &&
+        o.elaborationStatus !== 'cancelado' &&
+        isWithinPeriod(o.updatedAt || o.createdAt),
     );
     const payments = (db.paymentsByBranch[branchId] ?? []).filter(
-      (p) => p.organizationId === organizationId,
+      (p) => p.organizationId === organizationId && isWithinPeriod(p.createdAt),
     );
     const refunds = (db.refundsByBranch[branchId] ?? []).filter(
-      (r) => r.organizationId === organizationId,
+      (r) => r.organizationId === organizationId && isWithinPeriod(r.createdAt),
     );
     const products = db.productsByOrg[organizationId] ?? [];
     const recipes = db.productRecipesByOrg[organizationId] ?? [];
     const expenses = (db.expensesByBranch[branchId] ?? []).filter(
-      (e) => e.organizationId === organizationId,
+      (e) => e.organizationId === organizationId && isWithinPeriod(e.dueDate || e.createdAt),
     );
     const arAp = (db.arApByBranch[branchId] ?? []).filter(
       (a) => a.organizationId === organizationId,
     );
     const bankAccounts = db.bankAccountsByOrg[organizationId] ?? [];
     const bankMovements = (db.bankMovementsByOrg[organizationId] ?? []).filter(
-      (m) => m.organizationId === organizationId,
+      (m) => m.organizationId === organizationId && isWithinPeriod(m.date || m.createdAt),
     );
     const purchases = (db.purchasesByBranch[branchId] ?? []).filter(
-      (p) => p.organizationId === organizationId && p.type === 'compra',
+      (p) =>
+        p.organizationId === organizationId &&
+        p.type === 'compra' &&
+        isWithinPeriod(p.createdAt),
     );
 
-    // 1. Ventas netas (sin propinas) y Costo Vendido (COGS) separado de compras
+    // 1. Ventas netas (ya descontando promociones/descuentos, sin propinas) y Costo Vendido (COGS)
     const paidOrderIds = new Set(
       orders.filter((o) => o.paymentStatus !== 'pendiente').map((o) => o.id),
     );
     const grossPaidCents = payments.reduce((sum, p) => sum + p.amountAppliedCents, 0);
     const totalRefundsCents = refunds.reduce((sum, r) => sum + r.amountCents, 0);
     const netSalesCents = Math.max(0, grossPaidCents - totalRefundsCents);
+
+    const discountsAndPromotionsCents = orders
+      .filter((o) => paidOrderIds.has(o.id))
+      .reduce((sum, o) => sum + Math.max(0, o.discountCents ?? 0), 0);
+    const grossSalesBeforeDiscountsCents = netSalesCents + discountsAndPromotionsCents;
 
     // Calcular COGS solo de pedidos con venta cobrada (separado de compras de inventario)
     let costOfGoodsSoldCents = 0;
@@ -141,7 +171,7 @@ export class FinanceService {
       .filter((m) => m.type === 'traspaso_interno' && m.amountCents > 0)
       .reduce((sum, m) => sum + m.amountCents, 0);
 
-    const incomeStatement = computeIncomeStatement({
+    const baseStatement = computeIncomeStatement({
       netSalesCents,
       costOfGoodsSoldCents,
       operatingExpensesCents,
@@ -149,6 +179,16 @@ export class FinanceService {
       inventoryPurchasesCents,
       internalTransfersVolumeCents,
     });
+    const incomeStatement: IncomeStatementSummary = {
+      ...baseStatement,
+      period,
+      grossSalesBeforeDiscountsCents,
+      discountsAndPromotionsCents,
+      grossMarginPercent:
+        netSalesCents > 0
+          ? Math.round((baseStatement.grossMarginCents / netSalesCents) * 100)
+          : 0,
+    };
 
     // 2. Flujo realizado y previsto
     const realizedInflowsCents = netSalesCents;

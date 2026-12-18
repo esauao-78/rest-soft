@@ -23,6 +23,7 @@ import {
   type CashFlowSummary,
   type ExpenseCategory,
   type ExpenseRecord,
+  type FinancePeriodFilter,
   type IncomeStatementSummary,
   type OperationalReportsSummary,
   type ReceivablePayableRecord,
@@ -36,6 +37,7 @@ export default function FinanzasReportesPage() {
   const [branchId, setBranchId] = useState<string | null>(null);
   const [branchLabel, setBranchLabel] = useState('');
   const [activeTab, setActiveTab] = useState<FinanceTab>('resultados');
+  const [period, setPeriod] = useState<FinancePeriodFilter>('mensual');
 
   const [incomeStatement, setIncomeStatement] = useState<IncomeStatementSummary | null>(null);
   const [cashFlow, setCashFlow] = useState<CashFlowSummary | null>(null);
@@ -80,21 +82,24 @@ export default function FinanzasReportesPage() {
     'fecha,referencia,descripcion,monto_pesos\n2026-12-17,SPEI-101,Liquidación terminal,335.00\n2026-12-17,COM-101,Comisión terminal,-12.00',
   );
 
-  const loadAll = useCallback(async (targetBranchId: string) => {
-    const res = await apiClient.getFinanceOverview(targetBranchId);
-    setIncomeStatement(res.incomeStatement);
-    setCashFlow(res.cashFlow);
-    setReports(res.reports);
-    setExpenses(res.expenses);
-    setArAp(res.arAp);
-    setBankAccounts(res.bankAccounts);
-    setBankMovements(res.bankMovements);
+  const loadAll = useCallback(
+    async (targetBranchId: string, targetPeriod: FinancePeriodFilter = period) => {
+      const res = await apiClient.getFinanceOverview(targetBranchId, targetPeriod);
+      setIncomeStatement(res.incomeStatement);
+      setCashFlow(res.cashFlow);
+      setReports(res.reports);
+      setExpenses(res.expenses);
+      setArAp(res.arAp);
+      setBankAccounts(res.bankAccounts);
+      setBankMovements(res.bankMovements);
 
-    setExpBankId((prev) => prev || res.bankAccounts[0]?.id || '');
-    setTrfFromId((prev) => prev || res.bankAccounts[0]?.id || '');
-    setTrfToId((prev) => prev || res.bankAccounts[1]?.id || res.bankAccounts[0]?.id || '');
-    setImportBankId((prev) => prev || res.bankAccounts[0]?.id || '');
-  }, []);
+      setExpBankId((prev) => prev || res.bankAccounts[0]?.id || '');
+      setTrfFromId((prev) => prev || res.bankAccounts[0]?.id || '');
+      setTrfToId((prev) => prev || res.bankAccounts[1]?.id || res.bankAccounts[0]?.id || '');
+      setImportBankId((prev) => prev || res.bankAccounts[0]?.id || '');
+    },
+    [period],
+  );
 
   useEffect(() => {
     let active = true;
@@ -406,12 +411,60 @@ export default function FinanzasReportesPage() {
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Estado de Resultados Gerencial */}
             <section className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-5 lg:col-span-7">
-              <h2 className="text-base font-extrabold text-[#162A32]">
-                Estado de Resultados Gerencial (separa Costo Vendido de Compras)
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold text-[#162A32]">
+                  Estado de Resultados Gerencial
+                </h2>
+                <div
+                  role="group"
+                  aria-label="Filtro por periodo financiero"
+                  className="flex flex-wrap gap-1 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-1"
+                >
+                  {(
+                    [
+                      { id: 'dia', label: 'Día' },
+                      { id: 'semana', label: 'Semana' },
+                      { id: 'quincena', label: 'Quincena' },
+                      { id: 'mensual', label: 'Mensual' },
+                      { id: 'anual', label: 'Anual' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setPeriod(p.id);
+                        if (branchId) void loadAll(branchId, p.id);
+                      }}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                        period === p.id
+                          ? 'bg-[#103D40] text-white'
+                          : 'text-[#48606A] hover:bg-white'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="space-y-2 text-sm tabular-nums">
                 <div className="flex justify-between rounded-lg bg-[#F6F7F9] px-3 py-2">
-                  <span>Ventas netas (sin impuestos ni propinas)</span>
+                  <span>Ventas brutas (antes de descuentos y promociones)</span>
+                  <strong className="font-mono">
+                    {formatMxn(
+                      incomeStatement.grossSalesBeforeDiscountsCents ??
+                        incomeStatement.netSalesCents,
+                    )}
+                  </strong>
+                </div>
+                <div className="flex justify-between rounded-lg bg-[#FFF5F0] px-3 py-2 text-[#BD400D]">
+                  <span>(-) Descuentos, cupones y promociones aplicadas</span>
+                  <strong className="font-mono">
+                    -{formatMxn(incomeStatement.discountsAndPromotionsCents ?? 0)}
+                  </strong>
+                </div>
+                <div className="flex justify-between rounded-lg bg-[#F6F7F9] px-3 py-2">
+                  <span>(=) Ventas netas cobradas (sin impuestos ni propinas)</span>
                   <strong className="font-mono">
                     {formatMxn(incomeStatement.netSalesCents)}
                   </strong>
@@ -423,9 +476,12 @@ export default function FinanzasReportesPage() {
                   </strong>
                 </div>
                 <div className="flex justify-between rounded-lg border border-[#103D40]/20 bg-[#E8F7F0] px-3 py-2.5 font-extrabold text-[#0B6640]">
-                  <span>(=) Margen bruto</span>
+                  <span>
+                    (=) Margen bruto obtenido total (tras descuentos y costo)
+                  </span>
                   <span className="font-mono">
-                    {formatMxn(incomeStatement.grossMarginCents)}
+                    {formatMxn(incomeStatement.grossMarginCents)} (
+                    {incomeStatement.grossMarginPercent ?? 0}%)
                   </span>
                 </div>
                 <div className="flex justify-between rounded-lg bg-[#F6F7F9] px-3 py-2 text-[#9B1C1C]">

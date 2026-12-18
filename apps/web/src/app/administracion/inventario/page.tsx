@@ -69,13 +69,36 @@ export default function InventarioRecetasPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Nuevo ingrediente
+  // Nuevo ingrediente y categorías de insumos
+  const [ingCategories, setIngCategories] = useState<string[]>([
+    'Proteína',
+    'Vegetales',
+    'Abarrotes',
+    'Salsas y Aderezos',
+    'Bebidas',
+    'Empaques',
+  ]);
+  const [selectedIngCategoryFilter, setSelectedIngCategoryFilter] = useState<string>('Todas');
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [ingCategory, setIngCategory] = useState('Proteína');
   const [ingName, setIngName] = useState('');
   const [ingQty, setIngQty] = useState('1');
   const [ingUnit, setIngUnit] = useState<InventoryInputUnit>('kg');
   const [ingMin, setIngMin] = useState('300');
   const [ingMinUnit, setIngMinUnit] = useState<InventoryInputUnit>('g');
   const [ingPriceTotalMxn, setIngPriceTotalMxn] = useState('50.00');
+
+  // Creador de recetas de productos
+  const [recTargetProductId, setRecTargetProductId] = useState('new');
+  const [recCustomName, setRecCustomName] = useState('');
+  const [recRequiresPrep, setRecRequiresPrep] = useState(true);
+  const [recYieldPct, setRecYieldPct] = useState('100');
+  const [recLines, setRecLines] = useState<
+    Array<{ ingredientId: string; quantityInput: string; unit: InventoryInputUnit }>
+  >([]);
+  const [recLineIngId, setRecLineIngId] = useState('');
+  const [recLineQty, setRecLineQty] = useState('150');
+  const [recLineUnit, setRecLineUnit] = useState<InventoryInputUnit>('g');
 
   // Conteo físico / Merma / Traspaso
   const [opIngId, setOpIngId] = useState('');
@@ -117,7 +140,14 @@ export default function InventarioRecetasPage() {
 
     setOpIngId((prev) => prev || res.ingredients[0]?.id || '');
     setPurIngId((prev) => prev || res.ingredients[0]?.id || '');
+    setRecLineIngId((prev) => prev || res.ingredients[0]?.id || '');
     setPurSupplierId((prev) => prev || res.suppliers[0]?.id || '');
+    const customCats = res.ingredients
+      .map((i) => i.category?.trim())
+      .filter((c): c is string => Boolean(c));
+    if (customCats.length > 0) {
+      setIngCategories((prev) => [...new Set([...prev, ...customCats])]);
+    }
     const otherBranch = res.orgBranches.find((b) => b.id !== targetBranchId);
     setTransferToBranchId((prev) => prev || otherBranch?.id || '');
   }, []);
@@ -174,6 +204,7 @@ export default function InventarioRecetasPage() {
     try {
       await apiClient.upsertIngredient(branchId, {
         name: ingName.trim(),
+        category: ingCategory.trim() || 'General',
         quantityInput: Number.parseFloat(ingQty) || 0,
         unit: ingUnit,
         minStockInput: Number.parseFloat(ingMin) || 0,
@@ -187,6 +218,98 @@ export default function InventarioRecetasPage() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar el ingrediente.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddCategory = () => {
+    const clean = newCategoryName.trim();
+    if (!clean) return;
+    setIngCategories((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+    setIngCategory(clean);
+    setNewCategoryName('');
+    setNotice(`Categoría de insumos "${clean}" agregada.`);
+  };
+
+  const handleAddRecipeLine = () => {
+    if (!recLineIngId) return;
+    const qty = Number.parseFloat(recLineQty) || 0;
+    if (qty <= 0) {
+      setError('La cantidad del ingrediente en la receta debe ser mayor a 0.');
+      return;
+    }
+    setError(null);
+    setRecLines((prev) => [
+      ...prev,
+      { ingredientId: recLineIngId, quantityInput: recLineQty, unit: recLineUnit },
+    ]);
+  };
+
+  const computeRecipeDraftLineCostCents = (line: {
+    ingredientId: string;
+    quantityInput: string;
+    unit: InventoryInputUnit;
+  }): number => {
+    const ing = ingredients.find((i) => i.id === line.ingredientId);
+    if (!ing) return 0;
+    const { baseQty } = convertToBaseUnit(
+      Number.parseFloat(line.quantityInput) || 0,
+      line.unit,
+    );
+    const divisor = ing.baseUnit === 'pza' ? 1 : 1000;
+    return Math.round((ing.avgCostPerMajorUnitCents * baseQty) / divisor);
+  };
+
+  const recipeDraftTotalCostCents = (() => {
+    const rawSum = recLines.reduce(
+      (sum, l) => sum + computeRecipeDraftLineCostCents(l),
+      0,
+    );
+    const yieldPct = Math.min(100, Math.max(1, Number.parseFloat(recYieldPct) || 100));
+    return Math.round((rawSum * 100) / yieldPct);
+  })();
+
+  const handleSaveRecipe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId) return;
+    if (recLines.length === 0) {
+      setError('Agrega al menos un ingrediente a la receta.');
+      return;
+    }
+    const targetName =
+      recTargetProductId === 'new'
+        ? recCustomName.trim()
+        : products.find((p) => p.id === recTargetProductId)?.name ?? '';
+    if (targetName.length < 2) {
+      setError('Escribe el nombre del producto para guardar la receta.');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const lines = recLines.map((l) => {
+        const { baseQty } = convertToBaseUnit(
+          Number.parseFloat(l.quantityInput) || 0,
+          l.unit,
+        );
+        return { kind: 'ingredient' as const, refId: l.ingredientId, quantityBase: baseQty };
+      });
+      const res = await apiClient.saveProductRecipe(branchId, recTargetProductId, {
+        recipeName: targetName,
+        requiresPreparation: recRequiresPrep,
+        yieldPercent: Number.parseFloat(recYieldPct) || 100,
+        lines,
+      });
+      setRecCustomName('');
+      setRecLines([]);
+      await loadAll(branchId);
+      setNotice(
+        `Receta "${res.recipe.recipeName ?? targetName}" guardada (costo total: ${formatMxn(res.recipe.computedCostCents)}). Ya aparece en automático al crear un Nuevo producto.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar la receta.');
     } finally {
       setBusy(false);
     }
@@ -478,7 +601,29 @@ export default function InventarioRecetasPage() {
                 <h2 className="text-sm font-extrabold text-[#162A32]">
                   Ingredientes en sucursal (conversiones kg/g, L/ml, pza)
                 </h2>
-                {ingredients.map((ing) => {
+                <div className="flex flex-wrap gap-1.5">
+                  {['Todas', ...ingCategories].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedIngCategoryFilter(cat)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                        selectedIngCategoryFilter === cat
+                          ? 'bg-[#103D40] text-white'
+                          : 'bg-[#F6F7F9] text-[#48606A] hover:bg-[#E7ECEF]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+                {ingredients
+                  .filter(
+                    (ing) =>
+                      selectedIngCategoryFilter === 'Todas' ||
+                      (ing.category || 'General') === selectedIngCategoryFilter,
+                  )
+                  .map((ing) => {
                   const avail = getIngredientAvailableBaseQty(ing);
                   const isLow = avail <= ing.minStockBaseQty;
                   return (
@@ -494,6 +639,9 @@ export default function InventarioRecetasPage() {
                         <div>
                           <span className="font-mono text-[11px] text-[#48606A]">
                             {ing.sku}
+                          </span>{' '}
+                          <span className="rounded bg-[#E7ECEF] px-1.5 py-0.5 text-[10px] font-bold text-[#103D40]">
+                            {ing.category || 'General'}
                           </span>{' '}
                           <strong className="text-sm text-[#162A32]">{ing.name}</strong>
                           <div className="mt-1 text-[11px] text-[#48606A]">
@@ -574,9 +722,41 @@ export default function InventarioRecetasPage() {
                   required
                   value={ingName}
                   onChange={(e) => setIngName(e.target.value)}
-                  placeholder="Ej. Aceite de ajonjolí"
+                  placeholder="Ej. Aceite de ajonjolí o Camarón cristal"
                   className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs"
                 />
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-[#48606A]">
+                    Categoría de insumo
+                  </label>
+                  <select
+                    value={ingCategory}
+                    onChange={(e) => setIngCategory(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold"
+                  >
+                    {ingCategories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      placeholder="Crear nueva categoría (ej. Proteína, Lácteos...)"
+                      className="h-9 flex-1 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCategory}
+                      className="h-9 rounded-lg border border-[#103D40] bg-white px-2.5 text-[11px] font-bold text-[#103D40] hover:bg-[#F0F7F7]"
+                    >
+                      + Categoría
+                    </button>
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
@@ -767,6 +947,178 @@ export default function InventarioRecetasPage() {
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Fichas técnicas y subrecetas */}
             <section className="space-y-4 lg:col-span-6">
+              <form
+                onSubmit={(e) => void handleSaveRecipe(e)}
+                className="space-y-3 rounded-xl border border-[#103D40]/30 bg-white p-4"
+              >
+                <h2 className="text-sm font-extrabold text-[#103D40]">
+                  Crear receta de producto (con costo automático total)
+                </h2>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
+                      Vincular a producto o crear nueva
+                    </label>
+                    <select
+                      value={recTargetProductId}
+                      onChange={(e) => setRecTargetProductId(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
+                    >
+                      <option value="new">+ Nueva receta (escribir nombre abajo)</option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          Catálogo: {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {recTargetProductId === 'new' && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
+                        Nombre del producto *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={recCustomName}
+                        onChange={(e) => setRecCustomName(e.target.value)}
+                        placeholder="Ej. Rollo Especial de Camarón"
+                        className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-3">
+                  <div className="mb-1.5 text-[11px] font-bold text-[#162A32]">
+                    Agregar insumos requeridos para 1 porción:
+                  </div>
+                  <div className="grid grid-cols-12 gap-1.5">
+                    <select
+                      value={recLineIngId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setRecLineIngId(nextId);
+                        const found = ingredients.find((i) => i.id === nextId);
+                        if (found) setRecLineUnit(found.baseUnit);
+                      }}
+                      className="col-span-5 h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
+                    >
+                      {ingredients.length === 0 ? (
+                        <option value="">Crea insumos primero</option>
+                      ) : (
+                        ingredients.map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.name} ({i.baseUnit})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      value={recLineQty}
+                      onChange={(e) => setRecLineQty(e.target.value)}
+                      placeholder="Cant."
+                      className="col-span-3 h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 font-mono text-xs font-bold"
+                    />
+                    <select
+                      value={recLineUnit}
+                      onChange={(e) => setRecLineUnit(e.target.value as InventoryInputUnit)}
+                      className="col-span-2 h-9 rounded-lg border border-[#DFE5E8] bg-white px-1 text-xs"
+                    >
+                      <option value="g">g</option>
+                      <option value="kg">kg</option>
+                      <option value="ml">ml</option>
+                      <option value="L">L</option>
+                      <option value="pza">pza</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleAddRecipeLine}
+                      disabled={!recLineIngId}
+                      className="col-span-2 h-9 rounded-lg bg-[#103D40] text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      + Insumo
+                    </button>
+                  </div>
+
+                  {recLines.length > 0 && (
+                    <ul className="mt-2.5 space-y-1 text-xs">
+                      {recLines.map((l, idx) => {
+                        const ing = ingredients.find((i) => i.id === l.ingredientId);
+                        const lineCost = computeRecipeDraftLineCostCents(l);
+                        return (
+                          <li
+                            key={`${l.ingredientId}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5"
+                          >
+                            <span>
+                              <strong>{ing?.name ?? l.ingredientId}</strong> · {l.quantityInput}{' '}
+                              {l.unit}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-[#103D40]">
+                                {formatMxn(lineCost)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRecLines((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="text-[11px] font-bold text-red-700 hover:underline"
+                              >
+                                Quitar
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs">
+                  <div className="flex items-center gap-3">
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-emerald-950">
+                      <input
+                        type="checkbox"
+                        checked={recRequiresPrep}
+                        onChange={(e) => setRecRequiresPrep(e.target.checked)}
+                      />
+                      <span>Requiere preparación</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1 font-semibold text-emerald-950">
+                      <span>Rendimiento %:</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={recYieldPct}
+                        onChange={(e) => setRecYieldPct(e.target.value)}
+                        className="h-7 w-14 rounded border border-emerald-300 bg-white px-1.5 font-mono text-xs"
+                      />
+                    </label>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[11px] text-emerald-900">Costo total receta: </span>
+                    <strong className="font-mono text-sm text-[#103D40]">
+                      {formatMxn(recipeDraftTotalCostCents)}
+                    </strong>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy || recLines.length === 0}
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#BD400D] px-4 text-xs font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Guardar receta de producto</span>
+                </button>
+              </form>
+
               <div className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-white p-4">
                 <h2 className="text-sm font-extrabold text-[#162A32]">
                   Fichas técnicas activas ({recipes.length})
@@ -780,7 +1132,7 @@ export default function InventarioRecetasPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <strong className="text-sm text-[#162A32]">
-                          {prod?.name ?? rec.productId}
+                          {prod?.name ?? rec.recipeName ?? rec.productId}
                         </strong>
                         <span className="rounded-full bg-[#EAF2FF] px-2.5 py-0.5 text-[10px] font-bold text-[#134B9A]">
                           {rec.requiresPreparation
