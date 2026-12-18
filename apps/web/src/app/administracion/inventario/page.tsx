@@ -87,6 +87,7 @@ export default function InventarioRecetasPage() {
   const [ingMin, setIngMin] = useState('300');
   const [ingMinUnit, setIngMinUnit] = useState<InventoryInputUnit>('g');
   const [ingPriceTotalMxn, setIngPriceTotalMxn] = useState('50.00');
+  const [ingWastePercent, setIngWastePercent] = useState('0');
 
   // Creador de recetas de productos (soporta ingredientes agrupados por categoría + subrecetas)
   const [recTargetProductId, setRecTargetProductId] = useState('new');
@@ -208,8 +209,11 @@ export default function InventarioRecetasPage() {
 
   const ingConverted = convertToBaseUnit(Number.parseFloat(ingQty) || 0, ingUnit);
   const ingPriceMxnNum = Math.max(0, Number.parseFloat(ingPriceTotalMxn) || 0);
+  const ingWastePctNum = Math.min(95, Math.max(0, Number.parseFloat(ingWastePercent) || 0));
+  const ingUsableBaseQty =
+    Math.round(ingConverted.baseQty * (1 - ingWastePctNum / 100) * 10000) / 10000;
   const ingAutoCostPerBaseMxn =
-    ingConverted.baseQty > 0 ? ingPriceMxnNum / ingConverted.baseQty : 0;
+    ingUsableBaseQty > 0 ? ingPriceMxnNum / ingUsableBaseQty : 0;
   const ingAutoMajorCostCents =
     ingConverted.baseUnit === 'pza'
       ? Math.round(ingAutoCostPerBaseMxn * 100)
@@ -229,12 +233,14 @@ export default function InventarioRecetasPage() {
         unit: ingUnit,
         minStockInput: Number.parseFloat(ingMin) || 0,
         minStockUnit: ingMinUnit,
+        wastePercent: ingWastePctNum,
         avgCostPerMajorUnitCents: ingAutoMajorCostCents,
       });
       setIngName('');
+      setIngWastePercent('0');
       await loadAll(branchId);
       setNotice(
-        `Ingrediente guardado. Costo calculado automáticamente: $${ingAutoCostPerBaseMxn.toFixed(4)} / ${ingConverted.baseUnit}.`,
+        `Ingrediente guardado. Costo real${ingWastePctNum > 0 ? ` (con ${ingWastePctNum}% merma)` : ''}: $${ingAutoCostPerBaseMxn.toFixed(4)} / ${ingConverted.baseUnit}.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar el ingrediente.');
@@ -778,6 +784,11 @@ export default function InventarioRecetasPage() {
                           <span className="rounded bg-[#E7ECEF] px-1.5 py-0.5 text-[10px] font-bold text-[#103D40]">
                             {ing.category || 'General'}
                           </span>{' '}
+                          {Boolean(ing.wastePercent && ing.wastePercent > 0) && (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                              Merma {ing.wastePercent}%
+                            </span>
+                          )}{' '}
                           <strong className="text-sm text-[#162A32]">{ing.name}</strong>
                           <div className="mt-1 text-[11px] text-[#48606A]">
                             Costo promedio:{' '}
@@ -928,10 +939,10 @@ export default function InventarioRecetasPage() {
                     </select>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
-                      Precio total ($ MXN)
+                      Precio total ($)
                     </label>
                     <input
                       type="number"
@@ -939,13 +950,28 @@ export default function InventarioRecetasPage() {
                       min="0"
                       value={ingPriceTotalMxn}
                       onChange={(e) => setIngPriceTotalMxn(e.target.value)}
-                      placeholder="Ej. 180.00"
+                      placeholder="Ej. 50.00"
                       className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
                     />
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
-                      Stock mínimo ({ingMinUnit})
+                      % Merma (cáscara)
+                    </label>
+                    <input
+                      type="number"
+                      step="1"
+                      min="0"
+                      max="95"
+                      value={ingWastePercent}
+                      onChange={(e) => setIngWastePercent(e.target.value)}
+                      placeholder="Ej. 30"
+                      className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#48606A]">
+                      Stock mín. ({ingMinUnit})
                     </label>
                     <input
                       type="number"
@@ -953,20 +979,24 @@ export default function InventarioRecetasPage() {
                       min="0"
                       value={ingMin}
                       onChange={(e) => setIngMin(e.target.value)}
-                      placeholder="Stock mínimo"
+                      placeholder="300"
                       className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
                     />
                   </div>
                 </div>
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-950">
                   <div className="flex items-center justify-between gap-2 font-bold">
-                    <span>Costo automático por {ingConverted.baseUnit}:</span>
+                    <span>
+                      Costo real por {ingConverted.baseUnit}
+                      {ingWastePctNum > 0 ? ` (${ingWastePctNum}% merma)` : ''}:
+                    </span>
                     <span className="font-mono text-sm text-[#103D40]">
                       ${ingAutoCostPerBaseMxn.toFixed(4)} / {ingConverted.baseUnit}
                     </span>
                   </div>
                   <div className="mt-0.5 text-[11px] text-emerald-900/80">
-                    Base: {ingConverted.baseQty.toLocaleString('es-MX')} {ingConverted.baseUnit} · Equivale a{' '}
+                    Útil: {ingUsableBaseQty.toLocaleString('es-MX')} {ingConverted.baseUnit} de{' '}
+                    {ingConverted.baseQty.toLocaleString('es-MX')} {ingConverted.baseUnit} · Equivale a{' '}
                     <strong>
                       {formatMxn(ingAutoMajorCostCents)} /{' '}
                       {ingConverted.baseUnit === 'g'

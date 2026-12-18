@@ -880,6 +880,7 @@ export const apiClient = {
       unit: InventoryInputUnit;
       minStockInput: number;
       minStockUnit?: InventoryInputUnit;
+      wastePercent?: number;
       avgCostPerMajorUnitCents: number;
     },
   ) {

@@ -60,6 +60,8 @@ export interface InventoryIngredient {
   reservedBaseQty: number;
   /** Stock mínimo para alertas en unidad base */
   minStockBaseQty: number;
+  /** Porcentaje de merma esperada por limpieza/cáscara (0-95) */
+  wastePercent?: number;
   /** Costo promedio ponderado en centavos MXN por unidad mayor (1 kg, 1 L o 1 pza) */
   avgCostPerMajorUnitCents: number;
   updatedAt: string;

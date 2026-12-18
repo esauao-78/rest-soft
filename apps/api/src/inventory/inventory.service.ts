@@ -34,6 +34,7 @@ export interface UpsertIngredientInput {
   unit: InventoryInputUnit;
   minStockInput: number;
   minStockUnit?: InventoryInputUnit;
+  wastePercent?: number;
   avgCostPerMajorUnitCents: number;
 }
 
@@ -338,6 +339,7 @@ export class InventoryService {
       onHandBaseQty: existing ? existing.onHandBaseQty : baseQty,
       reservedBaseQty: existing ? existing.reservedBaseQty : 0,
       minStockBaseQty: minConverted.baseQty,
+      wastePercent: Math.min(95, Math.max(0, Math.round(Number(input.wastePercent) || 0))),
       avgCostPerMajorUnitCents: Math.max(
         0,
         Math.round(Number(input.avgCostPerMajorUnitCents) || 0),
