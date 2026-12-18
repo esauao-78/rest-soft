@@ -9,6 +9,7 @@ export * from './finance';
 export * from './crm';
 export * from './commerce';
 export * from './ai-whatsapp';
+export * from './payments-cfdi';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

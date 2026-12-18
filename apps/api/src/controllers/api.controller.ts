@@ -95,6 +95,15 @@ import {
   type CreateOrderInput,
   type TransferTableInput,
 } from '../orders/orders.service';
+import {
+  PaymentsCfdiService,
+  type CreateMercadoPagoIntentInput,
+  type MercadoPagoWebhookPayload,
+  type SelfInvoiceInput,
+  type StampIndividualCfdiInput,
+  type UpdateMerchantPaymentConfigInput,
+  type UpdateTaxpayerConfigInput,
+} from '../payments-cfdi/payments-cfdi.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 type RequestWithId = Request & { requestId?: string };
@@ -115,6 +124,7 @@ export class ApiController {
     @Inject(CrmService) private readonly crm: CrmService,
     @Inject(CommerceService) private readonly commerce: CommerceService,
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
+    @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -2034,6 +2044,259 @@ export class ApiController {
         body,
         { ...this.toActor(session), role: session.role },
       ),
+    };
+  }
+
+  // ---------- Fase 13 · Pagos del restaurante (Mercado Pago) y CFDI 4.0 ----------
+
+  @Get('branches/:branchId/payments-cfdi')
+  getPaymentsCfdiOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-pay-cfdi-overview',
+      ...this.paymentsCfdi.getBranchOverview(session, branchId),
+    };
+  }
+
+  @Patch('branches/:branchId/payments-cfdi/merchant-config')
+  updateMerchantPaymentConfig(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: UpdateMerchantPaymentConfigInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-mp-cfg',
+      merchantConfig: this.paymentsCfdi.updateMerchantConfig(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/payments-cfdi/mercadopago/intents')
+  createMercadoPagoIntent(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateMercadoPagoIntentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-mp-intent',
+      intent: this.paymentsCfdi.createPaymentIntent(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/payments-cfdi/mercadopago/intents/:intentId/browser-return')
+  recordMercadoPagoBrowserReturn(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('intentId') intentId: string,
+    @Body() body: { status: 'success' | 'pending' | 'failure' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-mp-return',
+      ...this.paymentsCfdi.recordBrowserReturn(
+        session,
+        branchId,
+        intentId,
+        body?.status ?? 'success',
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/payments-cfdi/mercadopago/sign-sandbox-webhook')
+  signSandboxMercadoPagoWebhook(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: MercadoPagoWebhookPayload,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-mp-sign',
+      ...this.paymentsCfdi.signSandboxWebhook(session, branchId, body),
+    };
+  }
+
+  @Post('webhooks/mercadopago/:branchId')
+  handleMercadoPagoWebhook(
+    @Param('branchId') branchId: string,
+    @Headers('x-signature') signatureHeader: string | undefined,
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: MercadoPagoWebhookPayload,
+    @Req() req: RequestWithId,
+  ) {
+    const session = authHeader ? this.requireSession(authHeader) : undefined;
+    return {
+      requestId: req.requestId ?? 'req-mp-webhook',
+      ...this.paymentsCfdi.processMercadoPagoWebhook(
+        branchId,
+        body,
+        signatureHeader,
+        session,
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/payments-cfdi/mercadopago/intents/:intentId/refund')
+  refundMercadoPagoIntent(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('intentId') intentId: string,
+    @Body() body: { reason?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-mp-refund',
+      intent: this.paymentsCfdi.refundMercadoPagoIntent(
+        session,
+        branchId,
+        intentId,
+        body?.reason ?? 'Reembolso Mercado Pago sandbox',
+      ),
+    };
+  }
+
+  @Patch('branches/:branchId/payments-cfdi/taxpayer-config')
+  updateCfdiTaxpayerConfig(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: UpdateTaxpayerConfigInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-cfdi-cfg',
+      taxpayerConfig: this.paymentsCfdi.updateTaxpayerConfig(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/payments-cfdi/cfdi/individual')
+  stampIndividualCfdi(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: StampIndividualCfdiInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-cfdi-ind',
+      ...this.paymentsCfdi.stampIndividualCfdi(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/payments-cfdi/cfdi/:invoiceId/verify-pac')
+  verifyPendingPacInvoice(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('invoiceId') invoiceId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-cfdi-verify',
+      ...this.paymentsCfdi.verifyPendingPacInvoice(session, branchId, invoiceId),
+    };
+  }
+
+  @Post('branches/:branchId/payments-cfdi/cfdi/:invoiceId/cancel')
+  cancelCfdiInvoice(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('invoiceId') invoiceId: string,
+    @Body() body: { reason?: '01' | '02' | '03' | '04' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-cfdi-cancel',
+      invoice: this.paymentsCfdi.cancelCfdi(
+        session,
+        branchId,
+        invoiceId,
+        body?.reason ?? '02',
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/payments-cfdi/cfdi/:invoiceId/substitute')
+  substituteCfdiInvoice(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('invoiceId') invoiceId: string,
+    @Body()
+    body: {
+      recipientRfc: string;
+      recipientName: string;
+      recipientPostalCode: string;
+      recipientRegimenFiscal: '601' | '605' | '612' | '616' | '621' | '626';
+      usoCfdi: 'G03' | 'S01' | 'CP01' | 'P01' | 'D01';
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-cfdi-sub',
+      ...this.paymentsCfdi.substituteCfdi(session, branchId, invoiceId, body),
+    };
+  }
+
+  @Post('branches/:branchId/payments-cfdi/cfdi/global')
+  issueGlobalCfdi(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { periodicity?: '01' | '02' | '03' | '04' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-cfdi-global',
+      ...this.paymentsCfdi.issueGlobalCfdi(
+        session,
+        branchId,
+        body?.periodicity ?? '01',
+      ),
+    };
+  }
+
+  @Get('public/self-invoice/:ticketToken')
+  lookupPublicSelfInvoiceTicket(
+    @Param('ticketToken') ticketToken: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-self-inv-lookup',
+      ticket: this.paymentsCfdi.lookupSelfInvoiceTicket(ticketToken),
+    };
+  }
+
+  @Post('public/self-invoice')
+  issuePublicSelfInvoice(
+    @Body() body: SelfInvoiceInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-self-inv-issue',
+      invoice: this.paymentsCfdi.selfInvoiceByTicket(body),
     };
   }
 

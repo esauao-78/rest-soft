@@ -1537,4 +1537,264 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       expect(ag.body.result.toolCallsUsed.length).toBeGreaterThan(0);
     }
   });
+
+  it('Fase 13: Mercado Pago sandbox (webhooks duplicados/fuera de orden/importe distinto/pendiente) y CFDI 4.0 (timeout PAC + exclusión de factura global)', async () => {
+    const loginOwner = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginOwner.body.token as string;
+    const branchId = 'branch-brisa-centro';
+
+    // Crear dos pedidos para probar Mercado Pago (orderA) y Factura Global (orderB)
+    const createOrderA = await request(app.getHttpServer())
+      .post(`/api/v1/branches/${branchId}/orders`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'mostrador',
+        guests: 2,
+        items: [{ productId: 'prod-california', quantity: 2 }], // $300.00
+      })
+      .expect(201);
+    const orderAId = createOrderA.body.order.id as string;
+
+    const createOrderB = await request(app.getHttpServer())
+      .post(`/api/v1/branches/${branchId}/orders`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'mostrador',
+        guests: 1,
+        items: [{ productId: 'prod-refresco', quantity: 2 }], // $70.00
+      })
+      .expect(201);
+    const orderBId = createOrderB.body.order.id as string;
+
+    // 1. Terminal física bloqueada sin modelo/contrato/API verificados
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/${branchId}/payments-cfdi/mercadopago/intents`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ orderId: orderAId, channel: 'point_terminal' })
+      .expect(400);
+
+    // 2. Crear enlace alojado Mercado Pago sandbox para orderA ($300.00)
+    const intentRes = await request(app.getHttpServer())
+      .post(`/api/v1/branches/${branchId}/payments-cfdi/mercadopago/intents`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ orderId: orderAId, channel: 'payment_link' })
+      .expect(201);
+    const intent = intentRes.body.intent;
+    expect(intent.expectedAmountCents).toBe(30000);
+    expect(intent.hostedCheckoutUrl).toContain('sandbox.mercadopago.com.mx');
+
+    // 3. El retorno del navegador por sí solo NUNCA liquida la cuenta
+    const browserReturn = await request(app.getHttpServer())
+      .post(
+        `/api/v1/branches/${branchId}/payments-cfdi/mercadopago/intents/${intent.id}/browser-return`,
+      )
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'success' })
+      .expect(201);
+    expect(browserReturn.body.settled).toBe(false);
+    expect(browserReturn.body.intent.cashPaymentId).toBeNull();
+
+    const signAndSend = async (
+      payload: Record<string, unknown>,
+      expectedStatus = 201,
+      overrideSignature?: string,
+    ) => {
+      let sig = overrideSignature;
+      if (!sig) {
+        const signed = await request(app.getHttpServer())
+          .post(
+            `/api/v1/branches/${branchId}/payments-cfdi/mercadopago/sign-sandbox-webhook`,
+          )
+          .set('Authorization', `Bearer ${token}`)
+          .send(payload)
+          .expect(201);
+        sig = signed.body.signature as string;
+      }
+      return request(app.getHttpServer())
+        .post(`/api/v1/webhooks/mercadopago/${branchId}`)
+        .set('x-signature', `v1=${sig}`)
+        .send(payload)
+        .expect(expectedStatus);
+    };
+
+    // 4. Firma inválida rechazada (401)
+    await signAndSend(
+      {
+        eventId: 'mp-evt-bad-sig',
+        eventType: 'payment.updated',
+        eventSequence: 1,
+        providerPaymentId: 'mp-pay-9001',
+        externalReference: intent.externalReference,
+        merchantAccountId: intent.merchantAccountId,
+        currency: 'MXN',
+        amountCents: 30000,
+        providerStatus: 'approved',
+      },
+      401,
+      'invalid-signature-hex',
+    );
+
+    // 5. Pago pendiente no impacta caja
+    const pendingWh = await signAndSend({
+      eventId: 'mp-evt-pending-1',
+      eventType: 'payment.updated',
+      eventSequence: 1,
+      providerPaymentId: 'mp-pay-9001',
+      externalReference: intent.externalReference,
+      merchantAccountId: intent.merchantAccountId,
+      currency: 'MXN',
+      amountCents: 30000,
+      providerStatus: 'pending',
+    });
+    expect(pendingWh.body.outcome).toBe('pending_recorded');
+    expect(pendingWh.body.impactedCash).toBe(false);
+
+    // 6. Importe distinto rechazado sin impactar caja
+    const wrongAmtWh = await signAndSend({
+      eventId: 'mp-evt-wrong-amt',
+      eventType: 'payment.updated',
+      eventSequence: 2,
+      providerPaymentId: 'mp-pay-9001',
+      externalReference: intent.externalReference,
+      merchantAccountId: intent.merchantAccountId,
+      currency: 'MXN',
+      amountCents: 29900,
+      providerStatus: 'approved',
+    });
+    expect(wrongAmtWh.body.outcome).toBe('amount_mismatch_rejected');
+    expect(wrongAmtWh.body.impactedCash).toBe(false);
+
+    // 7. Webhook válido aprobado impacta caja UNA sola vez
+    const approvedPayload = {
+      eventId: 'mp-evt-approved-2',
+      eventType: 'payment.updated',
+      eventSequence: 2,
+      providerPaymentId: 'mp-pay-9001',
+      externalReference: intent.externalReference,
+      merchantAccountId: intent.merchantAccountId,
+      currency: 'MXN',
+      amountCents: 30000,
+      providerStatus: 'approved',
+    };
+    const approvedWh = await signAndSend(approvedPayload);
+    expect(approvedWh.body.outcome).toBe('processed');
+    expect(approvedWh.body.impactedCash).toBe(true);
+    expect(approvedWh.body.intent.cashPaymentId).toBeTruthy();
+
+    // 8. Webhook repetido ignorado idempotentemente
+    const dupWh = await signAndSend(approvedPayload);
+    expect(dupWh.body.outcome).toBe('duplicate_ignored');
+    expect(dupWh.body.impactedCash).toBe(false);
+
+    // 9. Webhook fuera de orden (seq menor) ignorado sin degradar estado
+    const outOfOrderWh = await signAndSend({
+      eventId: 'mp-evt-late-pending',
+      eventType: 'payment.updated',
+      eventSequence: 1,
+      providerPaymentId: 'mp-pay-9001',
+      externalReference: intent.externalReference,
+      merchantAccountId: intent.merchantAccountId,
+      currency: 'MXN',
+      amountCents: 30000,
+      providerStatus: 'pending',
+    });
+    expect(outOfOrderWh.body.outcome).toBe('out_of_order_ignored');
+    expect(outOfOrderWh.body.intent.status).toBe('approved');
+    expect(outOfOrderWh.body.impactedCash).toBe(false);
+
+    // Liquidar orderB también por Mercado Pago para que quede pagado y sin factura individual
+    const intentBRes = await request(app.getHttpServer())
+      .post(`/api/v1/branches/${branchId}/payments-cfdi/mercadopago/intents`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ orderId: orderBId, channel: 'qr_table' })
+      .expect(201);
+    const intentB = intentBRes.body.intent;
+    const approvedB = await signAndSend({
+      eventId: 'mp-evt-orderB-approved',
+      eventType: 'payment.updated',
+      eventSequence: 1,
+      providerPaymentId: 'mp-pay-9002',
+      externalReference: intentB.externalReference,
+      merchantAccountId: intentB.merchantAccountId,
+      currency: 'MXN',
+      amountCents: intentB.expectedAmountCents,
+      providerStatus: 'approved',
+    });
+    expect(approvedB.body.impactedCash).toBe(true);
+
+    // 10. CFDI 4.0: Simular timeout del PAC en orderA -> consultar estado antes de reintentar -> único UUID
+    const timeoutRes = await request(app.getHttpServer())
+      .post(`/api/v1/branches/${branchId}/payments-cfdi/cfdi/individual`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        orderId: orderAId,
+        recipientRfc: 'GODE561231GR8',
+        recipientName: 'GABRIEL OSUNA DELGADO',
+        recipientPostalCode: '82000',
+        recipientRegimenFiscal: '612',
+        usoCfdi: 'G03',
+        simulatePacTimeout: true,
+      })
+      .expect(201);
+    expect(timeoutRes.body.pacTimedOut).toBe(true);
+    expect(timeoutRes.body.invoice.status).toBe('pendiente_verificacion_pac');
+    expect(timeoutRes.body.invoice.uuid).toBeNull();
+
+    const verifiedRes = await request(app.getHttpServer())
+      .post(
+        `/api/v1/branches/${branchId}/payments-cfdi/cfdi/${timeoutRes.body.invoice.id}/verify-pac`,
+      )
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(verifiedRes.body.recoveredFromPacQuery).toBe(true);
+    expect(verifiedRes.body.invoice.status).toBe('timbrado');
+    expect(verifiedRes.body.invoice.uuid).toBeTruthy();
+    const orderAUuid = verifiedRes.body.invoice.uuid as string;
+
+    // 11. Intentar refacturar orderA falla con 409 (un único folio fiscal)
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/${branchId}/payments-cfdi/cfdi/individual`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        orderId: orderAId,
+        recipientRfc: 'GODE561231GR8',
+        recipientName: 'GABRIEL OSUNA DELGADO',
+        recipientPostalCode: '82000',
+        recipientRegimenFiscal: '612',
+        usoCfdi: 'G03',
+      })
+      .expect(409);
+
+    // 12. Factura Global excluye orderA (ya facturado) e incluye orderB
+    const globalRes = await request(app.getHttpServer())
+      .post(`/api/v1/branches/${branchId}/payments-cfdi/cfdi/global`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ periodicity: '01' })
+      .expect(201);
+    expect(globalRes.body.invoice.invoiceKind).toBe('global');
+    expect(globalRes.body.invoice.recipientRfc).toBe('XAXX010101000');
+    expect(globalRes.body.invoice.orderIds).toContain(orderBId);
+    expect(globalRes.body.invoice.orderIds).not.toContain(orderAId);
+    expect(globalRes.body.excludedOrderIds).toContain(orderAId);
+
+    // 13. Portal público de autofacturación bloquea ticket ya facturado y muestra su UUID
+    const overview = await request(app.getHttpServer())
+      .get(`/api/v1/branches/${branchId}/payments-cfdi`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const orderAInfo = overview.body.orders.find(
+      (o: { id: string }) => o.id === orderAId,
+    );
+    expect(overview.body.saasInvoices.length).toBeGreaterThanOrEqual(1);
+    expect(overview.body.saasInvoices[0].scope).toBe('saas_to_restaurant');
+
+    const selfLookup = await request(app.getHttpServer())
+      .get(`/api/v1/public/self-invoice/${orderAInfo.ticketToken}`)
+      .expect(200);
+    expect(selfLookup.body.ticket.eligible).toBe(false);
+    expect(selfLookup.body.ticket.alreadyInvoicedUuid).toBe(orderAUuid);
+  });
 });

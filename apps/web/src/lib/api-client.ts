@@ -87,6 +87,21 @@ import type {
   WhatsAppBotConfig,
   WhatsAppConversation,
   WhatsAppProviderKind,
+  MerchantPaymentConfig,
+  MercadoPagoChannel,
+  MercadoPagoIntentRecord,
+  MercadoPagoPaymentStatus,
+  MercadoPagoReconciliationSummary,
+  MercadoPagoWebhookLog,
+  CfdiCancellationReason,
+  CfdiGlobalPeriodicity,
+  CfdiInvoiceRecord,
+  CfdiRegimenFiscal,
+  CfdiTaxpayerConfig,
+  CfdiUso,
+  GlobalCfdiPreview,
+  PacProviderKind,
+  SelfInvoiceTicketInfo,
 } from '@mesa-norte/contracts';
 
 const API_BASE =
@@ -1468,6 +1483,262 @@ export const apiClient = {
   ) {
     return apiFetch<{ requestId: string; result: SpecialistAgentResponse }>(
       `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/agents/run`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  // ---------- Fase 13 · Pagos Mercado Pago (sandbox) y CFDI 4.0 ----------
+
+  getPaymentsCfdiOverview(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      merchantConfig: MerchantPaymentConfig;
+      intents: MercadoPagoIntentRecord[];
+      webhookLogs: MercadoPagoWebhookLog[];
+      reconciliation: MercadoPagoReconciliationSummary;
+      taxpayerConfig: CfdiTaxpayerConfig;
+      restaurantInvoices: CfdiInvoiceRecord[];
+      saasInvoices: CfdiInvoiceRecord[];
+      globalPreview: GlobalCfdiPreview;
+      orders: Array<{
+        id: string;
+        folio: string;
+        status: string;
+        paymentStatus: string;
+        totalCents: number;
+        paidCents: number;
+        balanceCents: number;
+        ticketToken: string;
+        invoicedUuid: string | null;
+      }>;
+    }>(`/branches/${encodeURIComponent(branchId)}/payments-cfdi`);
+  },
+
+  updateMerchantPaymentConfig(
+    branchId: string,
+    payload: {
+      merchantAccountId?: string;
+      accessToken?: string;
+      webhookSecret?: string;
+      enabledChannels?: MercadoPagoChannel[];
+      physicalTerminalEnabled?: boolean;
+      terminalModel?: string;
+      terminalContractRef?: string;
+      terminalApiCompatible?: boolean;
+    },
+  ) {
+    return apiFetch<{ requestId: string; merchantConfig: MerchantPaymentConfig }>(
+      `/branches/${encodeURIComponent(branchId)}/payments-cfdi/merchant-config`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  createMercadoPagoIntent(
+    branchId: string,
+    payload: { orderId: string; channel: MercadoPagoChannel; amountCents?: number },
+  ) {
+    return apiFetch<{ requestId: string; intent: MercadoPagoIntentRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/payments-cfdi/mercadopago/intents`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  recordMercadoPagoBrowserReturn(
+    branchId: string,
+    intentId: string,
+    status: 'success' | 'pending' | 'failure',
+  ) {
+    return apiFetch<{
+      requestId: string;
+      intent: MercadoPagoIntentRecord;
+      settled: boolean;
+      message: string;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/payments-cfdi/mercadopago/intents/${encodeURIComponent(intentId)}/browser-return`,
+      { method: 'POST', body: JSON.stringify({ status }) },
+    );
+  },
+
+  signSandboxMercadoPagoWebhook(
+    branchId: string,
+    payload: {
+      eventId: string;
+      eventType:
+        | 'payment.updated'
+        | 'payment.created'
+        | 'chargeback.created'
+        | 'refund.created';
+      eventSequence: number;
+      providerPaymentId: string;
+      externalReference: string;
+      merchantAccountId: string;
+      currency: string;
+      amountCents: number;
+      providerStatus: MercadoPagoPaymentStatus;
+      chargebackReason?: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; signature: string }>(
+      `/branches/${encodeURIComponent(branchId)}/payments-cfdi/mercadopago/sign-sandbox-webhook`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  sendMercadoPagoWebhook(
+    branchId: string,
+    payload: {
+      eventId: string;
+      eventType:
+        | 'payment.updated'
+        | 'payment.created'
+        | 'chargeback.created'
+        | 'refund.created';
+      eventSequence: number;
+      providerPaymentId: string;
+      externalReference: string;
+      merchantAccountId: string;
+      currency: string;
+      amountCents: number;
+      providerStatus: MercadoPagoPaymentStatus;
+      chargebackReason?: string;
+    },
+    signature: string,
+  ) {
+    return apiFetch<{
+      requestId: string;
+      accepted: boolean;
+      outcome: MercadoPagoWebhookLog['outcome'];
+      detail: string;
+      intent: MercadoPagoIntentRecord | null;
+      impactedCash: boolean;
+    }>(`/webhooks/mercadopago/${encodeURIComponent(branchId)}`, {
+      method: 'POST',
+      headers: { 'x-signature': `v1=${signature}` },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  refundMercadoPagoIntent(branchId: string, intentId: string, reason: string) {
+    return apiFetch<{ requestId: string; intent: MercadoPagoIntentRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/payments-cfdi/mercadopago/intents/${encodeURIComponent(intentId)}/refund`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    );
+  },
+
+  updateCfdiTaxpayerConfig(
+    branchId: string,
+    payload: {
+      pacProvider?: PacProviderKind;
+      issuerRfc?: string;
+      issuerLegalName?: string;
+      issuerRegimenFiscal?: CfdiRegimenFiscal;
+      issuerPostalCode?: string;
+      csdCertificateSerial?: string;
+      csdValidUntil?: string;
+      csdKeySecret?: string;
+      pacApiSecret?: string;
+      selfInvoiceWindowHours?: number;
+      fiscalValidationApproved?: boolean;
+    },
+  ) {
+    return apiFetch<{ requestId: string; taxpayerConfig: CfdiTaxpayerConfig }>(
+      `/branches/${encodeURIComponent(branchId)}/payments-cfdi/taxpayer-config`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  stampIndividualCfdi(
+    branchId: string,
+    payload: {
+      orderId: string;
+      recipientRfc: string;
+      recipientName: string;
+      recipientPostalCode: string;
+      recipientRegimenFiscal: CfdiRegimenFiscal;
+      usoCfdi: CfdiUso;
+      paymentForm?: string;
+      simulatePacTimeout?: boolean;
+      pacRequestId?: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      invoice: CfdiInvoiceRecord;
+      recoveredFromPacQuery: boolean;
+      pacTimedOut: boolean;
+    }>(`/branches/${encodeURIComponent(branchId)}/payments-cfdi/cfdi/individual`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  verifyPendingPacInvoice(branchId: string, invoiceId: string) {
+    return apiFetch<{
+      requestId: string;
+      invoice: CfdiInvoiceRecord;
+      recoveredFromPacQuery: boolean;
+      pacTimedOut: boolean;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/payments-cfdi/cfdi/${encodeURIComponent(invoiceId)}/verify-pac`,
+      { method: 'POST' },
+    );
+  },
+
+  cancelCfdiInvoice(branchId: string, invoiceId: string, reason: CfdiCancellationReason) {
+    return apiFetch<{ requestId: string; invoice: CfdiInvoiceRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/payments-cfdi/cfdi/${encodeURIComponent(invoiceId)}/cancel`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    );
+  },
+
+  substituteCfdiInvoice(
+    branchId: string,
+    invoiceId: string,
+    payload: {
+      recipientRfc: string;
+      recipientName: string;
+      recipientPostalCode: string;
+      recipientRegimenFiscal: CfdiRegimenFiscal;
+      usoCfdi: CfdiUso;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      previous: CfdiInvoiceRecord;
+      replacement: CfdiInvoiceRecord;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/payments-cfdi/cfdi/${encodeURIComponent(invoiceId)}/substitute`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  issueGlobalCfdi(branchId: string, periodicity: CfdiGlobalPeriodicity) {
+    return apiFetch<{
+      requestId: string;
+      invoice: CfdiInvoiceRecord;
+      excludedOrderIds: string[];
+    }>(`/branches/${encodeURIComponent(branchId)}/payments-cfdi/cfdi/global`, {
+      method: 'POST',
+      body: JSON.stringify({ periodicity }),
+    });
+  },
+
+  lookupPublicSelfInvoiceTicket(ticketToken: string) {
+    return apiFetch<{ requestId: string; ticket: SelfInvoiceTicketInfo }>(
+      `/public/self-invoice/${encodeURIComponent(ticketToken)}`,
+    );
+  },
+
+  issuePublicSelfInvoice(payload: {
+    ticketToken: string;
+    recipientRfc: string;
+    recipientName: string;
+    recipientPostalCode: string;
+    recipientRegimenFiscal: CfdiRegimenFiscal;
+    usoCfdi: CfdiUso;
+  }) {
+    return apiFetch<{ requestId: string; invoice: CfdiInvoiceRecord }>(
+      `/public/self-invoice`,
       { method: 'POST', body: JSON.stringify(payload) },
     );
   },

@@ -9,6 +9,7 @@ import { FinanceService } from './finance/finance.service';
 import { InventoryService } from './inventory/inventory.service';
 import { KdsService } from './kds/kds.service';
 import { OrdersService } from './orders/orders.service';
+import { PaymentsCfdiService } from './payments-cfdi/payments-cfdi.service';
 import { PrintingService } from './printing/printing.service';
 import { TenantStoreService } from './store/tenant-store.service';
 
@@ -26,6 +27,7 @@ import { TenantStoreService } from './store/tenant-store.service';
     CrmService,
     CommerceService,
     AiWhatsappService,
+    PaymentsCfdiService,
   ],
 })
 export class AppModule {}

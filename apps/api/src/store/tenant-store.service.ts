@@ -98,6 +98,15 @@ export class TenantStoreService {
             whatsappConversationsByBranch: parsed.whatsappConversationsByBranch ?? {},
             aiUsageMetricsByBranch: parsed.aiUsageMetricsByBranch ?? {},
             processedWhatsappEventIds: parsed.processedWhatsappEventIds ?? {},
+            merchantPaymentConfigByBranch:
+              parsed.merchantPaymentConfigByBranch ?? seed.merchantPaymentConfigByBranch,
+            mpIntentsByBranch: parsed.mpIntentsByBranch ?? {},
+            mpWebhookLogsByBranch: parsed.mpWebhookLogsByBranch ?? {},
+            processedMpEventIds: parsed.processedMpEventIds ?? {},
+            cfdiTaxpayerConfigByBranch:
+              parsed.cfdiTaxpayerConfigByBranch ?? seed.cfdiTaxpayerConfigByBranch,
+            cfdiInvoicesByOrg: parsed.cfdiInvoicesByOrg ?? seed.cfdiInvoicesByOrg,
+            pacSandboxIssuedByRequestId: parsed.pacSandboxIssuedByRequestId ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };
