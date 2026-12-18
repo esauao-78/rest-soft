@@ -107,8 +107,8 @@ export default function InventarioRecetasPage() {
 
   // Creador de subrecetas
   const [subName, setSubName] = useState('');
-  const [subYieldQty, setSubYieldQty] = useState('1000');
-  const [subYieldUnit, setSubYieldUnit] = useState<InventoryBaseUnit>('g');
+  const [subYieldQty, setSubYieldQty] = useState('1');
+  const [subYieldUnit, setSubYieldUnit] = useState<InventoryInputUnit>('kg');
   const [subYieldPct, setSubYieldPct] = useState('100');
   const [subLineIngId, setSubLineIngId] = useState('');
   const [subLineQty, setSubLineQty] = useState('200');
@@ -381,10 +381,14 @@ export default function InventarioRecetasPage() {
         );
         return { kind: 'ingredient' as const, refId: l.ingredientId, quantityBase: baseQty };
       });
+      const yieldConverted = convertToBaseUnit(
+        Number.parseFloat(subYieldQty) || 1,
+        subYieldUnit,
+      );
       await apiClient.saveSubRecipe(branchId, {
         name: subName.trim(),
-        yieldBaseQty: Math.max(1, Number.parseFloat(subYieldQty) || 1000),
-        yieldUnit: subYieldUnit,
+        yieldBaseQty: Math.max(0.01, yieldConverted.baseQty),
+        yieldUnit: yieldConverted.baseUnit,
         yieldPercent: Number.parseFloat(subYieldPct) || 100,
         lines,
       });
@@ -1355,12 +1359,14 @@ export default function InventarioRecetasPage() {
                     />
                     <select
                       value={subYieldUnit}
-                      onChange={(e) => setSubYieldUnit(e.target.value as InventoryBaseUnit)}
+                      onChange={(e) => setSubYieldUnit(e.target.value as InventoryInputUnit)}
                       className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
                     >
-                      <option value="g">Gramos (g)</option>
-                      <option value="ml">Mililitros (ml)</option>
-                      <option value="pza">Piezas (pza)</option>
+                      {(Object.keys(INVENTORY_UNIT_LABELS) as InventoryInputUnit[]).map((u) => (
+                        <option key={u} value={u}>
+                          {INVENTORY_UNIT_LABELS[u]}
+                        </option>
+                      ))}
                     </select>
                     <input
                       type="number"
