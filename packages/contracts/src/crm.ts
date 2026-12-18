@@ -1,0 +1,103 @@
+export type CustomerGroup = 'nuevo' | 'frecuente' | 'vip' | 'corporativo';
+
+export const CUSTOMER_GROUP_LABELS: Record<CustomerGroup, string> = {
+  nuevo: 'Nuevo',
+  frecuente: 'Frecuente',
+  vip: 'VIP',
+  corporativo: 'Corporativo',
+};
+
+export interface CustomerRecord {
+  id: string;
+  organizationId: string;
+  name: string;
+  phone: string;
+  email: string;
+  group: CustomerGroup;
+  visitsCount: number;
+  lastPurchaseAt: string | null;
+  preferences: string;
+  creditLimitCents: number;
+  creditBalanceCents: number;
+  pointsBalance: number;
+  assignedCoupons: string[];
+  consentEmail: boolean;
+  consentWhatsapp: boolean;
+  consentSms: boolean;
+  /** true = usuario dado de baja; queda excluido de TODAS las campañas */
+  unsubscribed: boolean;
+  unsubscribedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type LoyaltyLedgerType = 'acumulacion' | 'canje' | 'reversion_reembolso';
+
+export interface LoyaltyPointEntry {
+  id: string;
+  organizationId: string;
+  customerId: string;
+  type: LoyaltyLedgerType;
+  pointsDelta: number;
+  reference: string;
+  eventKey: string;
+  createdAt: string;
+}
+
+export type ReservationStatus =
+  | 'confirmada'
+  | 'lista_espera'
+  | 'llegada'
+  | 'cancelada'
+  | 'ausencia';
+
+export const RESERVATION_STATUS_LABELS: Record<ReservationStatus, string> = {
+  confirmada: 'Confirmada',
+  lista_espera: 'Lista de espera',
+  llegada: 'Llegó (en mesa)',
+  cancelada: 'Cancelada',
+  ausencia: 'No se presentó',
+};
+
+export interface ReservationRecord {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  dateLocal: string; // YYYY-MM-DD
+  timeLocal: string; // HH:mm
+  durationMinutes: number;
+  partySize: number;
+  areaId: string;
+  tableId: string | null;
+  tableNumber: number | null;
+  customerId: string | null;
+  customerName: string;
+  customerPhone: string;
+  notes: string;
+  status: ReservationStatus;
+  reminderSent: boolean;
+  linkedOrderId: string | null;
+  source: 'manual' | 'portal_web';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function timeToMinutes(hhmm: string): number {
+  const [hRaw, mRaw] = hhmm.split(':');
+  const h = Number.parseInt(hRaw ?? '0', 10) || 0;
+  const m = Number.parseInt(mRaw ?? '0', 10) || 0;
+  return h * 60 + m;
+}
+
+export function reservationIntervalsOverlap(
+  startA: string,
+  durationA: number,
+  startB: string,
+  durationB: number,
+): boolean {
+  const a0 = timeToMinutes(startA);
+  const a1 = a0 + Math.max(15, durationA);
+  const b0 = timeToMinutes(startB);
+  const b1 = b0 + Math.max(15, durationB);
+  return a0 < b1 && b0 < a1;
+}

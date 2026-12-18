@@ -26,12 +26,14 @@ import {
   Pencil,
   Plus,
   Printer,
+  QrCode,
   ReceiptText,
   RotateCcw,
   Search,
   Settings2,
   ShieldCheck,
   User,
+  Users,
   UtensilsCrossed,
   Wallet,
   X,
@@ -895,6 +897,32 @@ export function FloorWorkspace({
                         aria-hidden="true"
                       />
                       {!sidebarCollapsed && <span>Impresión y contingencia</span>}
+                    </Link>
+                    <Link
+                      href="/operacion/clientes"
+                      title="Clientes, fidelización y reservas"
+                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                        sidebarCollapsed ? 'justify-center px-0' : ''
+                      }`}
+                    >
+                      <Users
+                        className="h-5 w-5 shrink-0 text-[#48606A]"
+                        aria-hidden="true"
+                      />
+                      {!sidebarCollapsed && <span>Clientes y reservas</span>}
+                    </Link>
+                    <Link
+                      href="/operacion/reparto"
+                      title="Tienda en línea, carta QR y reparto"
+                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                        sidebarCollapsed ? 'justify-center px-0' : ''
+                      }`}
+                    >
+                      <QrCode
+                        className="h-5 w-5 shrink-0 text-[#48606A]"
+                        aria-hidden="true"
+                      />
+                      {!sidebarCollapsed && <span>Tienda, QR y reparto</span>}
                     </Link>
                   </>
                 )}

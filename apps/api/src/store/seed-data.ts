@@ -9,6 +9,8 @@ import type {
   CashSession,
   CatalogCategory,
   CatalogProduct,
+  CustomerRecord,
+  DeliveryAssignmentRecord,
   DemoCoupon,
   DemoPromotion,
   ExpenseRecord,
@@ -18,6 +20,7 @@ import type {
   InventoryTransferRecord,
   InvitationRecord,
   KdsTicket,
+  LoyaltyPointEntry,
   MemberRecord,
   ModifierGroup,
   OnboardingState,
@@ -25,6 +28,7 @@ import type {
   OrderRefundEntry,
   OrganizationSummary,
   OutboxEvent,
+  OwnDriverRecord,
   PersistedOrder,
   PrintAgentPairing,
   PrintJobRecord,
@@ -33,8 +37,11 @@ import type {
   ProductRecipe,
   PurchaseRecord,
   ReceivablePayableRecord,
+  ReservationRecord,
+  StorefrontConfig,
   SubRecipe,
   SupplierRecord,
+  TableQrSession,
   WaiterNotification,
 } from '@mesa-norte/contracts';
 import {
@@ -78,6 +85,17 @@ export interface PersistedTenantDatabase {
   expensesByBranch: Record<string, ExpenseRecord[]>;
   arApByBranch: Record<string, ReceivablePayableRecord[]>;
   bankMovementsByOrg: Record<string, BankMovementRecord[]>;
+  customersByOrg: Record<string, CustomerRecord[]>;
+  loyaltyLedgerByOrg: Record<string, LoyaltyPointEntry[]>;
+  reservationsByBranch: Record<string, ReservationRecord[]>;
+  storefrontByBranch: Record<string, StorefrontConfig>;
+  qrSessionsByBranch: Record<string, TableQrSession[]>;
+  driversByBranch: Record<string, OwnDriverRecord[]>;
+  deliveryAssignmentsByBranch: Record<string, DeliveryAssignmentRecord[]>;
+  orderTrackingByToken: Record<
+    string,
+    { organizationId: string; branchId: string; orderId: string; createdAt: string }
+  >;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];
@@ -887,6 +905,139 @@ export function createSeedDatabase(): PersistedTenantDatabase {
     expensesByBranch: {},
     arApByBranch: {},
     bankMovementsByOrg: {},
+    customersByOrg: {
+      [orgBrisa.id]: [
+        {
+          id: 'cust-valeria',
+          organizationId: orgBrisa.id,
+          name: 'Valeria Lizárraga',
+          phone: '669-145-8821',
+          email: 'valeria@mazatlan.mx',
+          group: 'vip',
+          visitsCount: 12,
+          lastPurchaseAt: SEED_TS,
+          preferences: 'Prefiere terraza, sin aguacate en California.',
+          creditLimitCents: 200000,
+          creditBalanceCents: 0,
+          pointsBalance: 150,
+          assignedCoupons: ['VIP15'],
+          consentEmail: true,
+          consentWhatsapp: true,
+          consentSms: false,
+          unsubscribed: false,
+          unsubscribedAt: null,
+          createdAt: SEED_TS,
+          updatedAt: SEED_TS,
+        },
+        {
+          id: 'cust-diego',
+          organizationId: orgBrisa.id,
+          name: 'Diego Osuna',
+          phone: '669-221-0098',
+          email: 'diego@ejemplo.mx',
+          group: 'frecuente',
+          visitsCount: 5,
+          lastPurchaseAt: SEED_TS,
+          preferences: 'Aguachile muy picoso.',
+          creditLimitCents: 0,
+          creditBalanceCents: 0,
+          pointsBalance: 60,
+          assignedCoupons: ['BRISA10'],
+          consentEmail: true,
+          consentWhatsapp: true,
+          consentSms: true,
+          unsubscribed: false,
+          unsubscribedAt: null,
+          createdAt: SEED_TS,
+          updatedAt: SEED_TS,
+        },
+      ],
+    },
+    loyaltyLedgerByOrg: {},
+    reservationsByBranch: {},
+    storefrontByBranch: {
+      [branchBrisaCentro.id]: {
+        organizationId: orgBrisa.id,
+        branchId: branchBrisaCentro.id,
+        slug: 'brisa-del-puerto',
+        subdomain: 'brisa-del-puerto.mesanorte.mx',
+        customDomain: null,
+        customDomainVerified: false,
+        brandTitle: 'Brisa del Puerto · Mazatlán',
+        scheduleLabel: 'Lun–Dom 12:00 a 23:00 (Hora Pacífico)',
+        allowScheduledOrders: true,
+        pickupEnabled: true,
+        deliveryZones: [
+          {
+            id: 'zone-centro',
+            name: 'Centro Histórico y Olas Altas',
+            zipCodes: ['82000', '82010', '82020'],
+            minOrderCents: 15000,
+            deliveryFeeCents: 3500,
+            etaMinutes: 30,
+          },
+          {
+            id: 'zone-dorada',
+            name: 'Zona Dorada y Malecón',
+            zipCodes: ['82110', '82112', '82113'],
+            minOrderCents: 20000,
+            deliveryFeeCents: 4500,
+            etaMinutes: 40,
+          },
+        ],
+        connectors: [
+          {
+            provider: 'uber_direct',
+            enabled: false,
+            accessVerified: false,
+            coverageVerified: false,
+            authorizedTestsPassed: false,
+            statusLabel: 'Pendiente verificación de acceso, cobertura y pruebas autorizadas',
+          },
+          {
+            provider: 'uber_eats',
+            enabled: false,
+            accessVerified: false,
+            coverageVerified: false,
+            authorizedTestsPassed: false,
+            statusLabel: 'Pendiente verificación de acceso, cobertura y pruebas autorizadas',
+          },
+          {
+            provider: 'didi_food',
+            enabled: false,
+            accessVerified: false,
+            coverageVerified: false,
+            authorizedTestsPassed: false,
+            statusLabel: 'Pendiente verificación de acceso, cobertura y pruebas autorizadas',
+          },
+          {
+            provider: 'rappi',
+            enabled: false,
+            accessVerified: false,
+            coverageVerified: false,
+            authorizedTestsPassed: false,
+            statusLabel: 'Pendiente verificación de acceso, cobertura y pruebas autorizadas',
+          },
+        ],
+        updatedAt: SEED_TS,
+      },
+    },
+    qrSessionsByBranch: {},
+    driversByBranch: {
+      [branchBrisaCentro.id]: [
+        {
+          id: 'drv-marco',
+          organizationId: orgBrisa.id,
+          branchId: branchBrisaCentro.id,
+          name: 'Marco Antonio Ríos',
+          phone: '669-998-4411',
+          vehicle: 'Motocicleta Honda 150 (Caja térmica)',
+          active: true,
+        },
+      ],
+    },
+    deliveryAssignmentsByBranch: {},
+    orderTrackingByToken: {},
     outboxEvents: [],
     auditLogs,
   };

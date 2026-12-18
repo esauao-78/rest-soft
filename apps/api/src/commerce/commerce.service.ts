@@ -1,0 +1,507 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import * as crypto from 'node:crypto';
+import {
+  evaluateProductSelection,
+  resolveProductBasePriceCents,
+  type DeliveryAssignmentRecord,
+  type ExternalDeliveryProvider,
+  type OwnDriverRecord,
+  type StorefrontConfig,
+  type StorefrontQuoteResponse,
+  type TableQrSession,
+} from '@mesa-norte/contracts';
+import { OrdersService } from '../orders/orders.service';
+import { TenantStoreService } from '../store/tenant-store.service';
+import { DELIVERY_ADAPTERS } from './delivery-adapters';
+
+export interface StorefrontCartItemInput {
+  productId: string;
+  quantity: number;
+  variantId?: string | null;
+  selectedOptionIds?: string[];
+  note?: string;
+}
+
+export interface StorefrontQuoteInput {
+  fulfillment: 'domicilio' | 'recoleccion';
+  zipCode?: string;
+  items: StorefrontCartItemInput[];
+}
+
+export interface StorefrontCheckoutInput extends StorefrontQuoteInput {
+  customerName: string;
+  customerPhone: string;
+  address?: string;
+  scheduledFor?: string | null;
+}
+
+@Injectable()
+export class CommerceService {
+  constructor(
+    @Inject(TenantStoreService) private readonly store: TenantStoreService,
+    @Inject(OrdersService) private readonly orders: OrdersService,
+  ) {}
+
+  private findStorefrontBySlug(slug: string): StorefrontConfig {
+    const db = this.store.getRawDatabase();
+    const match = Object.values(db.storefrontByBranch).find(
+      (cfg) => cfg.slug === slug.trim().toLowerCase(),
+    );
+    if (!match) throw new NotFoundException('Tienda no encontrada.');
+    return match;
+  }
+
+  getPublicStorefront(slug: string) {
+    const config = this.findStorefrontBySlug(slug);
+    const db = this.store.getRawDatabase();
+    const categories = db.categoriesByOrg[config.organizationId] ?? [];
+    const products = (db.productsByOrg[config.organizationId] ?? []).filter(
+      (p) => p.available,
+    );
+    return {
+      config,
+      categories,
+      products,
+    };
+  }
+
+  quoteStorefront(slug: string, input: StorefrontQuoteInput): StorefrontQuoteResponse {
+    const config = this.findStorefrontBySlug(slug);
+    const db = this.store.getRawDatabase();
+    const products = db.productsByOrg[config.organizationId] ?? [];
+
+    let subtotalServerCents = 0;
+    const unavailableProducts: string[] = [];
+
+    for (const item of input.items ?? []) {
+      const prod = products.find((p) => p.id === item.productId);
+      if (!prod || !prod.available) {
+        unavailableProducts.push(prod?.name ?? item.productId);
+        continue;
+      }
+      const priceChannel = input.fulfillment === 'domicilio' ? 'domicilio' : 'mostrador';
+      let unitPriceCents = resolveProductBasePriceCents(
+        prod,
+        config.branchId,
+        priceChannel,
+      );
+      if (item.variantId || (item.selectedOptionIds && item.selectedOptionIds.length > 0)) {
+        const evalRes = evaluateProductSelection(prod, {
+          branchId: config.branchId,
+          channel: priceChannel,
+          variantId: item.variantId,
+          selectedOptionIds: item.selectedOptionIds ?? [],
+        });
+        if (evalRes.ok && evalRes.unitPriceCents !== undefined) {
+          unitPriceCents = evalRes.unitPriceCents;
+        }
+      }
+      subtotalServerCents += unitPriceCents * Math.max(1, item.quantity || 1);
+    }
+
+    if (input.fulfillment === 'recoleccion') {
+      return {
+        inCoverage: true,
+        offerPickup: true,
+        zoneName: 'Recolección en sucursal',
+        minOrderCents: 0,
+        deliveryFeeCents: 0,
+        subtotalServerCents,
+        totalServerCents: subtotalServerCents,
+        meetsMinimum: true,
+        unavailableProducts,
+        message: 'Recolección disponible en sucursal sin costo de envío.',
+      };
+    }
+
+    const zip = (input.zipCode ?? '').trim();
+    const zone = config.deliveryZones.find((z) => z.zipCodes.includes(zip)) ?? null;
+    if (!zone) {
+      return {
+        inCoverage: false,
+        offerPickup: config.pickupEnabled,
+        zoneName: null,
+        minOrderCents: 0,
+        deliveryFeeCents: 0,
+        subtotalServerCents,
+        totalServerCents: subtotalServerCents,
+        meetsMinimum: false,
+        unavailableProducts,
+        message:
+          'Tu dirección está fuera de nuestra zona de entrega. Puedes cambiar a Recolección en sucursal.',
+      };
+    }
+
+    const meetsMinimum = subtotalServerCents >= zone.minOrderCents;
+    return {
+      inCoverage: true,
+      offerPickup: config.pickupEnabled,
+      zoneName: zone.name,
+      minOrderCents: zone.minOrderCents,
+      deliveryFeeCents: zone.deliveryFeeCents,
+      subtotalServerCents,
+      totalServerCents: subtotalServerCents + zone.deliveryFeeCents,
+      meetsMinimum,
+      unavailableProducts,
+      message: meetsMinimum
+        ? `Cobertura confirmada en ${zone.name} (~${zone.etaMinutes} min).`
+        : `El pedido mínimo para ${zone.name} es de $${(zone.minOrderCents / 100).toFixed(2)}.`,
+    };
+  }
+
+  /**
+   * Confirma pedido de tienda: recalcula precios y disponibilidad en servidor,
+   * crea pedido con su canal, envía UNA SOLA VEZ a cocina KDS y genera enlace protegido.
+   */
+  checkoutStorefront(
+    slug: string,
+    input: StorefrontCheckoutInput,
+    idempotencyKey?: string,
+  ) {
+    const config = this.findStorefrontBySlug(slug);
+    const quote = this.quoteStorefront(slug, input);
+    if (quote.unavailableProducts.length > 0) {
+      throw new ConflictException(
+        `Productos agotados al confirmar: ${quote.unavailableProducts.join(', ')}.`,
+      );
+    }
+    if (input.fulfillment === 'domicilio' && !quote.inCoverage) {
+      throw new BadRequestException(quote.message);
+    }
+    if (input.fulfillment === 'domicilio' && !quote.meetsMinimum) {
+      throw new BadRequestException(quote.message);
+    }
+    if (!(input.customerName ?? '').trim()) {
+      throw new BadRequestException('Escribe tu nombre para confirmar el pedido.');
+    }
+
+    const created = this.orders.createOrder(
+      config.organizationId,
+      config.branchId,
+      {
+        channel: input.fulfillment === 'domicilio' ? 'domicilio' : 'para_llevar',
+        customer: {
+          name: input.customerName.trim(),
+          phone: input.customerPhone?.trim() || undefined,
+          address:
+            input.fulfillment === 'domicilio'
+              ? `${input.address ?? ''} (CP ${input.zipCode ?? ''})`.trim()
+              : 'Recolección en sucursal',
+        },
+        items: input.items,
+        sendRound: true, // Llega UNA SOLA VEZ a cocina KDS (idempotente)
+      },
+      { userId: 'public-storefront', fullName: 'Tienda en línea' },
+      idempotencyKey,
+    );
+
+    const db = this.store.getRawDatabase();
+    let existingToken = Object.entries(db.orderTrackingByToken).find(
+      ([, v]) => v.orderId === created.order.id,
+    )?.[0];
+    if (!existingToken) {
+      existingToken = `trk-${crypto.randomBytes(8).toString('hex')}`;
+      db.orderTrackingByToken[existingToken] = {
+        organizationId: config.organizationId,
+        branchId: config.branchId,
+        orderId: created.order.id,
+        createdAt: new Date().toISOString(),
+      };
+      this.store.persistAndAudit();
+    }
+
+    return {
+      order: created.order,
+      createdTickets: created.createdTickets,
+      quote,
+      trackingToken: existingToken,
+      trackingUrl: `/tienda?track=${existingToken}`,
+    };
+  }
+
+  trackPublicOrder(trackingToken: string) {
+    const db = this.store.getRawDatabase();
+    const mapping = db.orderTrackingByToken[trackingToken.trim()];
+    if (!mapping) throw new NotFoundException('Enlace de seguimiento inválido.');
+
+    const order = (db.ordersByBranch[mapping.branchId] ?? []).find(
+      (o) => o.id === mapping.orderId && o.organizationId === mapping.organizationId,
+    );
+    if (!order) throw new NotFoundException('Pedido no encontrado.');
+
+    const assignment = (db.deliveryAssignmentsByBranch[mapping.branchId] ?? []).find(
+      (a) => a.orderId === order.id,
+    );
+
+    return {
+      folio: order.folio,
+      channel: order.channel,
+      elaborationStatus: order.elaborationStatus,
+      paymentStatus: order.paymentStatus,
+      items: order.items.map((i) => ({ name: i.name, quantity: i.quantity })),
+      driver: assignment
+        ? { name: assignment.driverName, status: assignment.status }
+        : null,
+      updatedAt: order.updatedAt,
+    };
+  }
+
+  // ---------- Carta QR rotatoria por mesa ----------
+
+  createOrRotateTableQr(
+    organizationId: string,
+    branchId: string,
+    tableId: string,
+    ttlMinutes: number,
+    actor: { userId: string; fullName: string },
+  ): { session: TableQrSession } {
+    const db = this.store.getRawDatabase();
+    const floor = db.floorsByBranch[branchId];
+    const table = floor?.tables.find((t) => t.id === tableId);
+    if (!table) throw new NotFoundException('Mesa no encontrada.');
+
+    const list = db.qrSessionsByBranch[branchId] ?? [];
+    for (const prev of list) {
+      if (prev.tableId === table.id && prev.active) {
+        prev.active = false;
+      }
+    }
+
+    const now = Date.now();
+    const expiresAt = new Date(now + ttlMinutes * 60_000).toISOString();
+    const qr: TableQrSession = {
+      id: `qr-${Date.now().toString(36)}`,
+      organizationId,
+      branchId,
+      tableId: table.id,
+      tableNumber: table.number,
+      token: `qr-${table.number}-${crypto.randomBytes(6).toString('hex')}`,
+      expiresAt,
+      active: true,
+      validatedByStaff: true,
+      billRequested: false,
+      createdAt: new Date(now).toISOString(),
+    };
+
+    db.qrSessionsByBranch[branchId] = [qr, ...list];
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'commerce.qr_rotated',
+      targetType: 'table_qr',
+      targetId: qr.id,
+      reason: `QR rotado para Mesa ${table.number} (vigencia ${ttlMinutes} min)`,
+    });
+
+    return { session: qr };
+  }
+
+  private requireValidQrSession(token: string): TableQrSession {
+    const db = this.store.getRawDatabase();
+    for (const list of Object.values(db.qrSessionsByBranch)) {
+      const qr = list.find((s) => s.token === token.trim());
+      if (qr) {
+        if (!qr.active || new Date(qr.expiresAt).getTime() <= Date.now()) {
+          throw new ForbiddenException(
+            'Este código QR ha caducado. Solicita al mesero activar un nuevo QR para tu mesa.',
+          );
+        }
+        return qr;
+      }
+    }
+    throw new NotFoundException('Sesión QR de mesa no encontrada.');
+  }
+
+  getPublicQrMenu(token: string) {
+    const qr = this.requireValidQrSession(token);
+    const db = this.store.getRawDatabase();
+    const products = (db.productsByOrg[qr.organizationId] ?? []).filter(
+      (p) => p.available,
+    );
+    return { qr, products };
+  }
+
+  placePublicQrOrder(
+    token: string,
+    items: StorefrontCartItemInput[],
+    idempotencyKey?: string,
+  ) {
+    const qr = this.requireValidQrSession(token);
+    if (!qr.validatedByStaff) {
+      throw new ForbiddenException(
+        'La sesión QR requiere validación del personal antes de enviar pedidos.',
+      );
+    }
+    const created = this.orders.createOrder(
+      qr.organizationId,
+      qr.branchId,
+      {
+        channel: 'mesa',
+        tableId: qr.tableId,
+        guests: 2,
+        items,
+        sendRound: true,
+      },
+      { userId: 'qr-guest', fullName: `Carta QR Mesa ${qr.tableNumber}` },
+      idempotencyKey,
+    );
+    return { qr, order: created.order, createdTickets: created.createdTickets };
+  }
+
+  requestBillFromQr(token: string) {
+    const qr = this.requireValidQrSession(token);
+    qr.billRequested = true;
+    const db = this.store.getRawDatabase();
+    const table = db.floorsByBranch[qr.branchId]?.tables.find((t) => t.id === qr.tableId);
+    if (table) {
+      table.status = 'cuenta_solicitada';
+      table.updatedAt = new Date().toISOString();
+    }
+    this.store.persistAndAudit();
+    return { ok: true, tableNumber: qr.tableNumber, billRequested: true };
+  }
+
+  // ---------- Panel administrativo de Tienda, QR y Reparto ----------
+
+  getBranchCommerceState(organizationId: string, branchId: string) {
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada.');
+    const db = this.store.getRawDatabase();
+    const config = db.storefrontByBranch[branchId] ?? null;
+    const qrSessions = db.qrSessionsByBranch[branchId] ?? [];
+    const drivers = db.driversByBranch[branchId] ?? [];
+    const assignments = db.deliveryAssignmentsByBranch[branchId] ?? [];
+    const tables = db.floorsByBranch[branchId]?.tables ?? [];
+    const deliveryOrders = (db.ordersByBranch[branchId] ?? []).filter(
+      (o) => o.channel === 'domicilio' && o.elaborationStatus !== 'cancelado',
+    );
+    const adapters = (config?.connectors ?? []).map((c) => ({
+      ...c,
+      adapterMessage: DELIVERY_ADAPTERS[c.provider].describeStatus(c),
+    }));
+
+    return {
+      branchId,
+      config,
+      qrSessions,
+      drivers,
+      assignments,
+      tables,
+      deliveryOrders,
+      adapters,
+    };
+  }
+
+  createOwnDriver(
+    organizationId: string,
+    branchId: string,
+    input: { name: string; phone: string; vehicle: string },
+    actor: { userId: string; fullName: string },
+  ): { driver: OwnDriverRecord } {
+    const name = (input.name ?? '').trim();
+    if (name.length < 2) throw new BadRequestException('Escribe el nombre del repartidor.');
+    const driver: OwnDriverRecord = {
+      id: `drv-${Date.now().toString(36)}`,
+      organizationId,
+      branchId,
+      name,
+      phone: (input.phone ?? '').trim(),
+      vehicle: (input.vehicle ?? '').trim() || 'Motocicleta',
+      active: true,
+    };
+    const db = this.store.getRawDatabase();
+    db.driversByBranch[branchId] = [driver, ...(db.driversByBranch[branchId] ?? [])];
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'commerce.driver_created',
+      targetType: 'own_driver',
+      targetId: driver.id,
+      reason: `Repartidor propio registrado: ${driver.name}`,
+    });
+    return { driver };
+  }
+
+  assignDriverToOrder(
+    organizationId: string,
+    branchId: string,
+    input: { orderId: string; driverId: string },
+    actor: { userId: string; fullName: string },
+  ): { assignment: DeliveryAssignmentRecord } {
+    const db = this.store.getRawDatabase();
+    const order = (db.ordersByBranch[branchId] ?? []).find(
+      (o) => o.id === input.orderId && o.organizationId === organizationId,
+    );
+    if (!order) throw new NotFoundException('Pedido de entrega no encontrado.');
+    const driver = (db.driversByBranch[branchId] ?? []).find(
+      (d) => d.id === input.driverId && d.active,
+    );
+    if (!driver) throw new NotFoundException('Repartidor propio no encontrado.');
+
+    const now = new Date().toISOString();
+    const assignment: DeliveryAssignmentRecord = {
+      id: `asg-${Date.now().toString(36)}`,
+      organizationId,
+      branchId,
+      orderId: order.id,
+      orderFolio: order.folio,
+      driverId: driver.id,
+      driverName: driver.name,
+      address: order.customer?.address ?? 'Sin dirección',
+      status: 'en_camino',
+      trackingToken:
+        Object.entries(db.orderTrackingByToken).find(
+          ([, v]) => v.orderId === order.id,
+        )?.[0] ?? `trk-${order.id}`,
+      assignedAt: now,
+      updatedAt: now,
+    };
+    db.deliveryAssignmentsByBranch[branchId] = [
+      assignment,
+      ...(db.deliveryAssignmentsByBranch[branchId] ?? []),
+    ];
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'commerce.driver_assigned',
+      targetType: 'delivery_assignment',
+      targetId: assignment.id,
+      reason: `Pedido ${order.folio} asignado a repartidor ${driver.name}`,
+    });
+    return { assignment };
+  }
+
+  attemptEnableExternalConnector(
+    organizationId: string,
+    branchId: string,
+    provider: ExternalDeliveryProvider,
+  ) {
+    const db = this.store.getRawDatabase();
+    const cfg = db.storefrontByBranch[branchId];
+    if (!cfg || cfg.organizationId !== organizationId) {
+      throw new NotFoundException('Configuración de tienda no encontrada.');
+    }
+    const connector = cfg.connectors.find((c) => c.provider === provider);
+    if (!connector) throw new NotFoundException('Conector no encontrado.');
+    const adapter = DELIVERY_ADAPTERS[provider];
+    if (!adapter.canActivate(connector)) {
+      throw new ForbiddenException(adapter.describeStatus(connector));
+    }
+    connector.enabled = true;
+    this.store.persistAndAudit();
+    return { connector };
+  }
+}

@@ -1204,4 +1204,182 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(csvExport.body.content).toContain("'=SUM(1+1) Garrafón agua");
     expect(csvExport.body.content).toContain('115.00');
   });
+
+  it('Fase 10: bloqueo transaccional de reserva incompatible, cancelación libera disponibilidad, llegada vincula cuenta, reversión única de puntos y baja de campañas', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerLogin.body.token as string;
+
+    // 1. Dos solicitudes por la misma Mesa 1 en la misma franja -> 1 confirmada, 2da 409 Conflict
+    const r1 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/reservations')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        dateLocal: '2026-12-24',
+        timeLocal: '20:00',
+        durationMinutes: 90,
+        partySize: 4,
+        tableId: 'brisa-centro-mesa-1',
+        customerName: 'Sofía Mendoza',
+        customerPhone: '669-111-2233',
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/reservations')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        dateLocal: '2026-12-24',
+        timeLocal: '20:30',
+        durationMinutes: 90,
+        partySize: 4,
+        tableId: 'brisa-centro-mesa-1',
+        customerName: 'Competidor Franja',
+      })
+      .expect(409);
+
+    // 2. Cancelar devuelve disponibilidad y permite confirmar nueva reserva
+    await request(app.getHttpServer())
+      .patch(`/api/v1/branches/branch-brisa-centro/reservations/${r1.body.reservation.id}/status`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ action: 'cancelada' })
+      .expect(200);
+
+    const r2 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/reservations')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        dateLocal: '2026-12-24',
+        timeLocal: '20:30',
+        durationMinutes: 90,
+        partySize: 4,
+        tableId: 'brisa-centro-mesa-1',
+        customerName: 'Familia Ríos',
+      })
+      .expect(201);
+
+    // 3. Al llegar se vincula automáticamente la cuenta
+    const arrival = await request(app.getHttpServer())
+      .patch(`/api/v1/branches/branch-brisa-centro/reservations/${r2.body.reservation.id}/status`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ action: 'llegada' })
+      .expect(200);
+    expect(arrival.body.linkedOrderId).toBeTruthy();
+
+    // 4. Un reembolso revierte puntos UNA SOLA VEZ (idempotencia por eventKey)
+    const rev1 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/crm/loyalty/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        customerId: 'cust-valeria',
+        type: 'reversion_reembolso',
+        points: 30,
+        reference: 'REF-001',
+        eventKey: 'refund-pts-001',
+      })
+      .expect(201);
+    expect(rev1.body.customer.pointsBalance).toBe(120);
+    expect(rev1.body.duplicateIgnored).toBe(false);
+
+    const rev2 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/crm/loyalty/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        customerId: 'cust-valeria',
+        type: 'reversion_reembolso',
+        points: 30,
+        reference: 'REF-001',
+        eventKey: 'refund-pts-001',
+      })
+      .expect(201);
+    expect(rev2.body.customer.pointsBalance).toBe(120);
+    expect(rev2.body.duplicateIgnored).toBe(true);
+
+    // 5. Usuario dado de baja queda fuera de campañas
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/crm/customers')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ id: 'cust-diego', name: 'Diego Osuna', unsubscribed: true })
+      .expect(201);
+
+    const audience = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/crm/campaigns/audience?channel=whatsapp')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(audience.body.eligible.some((c: { id: string }) => c.id === 'cust-diego')).toBe(
+      false,
+    );
+    expect(audience.body.excludedUnsubscribedCount).toBe(1);
+  });
+
+  it('Fase 11: QR caducado bloqueado, dirección fuera de cobertura ofrece recoger, recálculo en servidor, llegada única a KDS y conectores externos bloqueados sin verificación', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerLogin.body.token as string;
+
+    // 1. Generar QR ya caducado (ttl = -5 min) -> rechaza pedidos con 403
+    const expiredQr = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/qr/sessions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ tableId: 'brisa-centro-mesa-2', ttlMinutes: -5 })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/public/qr/${expiredQr.body.session.token}/order`)
+      .send({ items: [{ productId: 'prod-refresco', quantity: 1 }] })
+      .expect(403);
+
+    // 2. Dirección fuera de cobertura (CP 99999) ofrece recolección
+    const outQuote = await request(app.getHttpServer())
+      .post('/api/v1/public/storefront/brisa-del-puerto/quote')
+      .send({
+        fulfillment: 'domicilio',
+        zipCode: '99999',
+        items: [{ productId: 'prod-california', quantity: 2 }],
+      })
+      .expect(201);
+    expect(outQuote.body.quote.inCoverage).toBe(false);
+    expect(outQuote.body.quote.offerPickup).toBe(true);
+
+    // 3. Checkout en cobertura recalcula precio en servidor y llega UNA sola vez a cocina (idempotente)
+    const checkoutBody = {
+      fulfillment: 'domicilio',
+      zipCode: '82000',
+      address: 'Av. Olas Altas 120',
+      customerName: 'Camila Tirado',
+      customerPhone: '669-555-0199',
+      items: [{ productId: 'prod-california', quantity: 1 }],
+    };
+    const chk1 = await request(app.getHttpServer())
+      .post('/api/v1/public/storefront/brisa-del-puerto/checkout')
+      .set('Idempotency-Key', 'sf-order-001')
+      .send(checkoutBody)
+      .expect(201);
+    const chk2 = await request(app.getHttpServer())
+      .post('/api/v1/public/storefront/brisa-del-puerto/checkout')
+      .set('Idempotency-Key', 'sf-order-001')
+      .send(checkoutBody)
+      .expect(201);
+
+    expect(chk1.body.order.id).toBe(chk2.body.order.id);
+    expect(chk1.body.order.channel).toBe('domicilio');
+    expect(chk1.body.createdTickets.length).toBe(1);
+    expect(chk1.body.quote.subtotalServerCents).toBe(19500); // Precio plataformas/domicilio recalculado en servidor
+
+    // 4. Seguimiento público con enlace protegido funciona
+    const track = await request(app.getHttpServer())
+      .get(`/api/v1/public/track/${chk1.body.trackingToken}`)
+      .expect(200);
+    expect(track.body.tracking.folio).toBe(chk1.body.order.folio);
+
+    // 5. Conectores externos (Uber Direct / Uber Eats / DiDi Food / Rappi) no se activan sin verificación
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/commerce/connectors/uber_direct/enable')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+  });
 });

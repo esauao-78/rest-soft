@@ -18,8 +18,13 @@ import type {
   CatalogProduct,
   CsvImportCommitResponse,
   CsvImportPreviewResponse,
+  CustomerGroup,
+  CustomerRecord,
+  DeliveryAssignmentRecord,
+  DiningTable,
   ExpenseCategory,
   ExpenseRecord,
+  ExternalDeliveryConnectorState,
   FloorState,
   IncomeStatementSummary,
   InventoryBaseUnit,
@@ -32,6 +37,8 @@ import type {
   KdsTicket,
   KdsTicketStatus,
   KitchenTicket,
+  LoyaltyLedgerType,
+  LoyaltyPointEntry,
   MemberRecord,
   MembershipRole,
   ModifierGroup,
@@ -43,6 +50,7 @@ import type {
   OrderPaymentEntry,
   OrderRefundEntry,
   OrganizationSummary,
+  OwnDriverRecord,
   PaperWidthMm,
   PaymentMethod,
   PersistedOrder,
@@ -57,12 +65,17 @@ import type {
   ReceivablePayableRecord,
   RecipeLine,
   RecurrencePeriod,
+  ReservationRecord,
+  ReservationStatus,
   SaleTicketView,
   SalesChannel,
   SessionContext,
   SplitPart,
+  StorefrontConfig,
+  StorefrontQuoteResponse,
   SubRecipe,
   SupplierRecord,
+  TableQrSession,
   TestAccountSummary,
   WaiterNotification,
 } from '@mesa-norte/contracts';
@@ -1084,5 +1097,255 @@ export const apiClient = {
       mimeType: string;
       content: string;
     }>(`/branches/${encodeURIComponent(branchId)}/finance/export?format=${format}`);
+  },
+
+  // Fase 10 · CRM y Reservas
+  getBranchCrm(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      branchId: string;
+      customers: CustomerRecord[];
+      loyaltyLedger: LoyaltyPointEntry[];
+      reservations: ReservationRecord[];
+      tables: DiningTable[];
+      areas: Array<{ id: string; name: string }>;
+    }>(`/branches/${encodeURIComponent(branchId)}/crm`);
+  },
+
+  upsertCustomer(
+    branchId: string,
+    payload: {
+      id?: string;
+      name: string;
+      phone?: string;
+      email?: string;
+      group?: CustomerGroup;
+      preferences?: string;
+      creditLimitCents?: number;
+      consentEmail?: boolean;
+      consentWhatsapp?: boolean;
+      consentSms?: boolean;
+      unsubscribed?: boolean;
+    },
+  ) {
+    return apiFetch<{ requestId: string; customer: CustomerRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/crm/customers`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  importCustomersCsv(branchId: string, csvText: string) {
+    return apiFetch<{ requestId: string; importedCount: number }>(
+      `/branches/${encodeURIComponent(branchId)}/crm/customers/import`,
+      { method: 'POST', body: JSON.stringify({ csvText }) },
+    );
+  },
+
+  applyLoyaltyEvent(
+    branchId: string,
+    payload: {
+      customerId: string;
+      type: LoyaltyLedgerType;
+      points: number;
+      reference: string;
+      eventKey: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      customer: CustomerRecord;
+      duplicateIgnored: boolean;
+    }>(`/branches/${encodeURIComponent(branchId)}/crm/loyalty/events`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  createReservation(
+    branchId: string,
+    payload: {
+      dateLocal: string;
+      timeLocal: string;
+      durationMinutes?: number;
+      partySize: number;
+      areaId?: string;
+      tableId?: string | null;
+      customerName: string;
+      customerPhone?: string;
+      notes?: string;
+      allowWaitlist?: boolean;
+    },
+  ) {
+    return apiFetch<{ requestId: string; reservation: ReservationRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/reservations`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createPublicReservation(
+    branchId: string,
+    payload: {
+      dateLocal: string;
+      timeLocal: string;
+      durationMinutes?: number;
+      partySize: number;
+      customerName: string;
+      customerPhone?: string;
+      notes?: string;
+      allowWaitlist?: boolean;
+    },
+  ) {
+    return apiFetch<{ requestId: string; reservation: ReservationRecord }>(
+      `/public/reservations/${encodeURIComponent(branchId)}`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  updateReservationStatus(
+    branchId: string,
+    reservationId: string,
+    action: ReservationStatus | 'recordatorio',
+  ) {
+    return apiFetch<{
+      requestId: string;
+      reservation: ReservationRecord;
+      linkedOrderId: string | null;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/reservations/${encodeURIComponent(reservationId)}/status`,
+      { method: 'PATCH', body: JSON.stringify({ action }) },
+    );
+  },
+
+  // Fase 11 · Tienda, QR y Reparto
+  getPublicStorefront(slug: string) {
+    return apiFetch<{
+      requestId: string;
+      config: StorefrontConfig;
+      categories: CatalogCategory[];
+      products: CatalogProduct[];
+    }>(`/public/storefront/${encodeURIComponent(slug)}`);
+  },
+
+  quotePublicStorefront(
+    slug: string,
+    payload: {
+      fulfillment: 'domicilio' | 'recoleccion';
+      zipCode?: string;
+      items: Array<{ productId: string; quantity: number; note?: string }>;
+    },
+  ) {
+    return apiFetch<{ requestId: string; quote: StorefrontQuoteResponse }>(
+      `/public/storefront/${encodeURIComponent(slug)}/quote`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  checkoutPublicStorefront(
+    slug: string,
+    payload: {
+      fulfillment: 'domicilio' | 'recoleccion';
+      zipCode?: string;
+      address?: string;
+      customerName: string;
+      customerPhone: string;
+      scheduledFor?: string | null;
+      items: Array<{ productId: string; quantity: number; note?: string }>;
+    },
+    idempotencyKey?: string,
+  ) {
+    return apiFetch<{
+      requestId: string;
+      order: PersistedOrder;
+      quote: StorefrontQuoteResponse;
+      trackingToken: string;
+      trackingUrl: string;
+    }>(`/public/storefront/${encodeURIComponent(slug)}/checkout`, {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  trackPublicOrder(trackingToken: string) {
+    return apiFetch<{
+      requestId: string;
+      tracking: {
+        folio: string;
+        channel: string;
+        elaborationStatus: string;
+        paymentStatus: string;
+        items: Array<{ name: string; quantity: number }>;
+        driver: { name: string; status: string } | null;
+        updatedAt: string;
+      };
+    }>(`/public/track/${encodeURIComponent(trackingToken)}`);
+  },
+
+  getPublicQrMenu(token: string) {
+    return apiFetch<{
+      requestId: string;
+      qr: TableQrSession;
+      products: CatalogProduct[];
+    }>(`/public/qr/${encodeURIComponent(token)}`);
+  },
+
+  placePublicQrOrder(
+    token: string,
+    items: Array<{ productId: string; quantity: number; note?: string }>,
+    idempotencyKey?: string,
+  ) {
+    return apiFetch<{ requestId: string; qr: TableQrSession; order: PersistedOrder }>(
+      `/public/qr/${encodeURIComponent(token)}/order`,
+      {
+        method: 'POST',
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+        body: JSON.stringify({ items }),
+      },
+    );
+  },
+
+  requestBillFromQr(token: string) {
+    return apiFetch<{ requestId: string; ok: boolean; tableNumber: number }>(
+      `/public/qr/${encodeURIComponent(token)}/request-bill`,
+      { method: 'POST' },
+    );
+  },
+
+  getBranchCommerce(branchId: string) {
+    return apiFetch<{
+      requestId: string;
+      branchId: string;
+      config: StorefrontConfig | null;
+      qrSessions: TableQrSession[];
+      drivers: OwnDriverRecord[];
+      assignments: DeliveryAssignmentRecord[];
+      tables: DiningTable[];
+      deliveryOrders: PersistedOrder[];
+      adapters: Array<ExternalDeliveryConnectorState & { adapterMessage: string }>;
+    }>(`/branches/${encodeURIComponent(branchId)}/commerce`);
+  },
+
+  rotateTableQr(branchId: string, tableId: string, ttlMinutes = 120) {
+    return apiFetch<{ requestId: string; session: TableQrSession }>(
+      `/branches/${encodeURIComponent(branchId)}/qr/sessions`,
+      { method: 'POST', body: JSON.stringify({ tableId, ttlMinutes }) },
+    );
+  },
+
+  createOwnDriver(
+    branchId: string,
+    payload: { name: string; phone: string; vehicle: string },
+  ) {
+    return apiFetch<{ requestId: string; driver: OwnDriverRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/commerce/drivers`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  assignDriver(branchId: string, payload: { orderId: string; driverId: string }) {
+    return apiFetch<{ requestId: string; assignment: DeliveryAssignmentRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/commerce/assign`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
   },
 };

@@ -6,6 +6,8 @@ export * from './cash';
 export * from './printing';
 export * from './inventory';
 export * from './finance';
+export * from './crm';
+export * from './commerce';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

@@ -44,6 +44,18 @@ import {
   type RefundOrderInput,
 } from '../cash/cash.service';
 import {
+  CommerceService,
+  type StorefrontCartItemInput,
+  type StorefrontCheckoutInput,
+  type StorefrontQuoteInput,
+} from '../commerce/commerce.service';
+import {
+  CrmService,
+  type CreateReservationInput,
+  type LoyaltyEventInput,
+  type UpsertCustomerInput,
+} from '../crm/crm.service';
+import {
   FinanceService,
   type CreateArApInput,
   type CreateExpenseInput,
@@ -94,6 +106,8 @@ export class ApiController {
     @Inject(PrintingService) private readonly printing: PrintingService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(FinanceService) private readonly finance: FinanceService,
+    @Inject(CrmService) private readonly crm: CrmService,
+    @Inject(CommerceService) private readonly commerce: CommerceService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -1520,6 +1534,330 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-fin-export',
       ...this.finance.exportReport(session.organization.id, branchId, safeFormat),
+    };
+  }
+
+  // ---------- Fase 10 · Clientes, fidelización y reservas ----------
+
+  @Get('branches/:branchId/crm')
+  getBranchCrm(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-crm-state',
+      ...this.crm.getBranchCrmState(session.organization.id, branchId),
+    };
+  }
+
+  @Post('branches/:branchId/crm/customers')
+  upsertCustomer(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: UpsertCustomerInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-crm-cust',
+      ...this.crm.upsertCustomer(session.organization.id, body, this.toActor(session)),
+    };
+  }
+
+  @Post('branches/:branchId/crm/customers/import')
+  importCustomersCsv(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { csvText?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-crm-imp',
+      ...this.crm.importCustomersCsv(
+        session.organization.id,
+        body?.csvText ?? '',
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Get('branches/:branchId/crm/campaigns/audience')
+  getCampaignAudience(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Query('channel') channel: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const safeChannel =
+      channel === 'email' || channel === 'sms' ? channel : 'whatsapp';
+    return {
+      requestId: req.requestId ?? 'req-crm-aud',
+      ...this.crm.getCampaignAudience(session.organization.id, safeChannel),
+    };
+  }
+
+  @Post('branches/:branchId/crm/loyalty/events')
+  applyLoyaltyEvent(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: LoyaltyEventInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-crm-loy',
+      ...this.crm.applyLoyaltyEvent(session.organization.id, body, this.toActor(session)),
+    };
+  }
+
+  @Post('branches/:branchId/reservations')
+  createReservation(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateReservationInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-res-create',
+      ...this.crm.createReservation(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('public/reservations/:branchId')
+  createPublicReservation(
+    @Param('branchId') branchId: string,
+    @Body() body: CreateReservationInput,
+    @Req() req: RequestWithId,
+  ) {
+    const db = this.store.getRawDatabase();
+    const branch = db.branches.find((b) => b.id === branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada.');
+    return {
+      requestId: req.requestId ?? 'req-res-pub',
+      ...this.crm.createReservation(
+        branch.organizationId,
+        branch.id,
+        { ...body, source: 'portal_web' },
+        { userId: 'public-portal', fullName: 'Portal Web de Reservas' },
+      ),
+    };
+  }
+
+  @Patch('branches/:branchId/reservations/:reservationId/status')
+  updateReservationStatus(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('reservationId') reservationId: string,
+    @Body()
+    body: {
+      action:
+        | 'confirmada'
+        | 'lista_espera'
+        | 'llegada'
+        | 'cancelada'
+        | 'ausencia'
+        | 'recordatorio';
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-res-status',
+      ...this.crm.updateReservationStatus(
+        session.organization.id,
+        branchId,
+        reservationId,
+        body.action,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  // ---------- Fase 11 · Tienda en línea, Carta QR y Reparto ----------
+
+  @Get('public/storefront/:slug')
+  getPublicStorefront(@Param('slug') slug: string, @Req() req: RequestWithId) {
+    return {
+      requestId: req.requestId ?? 'req-sf-pub',
+      ...this.commerce.getPublicStorefront(slug),
+    };
+  }
+
+  @Post('public/storefront/:slug/quote')
+  quotePublicStorefront(
+    @Param('slug') slug: string,
+    @Body() body: StorefrontQuoteInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-sf-quote',
+      quote: this.commerce.quoteStorefront(slug, body),
+    };
+  }
+
+  @Post('public/storefront/:slug/checkout')
+  checkoutPublicStorefront(
+    @Param('slug') slug: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body() body: StorefrontCheckoutInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-sf-checkout',
+      ...this.commerce.checkoutStorefront(slug, body, idempotencyKey),
+    };
+  }
+
+  @Get('public/track/:trackingToken')
+  trackPublicOrder(
+    @Param('trackingToken') trackingToken: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-sf-track',
+      tracking: this.commerce.trackPublicOrder(trackingToken),
+    };
+  }
+
+  @Get('public/qr/:token')
+  getPublicQrMenu(@Param('token') token: string, @Req() req: RequestWithId) {
+    return {
+      requestId: req.requestId ?? 'req-qr-pub',
+      ...this.commerce.getPublicQrMenu(token),
+    };
+  }
+
+  @Post('public/qr/:token/order')
+  placePublicQrOrder(
+    @Param('token') token: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body() body: { items?: StorefrontCartItemInput[] },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-qr-ord',
+      ...this.commerce.placePublicQrOrder(token, body?.items ?? [], idempotencyKey),
+    };
+  }
+
+  @Post('public/qr/:token/request-bill')
+  requestBillFromQr(@Param('token') token: string, @Req() req: RequestWithId) {
+    return {
+      requestId: req.requestId ?? 'req-qr-bill',
+      ...this.commerce.requestBillFromQr(token),
+    };
+  }
+
+  @Get('branches/:branchId/commerce')
+  getBranchCommerce(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-comm-state',
+      ...this.commerce.getBranchCommerceState(session.organization.id, branchId),
+    };
+  }
+
+  @Post('branches/:branchId/qr/sessions')
+  rotateTableQr(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { tableId: string; ttlMinutes?: number },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-qr-rot',
+      ...this.commerce.createOrRotateTableQr(
+        session.organization.id,
+        branchId,
+        body.tableId,
+        body.ttlMinutes ?? 120,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/commerce/drivers')
+  createOwnDriver(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { name: string; phone: string; vehicle: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-drv-create',
+      ...this.commerce.createOwnDriver(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/commerce/assign')
+  assignDriver(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { orderId: string; driverId: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-drv-assign',
+      ...this.commerce.assignDriverToOrder(
+        session.organization.id,
+        branchId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/commerce/connectors/:provider/enable')
+  enableExternalConnector(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('provider') provider: 'uber_direct' | 'uber_eats' | 'didi_food' | 'rappi',
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-conn-en',
+      ...this.commerce.attemptEnableExternalConnector(
+        session.organization.id,
+        branchId,
+        provider,
+      ),
     };
   }
 

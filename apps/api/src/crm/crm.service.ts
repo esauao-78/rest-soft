@@ -1,0 +1,424 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  reservationIntervalsOverlap,
+  type CustomerGroup,
+  type CustomerRecord,
+  type LoyaltyLedgerType,
+  type LoyaltyPointEntry,
+  type ReservationRecord,
+  type ReservationStatus,
+} from '@mesa-norte/contracts';
+import { OrdersService } from '../orders/orders.service';
+import { TenantStoreService } from '../store/tenant-store.service';
+
+export interface UpsertCustomerInput {
+  id?: string;
+  name: string;
+  phone?: string;
+  email?: string;
+  group?: CustomerGroup;
+  preferences?: string;
+  creditLimitCents?: number;
+  consentEmail?: boolean;
+  consentWhatsapp?: boolean;
+  consentSms?: boolean;
+  unsubscribed?: boolean;
+}
+
+export interface LoyaltyEventInput {
+  customerId: string;
+  type: LoyaltyLedgerType;
+  points: number;
+  reference: string;
+  eventKey: string;
+}
+
+export interface CreateReservationInput {
+  dateLocal: string;
+  timeLocal: string;
+  durationMinutes?: number;
+  partySize: number;
+  areaId?: string;
+  tableId?: string | null;
+  customerId?: string | null;
+  customerName: string;
+  customerPhone?: string;
+  notes?: string;
+  allowWaitlist?: boolean;
+  source?: 'manual' | 'portal_web';
+}
+
+@Injectable()
+export class CrmService {
+  constructor(
+    @Inject(TenantStoreService) private readonly store: TenantStoreService,
+    @Inject(OrdersService) private readonly orders: OrdersService,
+  ) {}
+
+  getBranchCrmState(organizationId: string, branchId: string) {
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada.');
+
+    const db = this.store.getRawDatabase();
+    const customers = (db.customersByOrg[organizationId] ?? []).filter(
+      (c) => c.organizationId === organizationId,
+    );
+    const ledger = (db.loyaltyLedgerByOrg[organizationId] ?? []).filter(
+      (e) => e.organizationId === organizationId,
+    );
+    const reservations = (db.reservationsByBranch[branchId] ?? []).filter(
+      (r) => r.organizationId === organizationId,
+    );
+    const floor = db.floorsByBranch[branchId];
+
+    return {
+      branchId,
+      customers,
+      loyaltyLedger: ledger,
+      reservations,
+      tables: floor?.tables ?? [],
+      areas: floor?.areas ?? [],
+    };
+  }
+
+  upsertCustomer(
+    organizationId: string,
+    input: UpsertCustomerInput,
+    actor: { userId: string; fullName: string },
+  ): { customer: CustomerRecord } {
+    const name = (input.name ?? '').trim();
+    if (name.length < 2) {
+      throw new BadRequestException('Escribe el nombre del cliente.');
+    }
+    const db = this.store.getRawDatabase();
+    const list = db.customersByOrg[organizationId] ?? [];
+    const existing = input.id ? list.find((c) => c.id === input.id) : null;
+    const now = new Date().toISOString();
+    const unsubscribed = Boolean(input.unsubscribed ?? existing?.unsubscribed ?? false);
+
+    const saved: CustomerRecord = {
+      id: existing?.id ?? `cust-${Date.now().toString(36)}`,
+      organizationId,
+      name,
+      phone: (input.phone ?? existing?.phone ?? '').trim(),
+      email: (input.email ?? existing?.email ?? '').trim().toLowerCase(),
+      group: input.group ?? existing?.group ?? 'nuevo',
+      visitsCount: existing?.visitsCount ?? 0,
+      lastPurchaseAt: existing?.lastPurchaseAt ?? null,
+      preferences: (input.preferences ?? existing?.preferences ?? '').trim(),
+      creditLimitCents: Math.max(
+        0,
+        Math.round(Number(input.creditLimitCents ?? existing?.creditLimitCents ?? 0)),
+      ),
+      creditBalanceCents: existing?.creditBalanceCents ?? 0,
+      pointsBalance: existing?.pointsBalance ?? 0,
+      assignedCoupons: existing?.assignedCoupons ?? [],
+      consentEmail: unsubscribed ? false : Boolean(input.consentEmail ?? existing?.consentEmail),
+      consentWhatsapp: unsubscribed
+        ? false
+        : Boolean(input.consentWhatsapp ?? existing?.consentWhatsapp),
+      consentSms: unsubscribed ? false : Boolean(input.consentSms ?? existing?.consentSms),
+      unsubscribed,
+      unsubscribedAt: unsubscribed ? (existing?.unsubscribedAt ?? now) : null,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+
+    db.customersByOrg[organizationId] = existing
+      ? list.map((c) => (c.id === existing.id ? saved : c))
+      : [saved, ...list];
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: unsubscribed ? 'crm.customer_unsubscribed' : 'crm.customer_saved',
+      targetType: 'customer',
+      targetId: saved.id,
+      reason: unsubscribed
+        ? `Cliente ${saved.name} dado de baja de campañas`
+        : `Cliente guardado: ${saved.name} (${saved.group})`,
+    });
+
+    return { customer: saved };
+  }
+
+  importCustomersCsv(
+    organizationId: string,
+    csvText: string,
+    actor: { userId: string; fullName: string },
+  ): { importedCount: number } {
+    const lines = (csvText ?? '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+    let importedCount = 0;
+    for (const line of lines) {
+      if (line.toLowerCase().startsWith('nombre,')) continue;
+      const [name, phone, email, groupRaw] = line.split(',').map((p) => p.trim());
+      if (!name || name.length < 2) continue;
+      const group: CustomerGroup =
+        groupRaw === 'vip' || groupRaw === 'frecuente' || groupRaw === 'corporativo'
+          ? groupRaw
+          : 'nuevo';
+      this.upsertCustomer(
+        organizationId,
+        {
+          name,
+          phone: phone ?? '',
+          email: email ?? '',
+          group,
+          consentEmail: Boolean(email),
+          consentWhatsapp: Boolean(phone),
+        },
+        actor,
+      );
+      importedCount += 1;
+    }
+    return { importedCount };
+  }
+
+  getCampaignAudience(
+    organizationId: string,
+    channel: 'whatsapp' | 'email' | 'sms',
+  ): { eligible: CustomerRecord[]; excludedUnsubscribedCount: number } {
+    const db = this.store.getRawDatabase();
+    const all = db.customersByOrg[organizationId] ?? [];
+    const excludedUnsubscribedCount = all.filter((c) => c.unsubscribed).length;
+    const eligible = all.filter((c) => {
+      if (c.unsubscribed) return false;
+      if (channel === 'whatsapp') return c.consentWhatsapp && c.phone.length > 0;
+      if (channel === 'email') return c.consentEmail && c.email.length > 0;
+      return c.consentSms && c.phone.length > 0;
+    });
+    return { eligible, excludedUnsubscribedCount };
+  }
+
+  /**
+   * Acumula, canjea o revierte puntos por reembolso de forma idempotente (eventKey).
+   * Garantiza que un reembolso revierte puntos UNA SOLA VEZ.
+   */
+  applyLoyaltyEvent(
+    organizationId: string,
+    input: LoyaltyEventInput,
+    actor: { userId: string; fullName: string },
+  ): { customer: CustomerRecord; duplicateIgnored: boolean; entry: LoyaltyPointEntry | null } {
+    const db = this.store.getRawDatabase();
+    const customer = (db.customersByOrg[organizationId] ?? []).find(
+      (c) => c.id === input.customerId,
+    );
+    if (!customer) throw new NotFoundException('Cliente no encontrado.');
+
+    const ledger = db.loyaltyLedgerByOrg[organizationId] ?? [];
+    const existing = ledger.find((e) => e.eventKey === input.eventKey.trim());
+    if (existing) {
+      return { customer, duplicateIgnored: true, entry: existing };
+    }
+
+    const pts = Math.max(1, Math.round(Number(input.points) || 0));
+    const delta = input.type === 'acumulacion' ? pts : -pts;
+    customer.pointsBalance = Math.max(0, customer.pointsBalance + delta);
+    customer.updatedAt = new Date().toISOString();
+
+    const entry: LoyaltyPointEntry = {
+      id: `loy-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      organizationId,
+      customerId: customer.id,
+      type: input.type,
+      pointsDelta: delta,
+      reference: input.reference.trim() || 'S/R',
+      eventKey: input.eventKey.trim(),
+      createdAt: customer.updatedAt,
+    };
+
+    db.loyaltyLedgerByOrg[organizationId] = [entry, ...ledger];
+    this.store.persistAndAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: `crm.loyalty_${input.type}`,
+      targetType: 'customer',
+      targetId: customer.id,
+      reason: `${input.type}: ${delta > 0 ? '+' : ''}${delta} pts (${entry.reference})`,
+    });
+
+    return { customer, duplicateIgnored: false, entry };
+  }
+
+  /**
+   * Crea reserva bloqueando traslapes horarios de manera transaccional (409 Conflict).
+   */
+  createReservation(
+    organizationId: string,
+    branchId: string,
+    input: CreateReservationInput,
+    actor: { userId: string; fullName: string },
+  ): { reservation: ReservationRecord } {
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada.');
+
+    const customerName = (input.customerName ?? '').trim();
+    if (customerName.length < 2) {
+      throw new BadRequestException('Indica el nombre de quien reserva.');
+    }
+    const partySize = Math.max(1, Math.round(Number(input.partySize) || 2));
+    const durationMinutes = Math.max(30, Math.round(Number(input.durationMinutes) || 90));
+    const db = this.store.getRawDatabase();
+    const floor = db.floorsByBranch[branchId];
+    const reservations = db.reservationsByBranch[branchId] ?? [];
+
+    const requestedAreaId = input.areaId || floor?.areas[0]?.id || 'salon';
+    const candidateTables = (floor?.tables ?? []).filter((t) =>
+      input.tableId
+        ? t.id === input.tableId
+        : t.areaId === requestedAreaId && t.capacity >= partySize,
+    );
+
+    const activeSameDate = reservations.filter(
+      (r) =>
+        r.dateLocal === input.dateLocal &&
+        (r.status === 'confirmada' || r.status === 'llegada'),
+    );
+
+    let assignedTable = null;
+    for (const table of candidateTables) {
+      const hasConflict = activeSameDate.some(
+        (r) =>
+          r.tableId === table.id &&
+          reservationIntervalsOverlap(
+            r.timeLocal,
+            r.durationMinutes,
+            input.timeLocal,
+            durationMinutes,
+          ),
+      );
+      if (!hasConflict) {
+        assignedTable = table;
+        break;
+      }
+    }
+
+    let status: ReservationStatus = 'confirmada';
+    if (!assignedTable) {
+      if (input.allowWaitlist) {
+        status = 'lista_espera';
+      } else {
+        throw new ConflictException(
+          'No hay disponibilidad para esa mesa/zona en la franja horaria solicitada (reserva incompatible bloqueada).',
+        );
+      }
+    }
+
+    const now = new Date().toISOString();
+    const reservation: ReservationRecord = {
+      id: `res-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      organizationId,
+      branchId,
+      dateLocal: input.dateLocal,
+      timeLocal: input.timeLocal,
+      durationMinutes,
+      partySize,
+      areaId: assignedTable?.areaId ?? requestedAreaId,
+      tableId: assignedTable?.id ?? null,
+      tableNumber: assignedTable?.number ?? null,
+      customerId: input.customerId ?? null,
+      customerName,
+      customerPhone: (input.customerPhone ?? '').trim(),
+      notes: (input.notes ?? '').trim(),
+      status,
+      reminderSent: false,
+      linkedOrderId: null,
+      source: input.source ?? 'manual',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    db.reservationsByBranch[branchId] = [reservation, ...reservations];
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'crm.reservation_created',
+      targetType: 'reservation',
+      targetId: reservation.id,
+      reason: `Reserva ${status} ${reservation.dateLocal} ${reservation.timeLocal} (${partySize} pax, ${assignedTable ? `Mesa ${assignedTable.number}` : 'Lista espera'})`,
+    });
+
+    return { reservation };
+  }
+
+  updateReservationStatus(
+    organizationId: string,
+    branchId: string,
+    reservationId: string,
+    action: ReservationStatus | 'recordatorio',
+    actor: { userId: string; fullName: string },
+  ): { reservation: ReservationRecord; linkedOrderId: string | null } {
+    const db = this.store.getRawDatabase();
+    const reservation = (db.reservationsByBranch[branchId] ?? []).find(
+      (r) => r.id === reservationId && r.organizationId === organizationId,
+    );
+    if (!reservation) throw new NotFoundException('Reserva no encontrada.');
+
+    const now = new Date().toISOString();
+    if (action === 'recordatorio') {
+      reservation.reminderSent = true;
+      reservation.updatedAt = now;
+      this.store.persistAndAudit({
+        organizationId,
+        branchId,
+        actorUserId: actor.userId,
+        actorName: actor.fullName,
+        action: 'crm.reservation_reminder',
+        targetType: 'reservation',
+        targetId: reservation.id,
+        reason: `Recordatorio enviado a ${reservation.customerName}`,
+      });
+      return { reservation, linkedOrderId: reservation.linkedOrderId };
+    }
+
+    reservation.status = action;
+    reservation.updatedAt = now;
+
+    // Al marcar llegada, vincular automáticamente cuenta en la mesa reservada
+    if (action === 'llegada' && !reservation.linkedOrderId) {
+      const created = this.orders.createOrder(
+        organizationId,
+        branchId,
+        {
+          channel: 'mesa',
+          tableId: reservation.tableId,
+          guests: reservation.partySize,
+          customer: {
+            name: reservation.customerName,
+            phone: reservation.customerPhone || undefined,
+          },
+        },
+        actor,
+      );
+      reservation.linkedOrderId = created.order.id;
+    }
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: `crm.reservation_${action}`,
+      targetType: 'reservation',
+      targetId: reservation.id,
+      reason: `Reserva de ${reservation.customerName} actualizada a ${action}${reservation.linkedOrderId ? ` (cuenta ${reservation.linkedOrderId})` : ''}`,
+    });
+
+    return { reservation, linkedOrderId: reservation.linkedOrderId };
+  }
+}

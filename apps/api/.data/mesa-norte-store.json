@@ -275,15 +275,15 @@
           "size": "mediana",
           "gridCol": 1,
           "gridRow": 1,
-          "status": "libre",
-          "guests": 0,
-          "waiterName": null,
-          "elapsedMinutes": null,
+          "status": "ocupada",
+          "guests": 4,
+          "waiterName": "Ana Beltrán",
+          "elapsedMinutes": 1,
           "orderItems": [],
           "discountCents": 0,
           "tipCents": 0,
           "reservation": null,
-          "updatedAt": "2026-12-16T23:30:00.000Z"
+          "updatedAt": "2026-12-18T03:20:16.233Z"
         },
         {
           "id": "brisa-centro-mesa-2",
@@ -1385,6 +1385,94 @@
   "ordersByBranch": {
     "branch-brisa-centro": [
       {
+        "id": "ord-mxsf8dwy-vkf",
+        "folio": "MN-0003",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "channel": "domicilio",
+        "tableId": null,
+        "tableNumber": null,
+        "guests": 1,
+        "waiterName": "Tienda en línea",
+        "customer": {
+          "name": "Camila Tirado",
+          "phone": "669-555-0199",
+          "address": "Av. Olas Altas 120 (CP 82000)"
+        },
+        "version": 1,
+        "elaborationStatus": "enviado",
+        "paymentStatus": "pendiente",
+        "roundsSent": 1,
+        "items": [
+          {
+            "id": "line-mxsf8dwy-1-9fy",
+            "productId": "prod-california",
+            "name": "California",
+            "unitPriceCents": 19500,
+            "quantity": 2,
+            "note": "",
+            "prepAreaName": "Barra Fría / Sushi",
+            "isDraft": false,
+            "roundNumber": 1,
+            "elaborationStatus": "enviado",
+            "sentAt": "2026-12-18T03:21:05.650Z",
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          }
+        ],
+        "kitchenTickets": [
+          {
+            "id": "tkt-MN-0003-r1-1",
+            "organizationId": "org-brisa",
+            "branchId": "branch-brisa-centro",
+            "orderId": "ord-mxsf8dwy-vkf",
+            "channel": "domicilio",
+            "tableNumber": null,
+            "roundNumber": 1,
+            "stationName": "Barra Fría / Sushi",
+            "items": [
+              {
+                "lineItemId": "line-mxsf8dwy-1-9fy",
+                "name": "California",
+                "quantity": 2,
+                "note": ""
+              }
+            ],
+            "createdBy": "Tienda en línea",
+            "createdAt": "2026-12-18T03:21:05.650Z"
+          }
+        ],
+        "corrections": [],
+        "discountCents": 0,
+        "createdAt": "2026-12-18T03:21:05.649Z",
+        "updatedAt": "2026-12-18T03:21:05.649Z"
+      },
+      {
+        "id": "ord-mxsf7bs9-g59",
+        "folio": "MN-0002",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "channel": "mesa",
+        "tableId": "brisa-centro-mesa-1",
+        "tableNumber": 1,
+        "guests": 4,
+        "waiterName": "Ana Beltrán",
+        "customer": {
+          "name": "Sofía Mendoza"
+        },
+        "version": 1,
+        "elaborationStatus": "borrador",
+        "paymentStatus": "pendiente",
+        "roundsSent": 0,
+        "items": [],
+        "kitchenTickets": [],
+        "corrections": [],
+        "discountCents": 0,
+        "createdAt": "2026-12-18T03:20:16.233Z",
+        "updatedAt": "2026-12-18T03:20:16.233Z"
+      },
+      {
         "id": "ord-brisa-m3",
         "folio": "BP-0001",
         "organizationId": "org-brisa",
@@ -1457,8 +1545,133 @@
       }
     ]
   },
-  "idempotencyStore": {},
-  "kdsTicketsByBranch": {},
+  "idempotencyStore": {
+    "org-brisa::create_order:branch-brisa-centro::sf-1797564065639": {
+      "requestHash": "b9fb67a395abc13d4b5ee0d1fe14ecbb43766e15e854fb9c918a041359918dc5",
+      "response": {
+        "order": {
+          "id": "ord-mxsf8dwy-vkf",
+          "folio": "MN-0003",
+          "organizationId": "org-brisa",
+          "branchId": "branch-brisa-centro",
+          "channel": "domicilio",
+          "tableId": null,
+          "tableNumber": null,
+          "guests": 1,
+          "waiterName": "Tienda en línea",
+          "customer": {
+            "name": "Camila Tirado",
+            "phone": "669-555-0199",
+            "address": "Av. Olas Altas 120 (CP 82000)"
+          },
+          "version": 1,
+          "elaborationStatus": "enviado",
+          "paymentStatus": "pendiente",
+          "roundsSent": 1,
+          "items": [
+            {
+              "id": "line-mxsf8dwy-1-9fy",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 19500,
+              "quantity": 2,
+              "note": "",
+              "prepAreaName": "Barra Fría / Sushi",
+              "isDraft": false,
+              "roundNumber": 1,
+              "elaborationStatus": "enviado",
+              "sentAt": "2026-12-18T03:21:05.650Z",
+              "canceledAt": null,
+              "cancelReason": null,
+              "canceledBy": null
+            }
+          ],
+          "kitchenTickets": [
+            {
+              "id": "tkt-MN-0003-r1-1",
+              "organizationId": "org-brisa",
+              "branchId": "branch-brisa-centro",
+              "orderId": "ord-mxsf8dwy-vkf",
+              "channel": "domicilio",
+              "tableNumber": null,
+              "roundNumber": 1,
+              "stationName": "Barra Fría / Sushi",
+              "items": [
+                {
+                  "lineItemId": "line-mxsf8dwy-1-9fy",
+                  "name": "California",
+                  "quantity": 2,
+                  "note": ""
+                }
+              ],
+              "createdBy": "Tienda en línea",
+              "createdAt": "2026-12-18T03:21:05.650Z"
+            }
+          ],
+          "corrections": [],
+          "discountCents": 0,
+          "createdAt": "2026-12-18T03:21:05.649Z",
+          "updatedAt": "2026-12-18T03:21:05.649Z"
+        },
+        "createdTickets": [
+          {
+            "id": "tkt-MN-0003-r1-1",
+            "organizationId": "org-brisa",
+            "branchId": "branch-brisa-centro",
+            "orderId": "ord-mxsf8dwy-vkf",
+            "channel": "domicilio",
+            "tableNumber": null,
+            "roundNumber": 1,
+            "stationName": "Barra Fría / Sushi",
+            "items": [
+              {
+                "lineItemId": "line-mxsf8dwy-1-9fy",
+                "name": "California",
+                "quantity": 2,
+                "note": ""
+              }
+            ],
+            "createdBy": "Tienda en línea",
+            "createdAt": "2026-12-18T03:21:05.650Z"
+          }
+        ]
+      }
+    }
+  },
+  "kdsTicketsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "tkt-MN-0003-r1-1",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "orderId": "ord-mxsf8dwy-vkf",
+        "orderFolio": "MN-0003",
+        "channel": "domicilio",
+        "tableNumber": null,
+        "roundNumber": 1,
+        "stationName": "Barra Fría / Sushi",
+        "stationKind": "cocina",
+        "status": "pendiente",
+        "version": 1,
+        "items": [
+          {
+            "lineItemId": "line-mxsf8dwy-1-9fy",
+            "name": "California",
+            "quantity": 2,
+            "note": "",
+            "canceled": false,
+            "cancelReason": null
+          }
+        ],
+        "createdBy": "Tienda en línea",
+        "createdAt": "2026-12-18T03:21:05.650Z",
+        "startedAt": null,
+        "readyAt": null,
+        "deliveredAt": null,
+        "updatedAt": "2026-12-18T03:21:05.651Z"
+      }
+    ]
+  },
   "notificationsByBranch": {},
   "cashSessionsByBranch": {},
   "paymentsByBranch": {},
@@ -1683,8 +1896,8 @@
         "name": "BBVA Cuenta Operativa",
         "bankName": "BBVA México",
         "last4": "4821",
-        "balanceCents": 5020300,
-        "updatedAt": "2026-12-18T02:48:50.190Z"
+        "balanceCents": 5000000,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
       },
       {
         "id": "bank-brisa-boveda",
@@ -1692,166 +1905,321 @@
         "name": "Bóveda Efectivo Sucursal",
         "bankName": "Efectivo Interno",
         "last4": "0001",
-        "balanceCents": 1510000,
-        "updatedAt": "2026-12-18T02:48:49.457Z"
+        "balanceCents": 1500000,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
       }
     ]
   },
-  "expensesByBranch": {
-    "branch-brisa-centro": [
-      {
-        "id": "exp-mxse2on6-guo",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "category": "servicios",
-        "description": "Garrafón de agua",
-        "amountCents": 2000,
-        "dueDate": "2026-12-20",
-        "status": "pagado",
-        "isRecurring": false,
-        "recurrencePeriod": null,
-        "isOperating": true,
-        "privateReceiptRef": "REC-PRIV-09",
-        "bankAccountId": "bank-brisa-bbva",
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-18T02:48:40.002Z"
-      }
-    ]
-  },
+  "expensesByBranch": {},
   "arApByBranch": {},
-  "bankMovementsByOrg": {
+  "bankMovementsByOrg": {},
+  "customersByOrg": {
     "org-brisa": [
       {
-        "id": "bmov-mxse2wi6-1",
+        "id": "cust-valeria",
         "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "bankAccountId": "bank-brisa-bbva",
-        "bankAccountName": "BBVA Cuenta Operativa",
-        "type": "importado_estado",
-        "amountCents": -1200,
-        "date": "2026-12-17",
-        "reference": "COM-101",
-        "description": "Comisión terminal",
-        "reconciled": true,
-        "externalHash": "1151a0dea5a1e1ef480499e51958210ef7b1fc5c5363bd8b16c487eb930f878b",
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-18T02:48:50.190Z"
+        "name": "Valeria Lizárraga",
+        "phone": "669-145-8821",
+        "email": "valeria@mazatlan.mx",
+        "group": "vip",
+        "visitsCount": 12,
+        "lastPurchaseAt": "2026-12-16T23:30:00.000Z",
+        "preferences": "Prefiere terraza, sin aguacate en California.",
+        "creditLimitCents": 200000,
+        "creditBalanceCents": 0,
+        "pointsBalance": 130,
+        "assignedCoupons": [
+          "VIP15"
+        ],
+        "consentEmail": true,
+        "consentWhatsapp": true,
+        "consentSms": false,
+        "unsubscribed": false,
+        "unsubscribedAt": null,
+        "createdAt": "2026-12-16T23:30:00.000Z",
+        "updatedAt": "2026-12-18T03:19:47.285Z"
       },
       {
-        "id": "bmov-mxse2wi6-0",
+        "id": "cust-diego",
         "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "bankAccountId": "bank-brisa-bbva",
-        "bankAccountName": "BBVA Cuenta Operativa",
-        "type": "importado_estado",
-        "amountCents": 33500,
-        "date": "2026-12-17",
-        "reference": "SPEI-101",
-        "description": "Liquidación terminal",
-        "reconciled": true,
-        "externalHash": "d08575f204d1a77789ebc2926c648b989f577fa2c6e220694c7db43bc02c3d83",
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-18T02:48:50.190Z"
-      },
-      {
-        "id": "bmov-mxse2vxt-in",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "bankAccountId": "bank-brisa-boveda",
-        "bankAccountName": "Bóveda Efectivo Sucursal",
-        "type": "traspaso_interno",
-        "amountCents": 10000,
-        "date": "2026-12-18",
-        "reference": "TRASP-mxse2vxt",
-        "description": "Traspaso interno a bóveda",
-        "reconciled": true,
-        "externalHash": null,
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-18T02:48:49.457Z"
-      },
-      {
-        "id": "bmov-mxse2vxt-out",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "bankAccountId": "bank-brisa-bbva",
-        "bankAccountName": "BBVA Cuenta Operativa",
-        "type": "traspaso_interno",
-        "amountCents": -10000,
-        "date": "2026-12-18",
-        "reference": "TRASP-mxse2vxt",
-        "description": "Traspaso interno a bóveda",
-        "reconciled": true,
-        "externalHash": null,
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-18T02:48:49.457Z"
-      },
-      {
-        "id": "bmov-mxse2on6",
-        "organizationId": "org-brisa",
-        "branchId": "branch-brisa-centro",
-        "bankAccountId": "bank-brisa-bbva",
-        "bankAccountName": "BBVA Cuenta Operativa",
-        "type": "gasto",
-        "amountCents": -2000,
-        "date": "2026-12-20",
-        "reference": "REC-PRIV-09",
-        "description": "Garrafón de agua",
-        "reconciled": true,
-        "externalHash": null,
-        "createdBy": "Ana Beltrán",
-        "createdAt": "2026-12-18T02:48:40.002Z"
+        "name": "Diego Osuna",
+        "phone": "669-221-0098",
+        "email": "diego@ejemplo.mx",
+        "group": "frecuente",
+        "visitsCount": 5,
+        "lastPurchaseAt": "2026-12-16T23:30:00.000Z",
+        "preferences": "Aguachile muy picoso.",
+        "creditLimitCents": 0,
+        "creditBalanceCents": 0,
+        "pointsBalance": 60,
+        "assignedCoupons": [
+          "BRISA10"
+        ],
+        "consentEmail": false,
+        "consentWhatsapp": false,
+        "consentSms": false,
+        "unsubscribed": true,
+        "unsubscribedAt": "2026-12-18T03:19:55.006Z",
+        "createdAt": "2026-12-16T23:30:00.000Z",
+        "updatedAt": "2026-12-18T03:19:55.006Z"
       }
     ]
   },
-  "outboxEvents": [],
+  "loyaltyLedgerByOrg": {
+    "org-brisa": [
+      {
+        "id": "loy-mxsf6pg5-e3h",
+        "organizationId": "org-brisa",
+        "customerId": "cust-valeria",
+        "type": "reversion_reembolso",
+        "pointsDelta": -20,
+        "reference": "REEMBOLSO-DEMO",
+        "eventKey": "rev-cust-valeria-demo",
+        "createdAt": "2026-12-18T03:19:47.285Z"
+      }
+    ]
+  },
+  "reservationsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "res-mxsf753n-6l6",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "dateLocal": "2026-12-24",
+        "timeLocal": "20:00",
+        "durationMinutes": 90,
+        "partySize": 4,
+        "areaId": "salon",
+        "tableId": "brisa-centro-mesa-1",
+        "tableNumber": 1,
+        "customerId": null,
+        "customerName": "Sofía Mendoza",
+        "customerPhone": "",
+        "notes": "",
+        "status": "llegada",
+        "reminderSent": false,
+        "linkedOrderId": "ord-mxsf7bs9-g59",
+        "source": "manual",
+        "createdAt": "2026-12-18T03:20:07.571Z",
+        "updatedAt": "2026-12-18T03:20:16.232Z"
+      }
+    ]
+  },
+  "storefrontByBranch": {
+    "branch-brisa-centro": {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "slug": "brisa-del-puerto",
+      "subdomain": "brisa-del-puerto.mesanorte.mx",
+      "customDomain": null,
+      "customDomainVerified": false,
+      "brandTitle": "Brisa del Puerto · Mazatlán",
+      "scheduleLabel": "Lun–Dom 12:00 a 23:00 (Hora Pacífico)",
+      "allowScheduledOrders": true,
+      "pickupEnabled": true,
+      "deliveryZones": [
+        {
+          "id": "zone-centro",
+          "name": "Centro Histórico y Olas Altas",
+          "zipCodes": [
+            "82000",
+            "82010",
+            "82020"
+          ],
+          "minOrderCents": 15000,
+          "deliveryFeeCents": 3500,
+          "etaMinutes": 30
+        },
+        {
+          "id": "zone-dorada",
+          "name": "Zona Dorada y Malecón",
+          "zipCodes": [
+            "82110",
+            "82112",
+            "82113"
+          ],
+          "minOrderCents": 20000,
+          "deliveryFeeCents": 4500,
+          "etaMinutes": 40
+        }
+      ],
+      "connectors": [
+        {
+          "provider": "uber_direct",
+          "enabled": false,
+          "accessVerified": false,
+          "coverageVerified": false,
+          "authorizedTestsPassed": false,
+          "statusLabel": "Pendiente verificación de acceso, cobertura y pruebas autorizadas"
+        },
+        {
+          "provider": "uber_eats",
+          "enabled": false,
+          "accessVerified": false,
+          "coverageVerified": false,
+          "authorizedTestsPassed": false,
+          "statusLabel": "Pendiente verificación de acceso, cobertura y pruebas autorizadas"
+        },
+        {
+          "provider": "didi_food",
+          "enabled": false,
+          "accessVerified": false,
+          "coverageVerified": false,
+          "authorizedTestsPassed": false,
+          "statusLabel": "Pendiente verificación de acceso, cobertura y pruebas autorizadas"
+        },
+        {
+          "provider": "rappi",
+          "enabled": false,
+          "accessVerified": false,
+          "coverageVerified": false,
+          "authorizedTestsPassed": false,
+          "statusLabel": "Pendiente verificación de acceso, cobertura y pruebas autorizadas"
+        }
+      ],
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
+  "qrSessionsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "qr-mxsf7hmm",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "tableId": "brisa-centro-mesa-1",
+        "tableNumber": 1,
+        "token": "qr-1-e8f1aaed949a",
+        "expiresAt": "2026-12-18T03:15:23.806Z",
+        "active": true,
+        "validatedByStaff": true,
+        "billRequested": false,
+        "createdAt": "2026-12-18T03:20:23.806Z"
+      }
+    ]
+  },
+  "driversByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "drv-marco",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "name": "Marco Antonio Ríos",
+        "phone": "669-998-4411",
+        "vehicle": "Motocicleta Honda 150 (Caja térmica)",
+        "active": true
+      }
+    ]
+  },
+  "deliveryAssignmentsByBranch": {},
+  "orderTrackingByToken": {
+    "trk-3918053c9525952f": {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "orderId": "ord-mxsf8dwy-vkf",
+      "createdAt": "2026-12-18T03:21:05.656Z"
+    }
+  },
+  "outboxEvents": [
+    {
+      "id": "outbox-mxsf8dwz-fn5",
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "eventType": "kds.ticket_created",
+      "payload": {
+        "ticketId": "tkt-MN-0003-r1-1",
+        "orderId": "ord-mxsf8dwy-vkf",
+        "stationKind": "cocina"
+      },
+      "status": "delivered",
+      "attempts": 1,
+      "createdAt": "2026-12-18T03:21:05.651Z",
+      "deliveredAt": "2026-12-18T03:21:05.651Z"
+    }
+  ],
   "auditLogs": [
     {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
-      "actorUserId": "user-ana",
-      "actorName": "Ana Beltrán",
-      "action": "finance.bank_statement_imported",
-      "targetType": "bank_account",
-      "targetId": "bank-brisa-bbva",
-      "reason": "Conciliación BBVA Cuenta Operativa: 0 importado(s), 2 duplicado(s) omitido(s)",
-      "id": "audit-mxse2x46-gu2b",
-      "createdAt": "2026-12-18T02:48:50.982Z"
+      "actorUserId": "public-storefront",
+      "actorName": "Tienda en línea",
+      "action": "order.created",
+      "targetType": "order",
+      "targetId": "ord-mxsf8dwy-vkf",
+      "reason": "Pedido MN-0003 (domicilio) creado con 1 línea(s)",
+      "id": "audit-mxsf8dx2-xb12",
+      "createdAt": "2026-12-18T03:21:05.654Z"
     },
     {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
       "actorUserId": "user-ana",
       "actorName": "Ana Beltrán",
-      "action": "finance.bank_statement_imported",
-      "targetType": "bank_account",
-      "targetId": "bank-brisa-bbva",
-      "reason": "Conciliación BBVA Cuenta Operativa: 2 importado(s), 0 duplicado(s) omitido(s)",
-      "id": "audit-mxse2wi6-bacj",
-      "createdAt": "2026-12-18T02:48:50.190Z"
+      "action": "commerce.qr_rotated",
+      "targetType": "table_qr",
+      "targetId": "qr-mxsf7hmm",
+      "reason": "QR rotado para Mesa 1 (vigencia -5 min)",
+      "id": "audit-mxsf7hmm-qkm3",
+      "createdAt": "2026-12-18T03:20:23.806Z"
     },
     {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
       "actorUserId": "user-ana",
       "actorName": "Ana Beltrán",
-      "action": "finance.internal_transfer",
-      "targetType": "bank_account",
-      "targetId": "bank-brisa-bbva",
-      "reason": "Traspaso interno $100.00 (BBVA Cuenta Operativa -> Bóveda Efectivo Sucursal) — sin impacto en utilidad",
-      "id": "audit-mxse2vxt-qchy",
-      "createdAt": "2026-12-18T02:48:49.457Z"
+      "action": "crm.reservation_llegada",
+      "targetType": "reservation",
+      "targetId": "res-mxsf753n-6l6",
+      "reason": "Reserva de Sofía Mendoza actualizada a llegada (cuenta ord-mxsf7bs9-g59)",
+      "id": "audit-mxsf7bsc-wz16",
+      "createdAt": "2026-12-18T03:20:16.236Z"
     },
     {
       "organizationId": "org-brisa",
       "branchId": "branch-brisa-centro",
       "actorUserId": "user-ana",
       "actorName": "Ana Beltrán",
-      "action": "finance.expense_created",
-      "targetType": "expense",
-      "targetId": "exp-mxse2on6-guo",
-      "reason": "Gasto servicios (pagado): $20.00 — Garrafón de agua",
-      "id": "audit-mxse2on7-hr02",
-      "createdAt": "2026-12-18T02:48:40.003Z"
+      "action": "order.created",
+      "targetType": "order",
+      "targetId": "ord-mxsf7bs9-g59",
+      "reason": "Pedido MN-0002 (mesa) creado con 0 línea(s)",
+      "id": "audit-mxsf7bs9-uh83",
+      "createdAt": "2026-12-18T03:20:16.233Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "crm.reservation_created",
+      "targetType": "reservation",
+      "targetId": "res-mxsf753n-6l6",
+      "reason": "Reserva confirmada 2026-12-24 20:00 (4 pax, Mesa 1)",
+      "id": "audit-mxsf753n-s4tg",
+      "createdAt": "2026-12-18T03:20:07.571Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": null,
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "crm.customer_unsubscribed",
+      "targetType": "customer",
+      "targetId": "cust-diego",
+      "reason": "Cliente Diego Osuna dado de baja de campañas",
+      "id": "audit-mxsf6vem-k1po",
+      "createdAt": "2026-12-18T03:19:55.006Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": null,
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "crm.loyalty_reversion_reembolso",
+      "targetType": "customer",
+      "targetId": "cust-valeria",
+      "reason": "reversion_reembolso: -20 pts (REEMBOLSO-DEMO)",
+      "id": "audit-mxsf6pg5-ljko",
+      "createdAt": "2026-12-18T03:19:47.285Z"
     },
     {
       "id": "audit-seed-1",
