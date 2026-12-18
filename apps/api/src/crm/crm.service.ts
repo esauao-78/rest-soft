@@ -27,6 +27,7 @@ export interface UpsertCustomerInput {
   group?: CustomerGroup;
   preferences?: string;
   creditLimitCents?: number;
+  autoDiscountPercent?: number;
   consentEmail?: boolean;
   consentWhatsapp?: boolean;
   consentSms?: boolean;
@@ -218,6 +219,15 @@ export class CrmService {
       ),
       creditBalanceCents: existing?.creditBalanceCents ?? 0,
       pointsBalance: existing?.pointsBalance ?? 0,
+      autoDiscountPercent: Math.min(
+        100,
+        Math.max(
+          0,
+          Math.round(
+            Number(input.autoDiscountPercent ?? existing?.autoDiscountPercent ?? 0) || 0,
+          ),
+        ),
+      ),
       assignedCoupons: existing?.assignedCoupons ?? [],
       consentEmail: unsubscribed ? false : Boolean(input.consentEmail ?? existing?.consentEmail),
       consentWhatsapp: unsubscribed
@@ -248,6 +258,53 @@ export class CrmService {
     });
 
     return { customer: saved };
+  }
+
+  getCustomerLastOrder(
+    organizationId: string,
+    branchId: string,
+    customerId: string,
+  ) {
+    const db = this.store.getRawDatabase();
+    const customer = (db.customersByOrg[organizationId] ?? []).find(
+      (c) => c.id === customerId,
+    );
+    if (!customer) {
+      throw new NotFoundException('Cliente no encontrado.');
+    }
+    const orders = (db.ordersByBranch[branchId] ?? [])
+      .filter((o) => {
+        if (o.elaborationStatus === 'cancelado') return false;
+        const cName = o.customer?.name?.trim().toLowerCase() ?? '';
+        const cPhone = o.customer?.phone?.replace(/\D/g, '') ?? '';
+        const targetPhone = customer.phone.replace(/\D/g, '');
+        return (
+          (cName && cName === customer.name.trim().toLowerCase()) ||
+          (cPhone && targetPhone && cPhone === targetPhone)
+        );
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+    const lastOrder = orders[0] ?? null;
+    return {
+      customer,
+      lastOrder: lastOrder
+        ? {
+            id: lastOrder.id,
+            folio: lastOrder.folio,
+            createdAt: lastOrder.createdAt,
+            items: lastOrder.items
+              .filter((i) => i.elaborationStatus !== 'cancelado')
+              .map((i) => ({
+                productId: i.productId,
+                name: i.name,
+                quantity: i.quantity,
+                unitPriceCents: i.unitPriceCents,
+                note: i.note,
+              })),
+          }
+        : null,
+    };
   }
 
   importCustomersCsv(

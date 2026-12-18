@@ -110,6 +110,8 @@ export interface PersistedOrder {
   tableNumber: number | null;
   guests: number;
   waiterName: string;
+  /** Etiqueta rápida de venta (ej. VIP, Cumpleaños, Sin picante) */
+  tag?: string | null;
   customer: OrderCustomerInfo | null;
   /** Control de concurrencia optimista */
   version: number;

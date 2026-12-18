@@ -24,6 +24,7 @@ import {
   type DiningTable,
   type LoyaltyProgramConfig,
   type LoyaltyReward,
+  type PersistedOrder,
   type ReservationRecord,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
@@ -56,12 +57,18 @@ export default function ClientesReservasPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Nuevo cliente
+  // Nuevo / editar cliente
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [custName, setCustName] = useState('');
   const [custPhone, setCustPhone] = useState('');
   const [custEmail, setCustEmail] = useState('');
   const [custGroup, setCustGroup] = useState<CustomerGroup>('nuevo');
   const [custPrefs, setCustPrefs] = useState('');
+  const [custAutoDiscount, setCustAutoDiscount] = useState('0');
+  const [lastOrderPreview, setLastOrderPreview] = useState<{
+    customerId: string;
+    order: PersistedOrder | null;
+  } | null>(null);
 
   // Nueva reserva
   const [resDate, setResDate] = useState('2026-12-24');
@@ -131,23 +138,85 @@ export default function ClientesReservasPage() {
     setNotice(null);
     setBusy(true);
     try {
+      const autoDisc = Math.max(0, Math.min(100, Number.parseFloat(custAutoDiscount) || 0));
       await apiClient.upsertCustomer(branchId, {
+        id: editingCustomerId ?? undefined,
         name: custName.trim(),
         phone: custPhone.trim(),
         email: custEmail.trim(),
         group: custGroup,
         preferences: custPrefs.trim(),
+        autoDiscountPercent: autoDisc,
         consentEmail: Boolean(custEmail.trim()),
         consentWhatsapp: Boolean(custPhone.trim()),
       });
+      setEditingCustomerId(null);
       setCustName('');
       setCustPhone('');
       setCustEmail('');
       setCustPrefs('');
+      setCustAutoDiscount('0');
       await loadAll(branchId);
-      setNotice('Cliente guardado en el directorio.');
+      setNotice(
+        editingCustomerId
+          ? 'Cliente actualizado en el directorio.'
+          : 'Cliente guardado en el directorio.',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar el cliente.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLoadLastOrder = async (c: CustomerRecord) => {
+    if (!branchId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const res = await apiClient.getCustomerLastOrder(branchId, c.id);
+      setLastOrderPreview({ customerId: c.id, order: res.order });
+      if (!res.order) {
+        setNotice(`${c.name} aún no tiene pedidos registrados en esta sucursal.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo consultar el último pedido.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRepeatOrder = async (c: CustomerRecord, order: PersistedOrder) => {
+    if (!branchId) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const activeItems = order.items.filter((i) => i.elaborationStatus !== 'cancelado');
+      if (activeItems.length === 0) {
+        setError('El último pedido no tiene productos activos para repetir.');
+        return;
+      }
+      const res = await apiClient.createOrder(branchId, {
+        channel: order.channel === 'mesa' ? 'mostrador' : order.channel,
+        customer: {
+          name: c.name,
+          phone: c.phone || undefined,
+        },
+        tag: 'Pedido repetido',
+        items: activeItems.map((i) => ({
+          productId: i.productId,
+          quantity: i.quantity,
+          note: i.note || undefined,
+        })),
+        sendRound: true,
+      });
+      setNotice(
+        `¡Pedido ${res.order.folio} creado repitiendo los ${activeItems.length} producto(s) de ${c.name}!`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo repetir el pedido.');
     } finally {
       setBusy(false);
     }
@@ -526,6 +595,11 @@ export default function ClientesReservasPage() {
                       <span className="rounded bg-[#EAF2FF] px-2 py-0.5 text-[10px] font-bold text-[#134B9A]">
                         {CUSTOMER_GROUP_LABELS[c.group]}
                       </span>
+                      {(c.autoDiscountPercent ?? 0) > 0 && (
+                        <span className="ml-1 rounded bg-[#E6F6EC] px-2 py-0.5 text-[10px] font-bold text-[#0F6E3A]">
+                          Desc. auto {c.autoDiscountPercent}%
+                        </span>
+                      )}
                       {c.unsubscribed && (
                         <span className="ml-1 rounded bg-[#9B1C1C] px-2 py-0.5 text-[10px] font-bold text-white">
                           Baja de campañas
@@ -571,6 +645,31 @@ export default function ClientesReservasPage() {
                     <button
                       type="button"
                       disabled={busy}
+                      onClick={() => {
+                        setEditingCustomerId(c.id);
+                        setCustName(c.name);
+                        setCustPhone(c.phone ?? '');
+                        setCustEmail(c.email ?? '');
+                        setCustGroup(c.group);
+                        setCustPrefs(c.preferences ?? '');
+                        setCustAutoDiscount(String(c.autoDiscountPercent ?? 0));
+                      }}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-[11px] font-bold text-[#162A32]"
+                    >
+                      Editar / Desc. auto
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleLoadLastOrder(c)}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#103D40]/30 bg-[#EBF4F4] px-2.5 text-[11px] font-bold text-[#103D40]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Ver / Repetir último pedido</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
                       onClick={() => void handleToggleUnsubscribe(c)}
                       className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#F5B5B5] bg-white px-2.5 text-[11px] font-bold text-[#9B1C1C]"
                     >
@@ -578,6 +677,43 @@ export default function ClientesReservasPage() {
                       <span>{c.unsubscribed ? 'Reactivar campañas' : 'Dar de baja campañas'}</span>
                     </button>
                   </div>
+
+                  {lastOrderPreview?.customerId === c.id && (
+                    <div className="rounded-lg border border-[#103D40]/20 bg-[#F6FAF9] p-2.5 text-[11px]">
+                      {lastOrderPreview.order ? (
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <strong className="text-[#103D40]">
+                              Último pedido: {lastOrderPreview.order.folio} (
+                              {lastOrderPreview.order.channel})
+                            </strong>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleRepeatOrder(c, lastOrderPreview.order!)}
+                              className="inline-flex h-7 items-center gap-1 rounded-md bg-[#BD400D] px-2.5 text-[11px] font-bold text-white"
+                            >
+                              Repetir pedido ahora
+                            </button>
+                          </div>
+                          <ul className="space-y-0.5 text-[#48606A]">
+                            {lastOrderPreview.order.items
+                              .filter((i) => i.elaborationStatus !== 'cancelado')
+                              .map((item) => (
+                                <li key={item.id}>
+                                  {item.quantity}x {item.name} ·{' '}
+                                  {formatMxn(item.unitPriceCents * item.quantity)}
+                                </li>
+                              ))}
+                          </ul>
+                        </div>
+                      ) : (
+                        <div className="text-[#48606A]">
+                          Sin pedidos previos registrados para este cliente.
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {loyaltyConfig &&
                     loyaltyConfig.rewards.some((r) => r.active && c.pointsBalance >= r.pointsCost) && (
@@ -609,7 +745,27 @@ export default function ClientesReservasPage() {
                 onSubmit={(e) => void handleSaveCustomer(e)}
                 className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4"
               >
-                <h2 className="text-sm font-extrabold text-[#162A32]">Nuevo cliente</h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-extrabold text-[#162A32]">
+                    {editingCustomerId ? 'Editar cliente' : 'Nuevo cliente'}
+                  </h2>
+                  {editingCustomerId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCustomerId(null);
+                        setCustName('');
+                        setCustPhone('');
+                        setCustEmail('');
+                        setCustPrefs('');
+                        setCustAutoDiscount('0');
+                      }}
+                      className="text-[11px] font-bold text-[#BD400D]"
+                    >
+                      Cancelar edición
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   required
@@ -652,12 +808,27 @@ export default function ClientesReservasPage() {
                   placeholder="Preferencias / alergias..."
                   className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs"
                 />
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold text-[#48606A]">
+                    Descuento automático en caja (%)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="1"
+                    value={custAutoDiscount}
+                    onChange={(e) => setCustAutoDiscount(e.target.value)}
+                    placeholder="Ej. 10 (0 = sin descuento automático)"
+                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+                  />
+                </label>
                 <button
                   type="submit"
                   disabled={busy}
                   className="h-10 w-full rounded-xl bg-[#BD400D] text-xs font-bold text-white"
                 >
-                  Guardar cliente
+                  {editingCustomerId ? 'Guardar cambios' : 'Guardar cliente'}
                 </button>
               </form>
             </section>

@@ -36,6 +36,8 @@ export default function EquipoAccesosPage() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<MembershipRole>('waiter');
   const [inviteBranchIds, setInviteBranchIds] = useState<string[]>([]);
+  const [pinDrafts, setPinDrafts] = useState<Record<string, string>>({});
+  const [savingPinId, setSavingPinId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -48,6 +50,11 @@ export default function EquipoAccesosPage() {
       setOrganization(teamRes.organization);
       setBranches(teamRes.branches);
       setMembers(teamRes.members);
+      setPinDrafts(
+        Object.fromEntries(
+          teamRes.members.map((m) => [m.membershipId, m.pinCode ?? '']),
+        ),
+      );
       setInvitations(teamRes.invitations);
       setAuditLogs(auditRes.logs);
       setInviteBranchIds((prev) =>
@@ -83,6 +90,26 @@ export default function EquipoAccesosPage() {
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo enviar invitación.');
+    }
+  };
+
+  const handleSavePin = async (member: MemberRecord) => {
+    setError(null);
+    setNotice(null);
+    setSavingPinId(member.membershipId);
+    try {
+      const pinValue = (pinDrafts[member.membershipId] ?? '').trim();
+      await apiClient.updateMemberPin(member.membershipId, pinValue || null);
+      setNotice(
+        pinValue
+          ? `PIN de autorización actualizado para ${member.fullName}.`
+          : `PIN de autorización removido para ${member.fullName}.`,
+      );
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar el PIN.');
+    } finally {
+      setSavingPinId(null);
     }
   };
 
@@ -204,29 +231,58 @@ export default function EquipoAccesosPage() {
                         </div>
                       </div>
 
-                      {member.role !== 'owner' && (
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleRevoke(member)}
-                          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold ${
-                            member.status === 'active'
-                              ? 'border border-[#F5B5B5] bg-[#FFF2F2] text-[#9B1C1C] hover:bg-[#FEE4E4]'
-                              : 'bg-[#103D40] text-white hover:bg-[#0B2D30]'
-                          }`}
-                        >
-                          {member.status === 'active' ? (
-                            <>
-                              <UserX className="h-4 w-4" aria-hidden="true" />
-                              <span>Revocar acceso</span>
-                            </>
-                          ) : (
-                            <>
-                              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                              <span>Reactivar acceso</span>
-                            </>
-                          )}
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex items-center gap-1.5 rounded-xl border border-[#DFE5E8] bg-white px-2.5 py-1.5">
+                          <span className="text-[11px] font-bold text-[#48606A]">PIN:</span>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={pinDrafts[member.membershipId] ?? ''}
+                            onChange={(e) =>
+                              setPinDrafts((prev) => ({
+                                ...prev,
+                                [member.membershipId]: e.target.value.replace(/\D/g, '').slice(0, 6),
+                              }))
+                            }
+                            placeholder="4-6 dígitos"
+                            aria-label={`PIN de autorización para ${member.fullName}`}
+                            className="h-7 w-20 rounded border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-center font-mono text-xs font-bold"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingPinId === member.membershipId}
+                            onClick={() => void handleSavePin(member)}
+                            className="h-7 rounded-lg bg-[#103D40] px-2.5 text-[11px] font-bold text-white hover:bg-[#0B2D30]"
+                          >
+                            {savingPinId === member.membershipId ? '...' : 'Guardar PIN'}
+                          </button>
+                        </div>
+
+                        {member.role !== 'owner' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleRevoke(member)}
+                            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold ${
+                              member.status === 'active'
+                                ? 'border border-[#F5B5B5] bg-[#FFF2F2] text-[#9B1C1C] hover:bg-[#FEE4E4]'
+                                : 'bg-[#103D40] text-white hover:bg-[#0B2D30]'
+                            }`}
+                          >
+                            {member.status === 'active' ? (
+                              <>
+                                <UserX className="h-4 w-4" aria-hidden="true" />
+                                <span>Revocar acceso</span>
+                              </>
+                            ) : (
+                              <>
+                                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                                <span>Reactivar acceso</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </li>
                   );
                 })}

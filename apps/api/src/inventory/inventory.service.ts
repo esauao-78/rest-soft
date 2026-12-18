@@ -56,6 +56,7 @@ export interface SaveProductRecipeInput {
 
 export interface CreateSupplierInput {
   name: string;
+  category?: string;
   rfc?: string;
   phone?: string;
   email?: string;
@@ -592,6 +593,9 @@ export class InventoryService {
       throw new BadRequestException('Escribe un nombre válido para el proveedor.');
     }
     target.name = name;
+    if (input.category !== undefined) {
+      target.category = input.category.trim() || 'General';
+    }
     if (input.rfc !== undefined) target.rfc = input.rfc.trim().toUpperCase();
     if (input.phone !== undefined) target.phone = input.phone.trim();
     if (input.email !== undefined) target.email = input.email.trim();
@@ -648,6 +652,7 @@ export class InventoryService {
       id: `sup-${Date.now().toString(36)}`,
       organizationId,
       name,
+      category: (input.category ?? '').trim() || 'General',
       rfc: (input.rfc ?? '').trim().toUpperCase(),
       phone: (input.phone ?? '').trim(),
       email: (input.email ?? '').trim(),

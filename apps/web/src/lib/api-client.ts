@@ -433,6 +433,7 @@ export const apiClient = {
       tableId?: string | null;
       guests?: number;
       customer?: OrderCustomerInfo | null;
+      tag?: string | null;
       items?: Array<{
         productId: string;
         quantity: number;
@@ -453,6 +454,26 @@ export const apiClient = {
       headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       body: JSON.stringify(payload),
     });
+  },
+
+  setOrderTag(branchId: string, orderId: string, tag: string | null) {
+    return apiFetch<{ requestId: string; order: PersistedOrder }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/tag`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ tag }),
+      },
+    );
+  },
+
+  updateMemberPin(membershipId: string, pinCode: string | null) {
+    return apiFetch<{ requestId: string; member: MemberRecord }>(
+      `/team/members/${encodeURIComponent(membershipId)}/pin`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ pinCode }),
+      },
+    );
   },
 
   addOrderRound(
@@ -956,7 +977,7 @@ export const apiClient = {
   updateSupplier(
     branchId: string,
     supplierId: string,
-    payload: { name: string; rfc?: string; phone?: string; email?: string },
+    payload: { name: string; category?: string; rfc?: string; phone?: string; email?: string },
   ) {
     return apiFetch<{ requestId: string; supplier: SupplierRecord }>(
       `/branches/${encodeURIComponent(branchId)}/inventory/suppliers/${encodeURIComponent(supplierId)}`,
@@ -973,7 +994,7 @@ export const apiClient = {
 
   createSupplier(
     branchId: string,
-    payload: { name: string; rfc?: string; phone?: string; email?: string },
+    payload: { name: string; category?: string; rfc?: string; phone?: string; email?: string },
   ) {
     return apiFetch<{ requestId: string; supplier: SupplierRecord }>(
       `/branches/${encodeURIComponent(branchId)}/inventory/suppliers`,
@@ -1249,6 +1270,7 @@ export const apiClient = {
       email?: string;
       group?: CustomerGroup;
       preferences?: string;
+      autoDiscountPercent?: number;
       creditLimitCents?: number;
       consentEmail?: boolean;
       consentWhatsapp?: boolean;
@@ -1259,6 +1281,12 @@ export const apiClient = {
     return apiFetch<{ requestId: string; customer: CustomerRecord }>(
       `/branches/${encodeURIComponent(branchId)}/crm/customers`,
       { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  getCustomerLastOrder(branchId: string, customerId: string) {
+    return apiFetch<{ requestId: string; order: PersistedOrder | null }>(
+      `/branches/${encodeURIComponent(branchId)}/crm/customers/${encodeURIComponent(customerId)}/last-order`,
     );
   },
 

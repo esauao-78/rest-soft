@@ -115,6 +115,8 @@ export interface SupplierRecord {
   id: string;
   organizationId: string;
   name: string;
+  /** Categoría del proveedor (ej. Mariscos, Abarrotes, Bebidas, Empaques) */
+  category?: string;
   rfc: string;
   phone: string;
   email: string;

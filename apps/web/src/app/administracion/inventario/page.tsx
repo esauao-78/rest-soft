@@ -137,6 +137,8 @@ export default function InventarioRecetasPage() {
   // Proveedor y Compra
   const [editingSupplierId, setEditingSupplierId] = useState<string | null>(null);
   const [supName, setSupName] = useState('');
+  const [supCategory, setSupCategory] = useState('Mariscos y Proteínas');
+  const [supCategoryFilter, setSupCategoryFilter] = useState('Todas');
   const [supRfc, setSupRfc] = useState('');
   const [supPhone, setSupPhone] = useState('');
   const [purType, setPurType] = useState<'compra' | 'devolucion'>('compra');
@@ -727,6 +729,7 @@ export default function InventarioRecetasPage() {
       if (editingSupplierId) {
         await apiClient.updateSupplier(branchId, editingSupplierId, {
           name: supName.trim(),
+          category: supCategory.trim() || 'General',
           rfc: supRfc.trim(),
           phone: supPhone.trim(),
         });
@@ -735,12 +738,14 @@ export default function InventarioRecetasPage() {
       } else {
         await apiClient.createSupplier(branchId, {
           name: supName.trim(),
+          category: supCategory.trim() || 'General',
           rfc: supRfc.trim(),
           phone: supPhone.trim(),
         });
         setNotice('Proveedor registrado.');
       }
       setSupName('');
+      setSupCategory('Mariscos y Proteínas');
       setSupRfc('');
       setSupPhone('');
       await loadAll(branchId);
@@ -754,6 +759,7 @@ export default function InventarioRecetasPage() {
   const handleStartEditSupplier = (s: SupplierRecord) => {
     setEditingSupplierId(s.id);
     setSupName(s.name);
+    setSupCategory(s.category || 'General');
     setSupRfc(s.rfc || '');
     setSupPhone(s.phone || '');
     setError(null);
@@ -763,6 +769,7 @@ export default function InventarioRecetasPage() {
   const handleCancelEditSupplier = () => {
     setEditingSupplierId(null);
     setSupName('');
+    setSupCategory('Mariscos y Proteínas');
     setSupRfc('');
     setSupPhone('');
   };
@@ -1966,20 +1973,54 @@ export default function InventarioRecetasPage() {
             {/* Directorio y saldos */}
             <section className="space-y-4 lg:col-span-6">
               <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-white p-4">
-                <h2 className="text-sm font-extrabold text-[#162A32]">
-                  Proveedores y saldos ({suppliers.length})
-                </h2>
-                {suppliers.map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 text-xs"
-                  >
-                    <div>
-                      <strong className="text-sm text-[#162A32]">{s.name}</strong>
-                      <div className="text-[11px] text-[#48606A]">
-                        RFC: {s.rfc || '—'} · {s.phone || 'Sin teléfono'}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-extrabold text-[#162A32]">
+                    Proveedores y saldos ({suppliers.length})
+                  </h2>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {Array.from(
+                    new Set([
+                      'Todas',
+                      ...suppliers.map((s) => s.category?.trim() || 'General'),
+                    ]),
+                  ).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSupCategoryFilter(cat)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                        supCategoryFilter === cat
+                          ? 'bg-[#103D40] text-white'
+                          : 'border border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A] hover:bg-white'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+                {suppliers
+                  .filter(
+                    (s) =>
+                      supCategoryFilter === 'Todas' ||
+                      (s.category?.trim() || 'General') === supCategoryFilter,
+                  )
+                  .map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 text-xs"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <strong className="text-sm text-[#162A32]">{s.name}</strong>
+                          <span className="rounded bg-[#EBF4F4] px-2 py-0.5 text-[10px] font-bold text-[#103D40]">
+                            {s.category || 'General'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#48606A]">
+                          RFC: {s.rfc || '—'} · {s.phone || 'Sin teléfono'}
+                        </div>
                       </div>
-                    </div>
                     <div className="text-right font-mono">
                       <div className="text-[11px] text-[#48606A]">Saldo por pagar</div>
                       <div className="text-sm font-extrabold text-[#BD400D]">
@@ -2033,8 +2074,22 @@ export default function InventarioRecetasPage() {
                     value={supName}
                     onChange={(e) => setSupName(e.target.value)}
                     placeholder="Razón social / Nombre"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs sm:col-span-3"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs sm:col-span-2"
                   />
+                  <select
+                    value={supCategory}
+                    onChange={(e) => setSupCategory(e.target.value)}
+                    aria-label="Categoría del proveedor"
+                    className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold text-[#162A32]"
+                  >
+                    <option value="Mariscos y Proteínas">Mariscos y Proteínas</option>
+                    <option value="Vegetales y Frutas">Vegetales y Frutas</option>
+                    <option value="Abarrotes">Abarrotes</option>
+                    <option value="Bebidas y Licores">Bebidas y Licores</option>
+                    <option value="Empaques y Desechables">Empaques y Desechables</option>
+                    <option value="Servicios">Servicios</option>
+                    <option value="General">General</option>
+                  </select>
                   <input
                     type="tel"
                     value={supPhone}

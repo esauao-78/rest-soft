@@ -565,6 +565,125 @@ export default function FinanzasReportesPage() {
                 </div>
               </div>
             </section>
+
+            {/* Gráfico de líneas Ingresos vs Egresos vs Resultado */}
+            {reports?.incomeExpenseSeries && reports.incomeExpenseSeries.length > 0 && (
+              <section className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-5 lg:col-span-12">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-[#162A32]">
+                      Balance histórico: Ingresos vs Egresos vs Resultado (últimos 7 días)
+                    </h2>
+                    <p className="text-xs text-[#48606A]">
+                      Comparativo diario de ventas cobradas, gastos/compras y resultado neto.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
+                    <span className="inline-flex items-center gap-1.5 text-[#0B6640]">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#0B6640]" />
+                      Ingresos
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-[#BD400D]">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#BD400D]" />
+                      Egresos
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-[#134B9A]">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#134B9A]" />
+                      Resultado
+                    </span>
+                  </div>
+                </div>
+
+                {(() => {
+                  const series = reports.incomeExpenseSeries;
+                  const allVals = series.flatMap((p) => [
+                    p.incomeCents,
+                    p.expenseCents,
+                    p.resultCents,
+                    0,
+                  ]);
+                  const minVal = Math.min(...allVals);
+                  const maxVal = Math.max(100, ...allVals);
+                  const span = Math.max(1, maxVal - minVal);
+                  const w = 680;
+                  const h = 190;
+                  const padX = 44;
+                  const padY = 18;
+                  const plotW = w - padX * 2;
+                  const plotH = h - padY * 2;
+
+                  const xFor = (i: number) =>
+                    padX + (series.length > 1 ? (i / (series.length - 1)) * plotW : plotW / 2);
+                  const yFor = (val: number) => padY + plotH - ((val - minVal) / span) * plotH;
+
+                  const toPath = (getter: (p: (typeof series)[number]) => number) =>
+                    series
+                      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xFor(i).toFixed(1)} ${yFor(getter(p)).toFixed(1)}`)
+                      .join(' ');
+
+                  const zeroY = yFor(0);
+
+                  return (
+                    <div className="overflow-x-auto">
+                      <svg
+                        viewBox={`0 0 ${w} ${h + 24}`}
+                        className="h-52 w-full min-w-[520px]"
+                        role="img"
+                        aria-label="Gráfico de líneas de ingresos, egresos y resultado"
+                      >
+                        <line
+                          x1={padX}
+                          y1={zeroY}
+                          x2={w - padX}
+                          y2={zeroY}
+                          stroke="#CBD5E1"
+                          strokeDasharray="4 4"
+                        />
+                        <path
+                          d={toPath((p) => p.incomeCents)}
+                          fill="none"
+                          stroke="#0B6640"
+                          strokeWidth="2.5"
+                        />
+                        <path
+                          d={toPath((p) => p.expenseCents)}
+                          fill="none"
+                          stroke="#BD400D"
+                          strokeWidth="2.5"
+                        />
+                        <path
+                          d={toPath((p) => p.resultCents)}
+                          fill="none"
+                          stroke="#134B9A"
+                          strokeWidth="2.5"
+                          strokeDasharray="5 3"
+                        />
+                        {series.map((p, i) => {
+                          const cx = xFor(i);
+                          return (
+                            <g key={p.label}>
+                              <circle cx={cx} cy={yFor(p.incomeCents)} r="4" fill="#0B6640" />
+                              <circle cx={cx} cy={yFor(p.expenseCents)} r="4" fill="#BD400D" />
+                              <circle cx={cx} cy={yFor(p.resultCents)} r="4" fill="#134B9A" />
+                              <text
+                                x={cx}
+                                y={h + 14}
+                                textAnchor="middle"
+                                fontSize="11"
+                                fill="#48606A"
+                                fontWeight="600"
+                              >
+                                {p.label}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    </div>
+                  );
+                })()}
+              </section>
+            )}
           </div>
         ) : activeTab === 'gastos' ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -995,6 +1114,91 @@ export default function FinanzasReportesPage() {
                   <span className="font-mono">{formatMxn(s.salesCents)}</span>
                 </div>
               ))}
+            </div>
+
+            {/* 7. Compras por categoría de proveedor */}
+            <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 text-xs md:col-span-2 lg:col-span-1">
+              <h3 className="font-extrabold text-[#103D40]">
+                7. Compras por categoría de proveedor
+              </h3>
+              {!reports.purchasesByCategory || reports.purchasesByCategory.length === 0 ? (
+                <p className="mt-2 text-[#48606A]">
+                  Aún no hay compras registradas en esta sucursal.
+                </p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {(() => {
+                    const maxCat = Math.max(
+                      1,
+                      ...reports.purchasesByCategory.map((c) => c.totalCents),
+                    );
+                    return reports.purchasesByCategory.map((c) => (
+                      <div key={c.category} className="space-y-1">
+                        <div className="flex justify-between">
+                          <span className="font-semibold text-[#162A32]">
+                            {c.category} ({c.count})
+                          </span>
+                          <strong className="font-mono">{formatMxn(c.totalCents)}</strong>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#EEF2F4]">
+                          <div
+                            className="h-full rounded-full bg-[#103D40]"
+                            style={{ width: `${Math.max(8, Math.round((c.totalCents / maxCat) * 100))}%` }}
+                          />
+                        </div>
+                      </div>
+                    ));
+                  })()}
+                </div>
+              )}
+            </div>
+
+            {/* 8. Mapa de calor visual de mesas */}
+            <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 text-xs md:col-span-2 lg:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-extrabold text-[#103D40]">
+                    8. Mapa de calor visual de mesas
+                  </h3>
+                  <p className="text-[11px] text-[#48606A]">
+                    Intensidad de ventas y rotación por mesa en el salón.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#48606A]">
+                  <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5">Sin ventas</span>
+                  <span className="rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[#92400E]">Baja</span>
+                  <span className="rounded bg-[#FDBA74] px-1.5 py-0.5 text-[#7C2D12]">Media</span>
+                  <span className="rounded bg-[#BD400D] px-1.5 py-0.5 text-white">Alta</span>
+                </div>
+              </div>
+              {!reports.tableHeatmap || reports.tableHeatmap.length === 0 ? (
+                <p className="mt-2 text-[#48606A]">No hay mesas configuradas en esta sucursal.</p>
+              ) : (
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-5">
+                  {reports.tableHeatmap.map((t) => {
+                    const tileClass =
+                      t.intensity >= 70
+                        ? 'border-[#9F350A] bg-[#BD400D] text-white'
+                        : t.intensity >= 35
+                          ? 'border-[#FB923C] bg-[#FDBA74] text-[#7C2D12]'
+                          : t.intensity > 0
+                            ? 'border-[#FCD34D] bg-[#FEF3C7] text-[#92400E]'
+                            : 'border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A]';
+                    return (
+                      <div
+                        key={t.tableLabel}
+                        className={`rounded-xl border p-2.5 text-center ${tileClass}`}
+                      >
+                        <div className="truncate text-xs font-extrabold">{t.tableLabel}</div>
+                        <div className="mt-1 font-mono text-xs font-bold">
+                          {formatMxn(t.salesCents)}
+                        </div>
+                        <div className="text-[10px] opacity-80">{t.ordersCount} pedido(s)</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         ) : null}

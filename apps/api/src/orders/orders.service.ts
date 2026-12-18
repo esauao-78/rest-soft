@@ -37,6 +37,7 @@ export interface CreateOrderInput {
   tableId?: string | null;
   guests?: number;
   customer?: OrderCustomerInfo | null;
+  tag?: string | null;
   items?: OrderItemRequestInput[];
   sendRound?: boolean;
 }
@@ -303,6 +304,7 @@ export class OrdersService {
                 address: input.customer.address?.trim(),
               }
             : null,
+          tag: input.tag?.trim() ? input.tag.trim() : null,
           version: 1,
           elaborationStatus: 'borrador',
           paymentStatus: 'pendiente',
@@ -339,6 +341,33 @@ export class OrdersService {
         return { order, createdTickets };
       },
     );
+  }
+
+  setOrderTag(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    tag: string | null,
+    actor: { userId: string; fullName: string },
+  ): PersistedOrder {
+    const order = this.getOrder(organizationId, branchId, orderId);
+    const cleaned = tag?.trim() ? tag.trim() : null;
+    order.tag = cleaned;
+    order.version += 1;
+    order.updatedAt = new Date().toISOString();
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'order.tag_updated',
+      targetType: 'order',
+      targetId: order.id,
+      reason: cleaned
+        ? `Etiqueta "${cleaned}" asignada a pedido ${order.folio}`
+        : `Etiqueta removida de pedido ${order.folio}`,
+    });
+    return order;
   }
 
   addRound(

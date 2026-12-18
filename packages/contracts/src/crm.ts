@@ -20,6 +20,8 @@ export interface CustomerRecord {
   creditLimitCents: number;
   creditBalanceCents: number;
   pointsBalance: number;
+  /** Porcentaje de descuento automático al cobrar a este cliente (0-100) */
+  autoDiscountPercent?: number;
   assignedCoupons: string[];
   consentEmail: boolean;
   consentWhatsapp: boolean;

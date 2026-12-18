@@ -66,6 +66,8 @@ export default function PedidosComandasPage() {
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerPhone, setNewCustomerPhone] = useState('');
   const [newCustomerAddress, setNewCustomerAddress] = useState('');
+  const [newOrderTag, setNewOrderTag] = useState('');
+  const [editTagInput, setEditTagInput] = useState('');
 
   // Agregar producto a pedido seleccionado
   const [addProductId, setAddProductId] = useState('');
@@ -236,6 +238,7 @@ export default function PedidosComandasPage() {
                 address: newCustomerAddress.trim() || undefined,
               }
             : null,
+          tag: newOrderTag.trim() || null,
         },
         idemKey,
       );
@@ -243,11 +246,30 @@ export default function PedidosComandasPage() {
       setNewCustomerName('');
       setNewCustomerPhone('');
       setNewCustomerAddress('');
+      setNewOrderTag('');
       await loadAll(branchId);
       setSelectedOrderId(res.order.id);
       setNotice(`Pedido ${res.order.folio} (${ORDER_CHANNEL_LABELS[res.order.channel]}) creado.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo crear el pedido.');
+    }
+  };
+
+  const handleUpdateOrderTag = async (tagValue: string | null) => {
+    if (!branchId || !selectedOrder) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiClient.setOrderTag(branchId, selectedOrder.id, tagValue);
+      await loadAll(branchId);
+      setEditTagInput('');
+      setNotice(
+        res.order.tag
+          ? `Etiqueta "${res.order.tag}" asignada a ${res.order.folio}.`
+          : `Etiqueta removida de ${res.order.folio}.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo actualizar la etiqueta.');
     }
   };
 
@@ -540,6 +562,11 @@ export default function PedidosComandasPage() {
                             <span className="rounded bg-[#FFF5E0] px-2 py-0.5 font-semibold text-[#8C4300]">
                               {PAYMENT_STATUS_LABELS[order.paymentStatus]}
                             </span>
+                            {order.tag && (
+                              <span className="rounded bg-[#F3E8FF] px-2 py-0.5 font-bold text-[#6B21A8]">
+                                #{order.tag}
+                              </span>
+                            )}
                           </div>
                           {order.customer && (
                             <p className="mt-1 text-xs text-[#48606A]">
@@ -593,6 +620,54 @@ export default function PedidosComandasPage() {
                         <span className="rounded bg-[#FFF5E0] px-2 py-0.5 font-semibold text-[#8C4300]">
                           {PAYMENT_STATUS_LABELS[selectedOrder.paymentStatus]}
                         </span>
+                        {selectedOrder.tag && (
+                          <span className="rounded bg-[#F3E8FF] px-2 py-0.5 font-bold text-[#6B21A8]">
+                            #{selectedOrder.tag}
+                          </span>
+                        )}
+                      </div>
+                      {/* Etiqueta rápida del pedido */}
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-[#48606A]">Etiqueta:</span>
+                        {['VIP', 'Cumpleaños', 'Sin picante', 'Para llevar rápido'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => void handleUpdateOrderTag(preset)}
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              selectedOrder.tag === preset
+                                ? 'bg-[#6B21A8] text-white'
+                                : 'border border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A] hover:bg-white'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                        <input
+                          type="text"
+                          value={editTagInput}
+                          onChange={(e) => setEditTagInput(e.target.value)}
+                          placeholder="Otra etiqueta..."
+                          className="h-7 w-28 rounded-lg border border-[#DFE5E8] bg-white px-2 text-[11px]"
+                        />
+                        {editTagInput.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => void handleUpdateOrderTag(editTagInput.trim())}
+                            className="h-7 rounded-lg bg-[#6B21A8] px-2 text-[10px] font-bold text-white"
+                          >
+                            Aplicar
+                          </button>
+                        )}
+                        {selectedOrder.tag && (
+                          <button
+                            type="button"
+                            onClick={() => void handleUpdateOrderTag(null)}
+                            className="text-[10px] font-bold text-[#9B1C1C] hover:underline"
+                          >
+                            Quitar
+                          </button>
+                        )}
                       </div>
                       {selectedOrder.customer && (
                         <p className="mt-1 text-xs text-[#48606A]">
@@ -1172,6 +1247,29 @@ export default function PedidosComandasPage() {
                   />
                 </div>
               )}
+
+              <div>
+                <label className="block text-xs font-bold">Etiqueta de venta (opcional)</label>
+                <input
+                  type="text"
+                  value={newOrderTag}
+                  onChange={(e) => setNewOrderTag(e.target.value)}
+                  placeholder="Ej. VIP, Cumpleaños, Sin picante..."
+                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                />
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {['VIP', 'Cumpleaños', 'Sin picante', 'Para llevar rápido'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setNewOrderTag(preset)}
+                      className="rounded-full border border-[#DFE5E8] bg-[#F6F7F9] px-2 py-0.5 text-[11px] font-semibold text-[#48606A] hover:bg-white"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button

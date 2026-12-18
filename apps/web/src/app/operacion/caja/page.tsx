@@ -91,6 +91,7 @@ export default function CajaVentasPage() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [paymentLines, setPaymentLines] = useState<PaymentDraftLine[]>([]);
   const [extraDiscountMxn, setExtraDiscountMxn] = useState('');
+  const [selectedPartialItemIds, setSelectedPartialItemIds] = useState<string[]>([]);
 
   // Ticket y reembolso
   const [activeTicket, setActiveTicket] = useState<SaleTicketView | null>(null);
@@ -227,10 +228,13 @@ export default function CajaVentasPage() {
   useEffect(() => {
     if (!selectedOrder) {
       setPaymentLines([]);
+      setSelectedPartialItemIds([]);
       return;
     }
     const bal = getOrderBalanceCents(selectedOrder);
     setExtraDiscountMxn('');
+    setSelectedPartialItemIds([]);
+    setSelectedCustomerId('');
     setPaymentLines(
       bal > 0
         ? [
@@ -735,17 +739,28 @@ export default function CajaVentasPage() {
                     </div>
                   ) : (
                     <form onSubmit={(e) => void handlePayOrder(e)} className="space-y-4">
-                      {/* Vincular cliente para acumular puntos automáticamente */}
-                      {loyaltyConfig?.enabled && (
-                        <div className="space-y-1.5 rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <label
-                              htmlFor="cash-loyalty-customer"
-                              className="text-xs font-bold text-[#134B9A]"
-                            >
-                              Cliente para acumular puntos (cada ${loyaltyConfig.pesosPerPoint} MXN = 1 pt)
-                            </label>
-                            {selectedCustomerId && (
+                      {/* Vincular cliente (puntos + descuento automático del cliente) */}
+                      <div className="space-y-1.5 rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor="cash-loyalty-customer"
+                            className="text-xs font-bold text-[#134B9A]"
+                          >
+                            Cliente (puntos{loyaltyConfig?.enabled ? ` · cada $${loyaltyConfig.pesosPerPoint} MXN = 1 pt` : ''} y descuento automático)
+                          </label>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(() => {
+                              const cust = customers.find((c) => c.id === selectedCustomerId);
+                              if (!cust || !(cust.autoDiscountPercent && cust.autoDiscountPercent > 0)) {
+                                return null;
+                              }
+                              return (
+                                <span className="rounded bg-[#E6F6EC] px-2 py-0.5 font-mono text-[11px] font-bold text-[#0F6E3A]">
+                                  Desc. auto {cust.autoDiscountPercent}% aplicado
+                                </span>
+                              );
+                            })()}
+                            {selectedCustomerId && loyaltyConfig?.enabled && (
                               <span className="rounded bg-[#E8F7F0] px-2 py-0.5 font-mono text-[11px] font-bold text-[#0B6640]">
                                 +
                                 {Math.floor(
@@ -755,21 +770,149 @@ export default function CajaVentasPage() {
                               </span>
                             )}
                           </div>
-                          <select
-                            id="cash-loyalty-customer"
-                            value={selectedCustomerId}
-                            onChange={(e) => setSelectedCustomerId(e.target.value)}
-                            className="h-9 w-full rounded-lg border border-[#B5D1FB] bg-white px-2.5 text-xs font-semibold text-[#162A32]"
-                          >
-                            <option value="">Sin cliente (no acumular puntos)</option>
-                            {customers.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name} {c.phone ? `(${c.phone})` : ''} — {c.pointsBalance} pts
-                              </option>
-                            ))}
-                          </select>
                         </div>
-                      )}
+                        <select
+                          id="cash-loyalty-customer"
+                          value={selectedCustomerId}
+                          onChange={(e) => {
+                            const cid = e.target.value;
+                            setSelectedCustomerId(cid);
+                            const cust = customers.find((c) => c.id === cid);
+                            const baseBal = getOrderBalanceCents(selectedOrder);
+                            if (cust?.autoDiscountPercent && cust.autoDiscountPercent > 0) {
+                              const discCents = Math.round(
+                                (baseBal * cust.autoDiscountPercent) / 100,
+                              );
+                              const netCents = Math.max(0, baseBal - discCents);
+                              setExtraDiscountMxn(centsToInput(discCents));
+                              setPaymentLines([
+                                {
+                                  id: `line-${Date.now()}`,
+                                  method: paymentLines[0]?.method ?? 'efectivo',
+                                  amountMxn: centsToInput(netCents),
+                                  tenderedMxn: centsToInput(netCents),
+                                  tipMxn: paymentLines[0]?.tipMxn ?? '0.00',
+                                  externalReference: paymentLines[0]?.externalReference ?? '',
+                                },
+                              ]);
+                              setNotice(
+                                `Descuento automático del ${cust.autoDiscountPercent}% aplicado por cliente ${cust.name} (-${formatMxn(discCents)}).`,
+                              );
+                            } else {
+                              setExtraDiscountMxn('');
+                              setPaymentLines([
+                                {
+                                  id: `line-${Date.now()}`,
+                                  method: paymentLines[0]?.method ?? 'efectivo',
+                                  amountMxn: centsToInput(baseBal),
+                                  tenderedMxn: centsToInput(baseBal),
+                                  tipMxn: paymentLines[0]?.tipMxn ?? '0.00',
+                                  externalReference: paymentLines[0]?.externalReference ?? '',
+                                },
+                              ]);
+                            }
+                          }}
+                          className="h-9 w-full rounded-lg border border-[#B5D1FB] bg-white px-2.5 text-xs font-semibold text-[#162A32]"
+                        >
+                          <option value="">Sin cliente</option>
+                          {customers.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} {c.phone ? `(${c.phone})` : ''} — {c.pointsBalance} pts
+                              {(c.autoDiscountPercent ?? 0) > 0
+                                ? ` · Desc. auto ${c.autoDiscountPercent}%`
+                                : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Cierre parcial por productos específicos */}
+                      {(() => {
+                        const activeItems = selectedOrder.items.filter(
+                          (i) => i.elaborationStatus !== 'cancelado',
+                        );
+                        if (activeItems.length === 0) return null;
+                        const selectedSumCents = activeItems
+                          .filter((i) => selectedPartialItemIds.includes(i.id))
+                          .reduce((acc, i) => acc + i.unitPriceCents * i.quantity, 0);
+                        return (
+                          <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-[#FAFBFD] p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="text-xs font-bold text-[#162A32]">
+                                  Cierre parcial por productos
+                                </div>
+                                <div className="text-[11px] text-[#48606A]">
+                                  Marca solo los productos a cobrar ahora sin cerrar toda la cuenta.
+                                </div>
+                              </div>
+                              {selectedSumCents > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const capped = Math.min(
+                                      selectedOrderBalanceCents,
+                                      selectedSumCents,
+                                    );
+                                    setPaymentLines([
+                                      {
+                                        id: `line-${Date.now()}`,
+                                        method: paymentLines[0]?.method ?? 'efectivo',
+                                        amountMxn: centsToInput(capped),
+                                        tenderedMxn: centsToInput(capped),
+                                        tipMxn: '0.00',
+                                        externalReference: '',
+                                      },
+                                    ]);
+                                    setNotice(
+                                      `Monto parcial cargado por ${formatMxn(capped)} (${selectedPartialItemIds.length} producto(s)). La cuenta permanecerá abierta por el saldo restante.`,
+                                    );
+                                  }}
+                                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#BD400D] px-2.5 text-[11px] font-bold text-white"
+                                >
+                                  Cobrar seleccionados ({formatMxn(selectedSumCents)})
+                                </button>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                              {activeItems.map((item) => {
+                                const checked = selectedPartialItemIds.includes(item.id);
+                                return (
+                                  <label
+                                    key={item.id}
+                                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                                      checked
+                                        ? 'border-[#BD400D] bg-[#FFF4EE]'
+                                        : 'border-[#DFE5E8] bg-white'
+                                    }`}
+                                  >
+                                    <span className="flex items-center gap-2">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() =>
+                                          setSelectedPartialItemIds((prev) =>
+                                            prev.includes(item.id)
+                                              ? prev.filter((id) => id !== item.id)
+                                              : [...prev, item.id],
+                                          )
+                                        }
+                                        className="h-3.5 w-3.5 accent-[#BD400D]"
+                                      />
+                                      <span className="font-semibold text-[#162A32]">
+                                        {item.quantity}x {item.name}
+                                      </span>
+                                    </span>
+                                    <span className="font-mono text-[11px] font-bold text-[#103D40]">
+                                      {formatMxn(item.unitPriceCents * item.quantity)}
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Descuento adicional previo al cobro */}
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F6F7F9] p-3">

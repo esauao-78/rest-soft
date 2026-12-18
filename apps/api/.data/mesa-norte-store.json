@@ -1,0 +1,3113 @@
+{
+  "organizations": [
+    {
+      "id": "org-brisa",
+      "externalOrgId": "clerk_org_brisa_del_puerto",
+      "name": "Brisa del Puerto",
+      "slug": "brisa-del-puerto",
+      "timezone": "America/Mazatlan"
+    },
+    {
+      "id": "org-faro",
+      "externalOrgId": "clerk_org_mariscos_el_faro",
+      "name": "Mariscos El Faro",
+      "slug": "mariscos-el-faro",
+      "timezone": "America/Mazatlan"
+    }
+  ],
+  "users": [
+    {
+      "id": "user-ana",
+      "email": "ana@brisadelpuerto.mx",
+      "fullName": "Ana Beltrán"
+    },
+    {
+      "id": "user-roberto",
+      "email": "roberto@brisadelpuerto.mx",
+      "fullName": "Roberto Tirado"
+    },
+    {
+      "id": "user-carlos",
+      "email": "carlos@brisadelpuerto.mx",
+      "fullName": "Carlos Vega"
+    },
+    {
+      "id": "user-luis",
+      "email": "luis@elfaro.mx",
+      "fullName": "Luis Osuna"
+    },
+    {
+      "id": "user-elena",
+      "email": "elena@elfaro.mx",
+      "fullName": "Elena Quintero"
+    }
+  ],
+  "branches": [
+    {
+      "id": "branch-brisa-centro",
+      "organizationId": "org-brisa",
+      "name": "Sucursal Centro",
+      "city": "Mazatlán, Sinaloa",
+      "timezone": "America/Mazatlan",
+      "scheduleSummary": "Lun–Dom 12:00–23:00"
+    },
+    {
+      "id": "branch-brisa-dorada",
+      "organizationId": "org-brisa",
+      "name": "Sucursal Zona Dorada",
+      "city": "Mazatlán, Sinaloa",
+      "timezone": "America/Mazatlan",
+      "scheduleSummary": "Lun–Dom 13:00–23:30"
+    },
+    {
+      "id": "branch-faro-malecon",
+      "organizationId": "org-faro",
+      "name": "Sucursal Malecón",
+      "city": "Mazatlán, Sinaloa",
+      "timezone": "America/Mazatlan",
+      "scheduleSummary": "Mar–Dom 11:00–21:00"
+    }
+  ],
+  "memberships": [
+    {
+      "membershipId": "mem-ana",
+      "organizationId": "org-brisa",
+      "userId": "user-ana",
+      "email": "ana@brisadelpuerto.mx",
+      "fullName": "Ana Beltrán",
+      "role": "owner",
+      "status": "active",
+      "branchIds": [
+        "branch-brisa-centro",
+        "branch-brisa-dorada"
+      ],
+      "revokedAt": null
+    },
+    {
+      "membershipId": "mem-roberto",
+      "organizationId": "org-brisa",
+      "userId": "user-roberto",
+      "email": "roberto@brisadelpuerto.mx",
+      "fullName": "Roberto Tirado",
+      "role": "manager",
+      "status": "active",
+      "branchIds": [
+        "branch-brisa-centro",
+        "branch-brisa-dorada"
+      ],
+      "revokedAt": null
+    },
+    {
+      "membershipId": "mem-carlos",
+      "organizationId": "org-brisa",
+      "userId": "user-carlos",
+      "email": "carlos@brisadelpuerto.mx",
+      "fullName": "Carlos Vega",
+      "role": "waiter",
+      "status": "active",
+      "branchIds": [
+        "branch-brisa-centro",
+        "branch-brisa-dorada"
+      ],
+      "revokedAt": null
+    },
+    {
+      "membershipId": "mem-luis",
+      "organizationId": "org-faro",
+      "userId": "user-luis",
+      "email": "luis@elfaro.mx",
+      "fullName": "Luis Osuna",
+      "role": "owner",
+      "status": "active",
+      "branchIds": [
+        "branch-faro-malecon"
+      ],
+      "revokedAt": null
+    },
+    {
+      "membershipId": "mem-elena",
+      "organizationId": "org-faro",
+      "userId": "user-elena",
+      "email": "elena@elfaro.mx",
+      "fullName": "Elena Quintero",
+      "role": "waiter",
+      "status": "active",
+      "branchIds": [
+        "branch-faro-malecon"
+      ],
+      "revokedAt": null
+    }
+  ],
+  "invitations": [],
+  "floorsByBranch": {
+    "branch-brisa-centro": {
+      "version": 1,
+      "branch": {
+        "id": "branch-brisa-centro",
+        "organizationName": "Brisa del Puerto",
+        "branchName": "Sucursal Centro",
+        "city": "Mazatlán, Sinaloa",
+        "timezone": "America/Mazatlan",
+        "shiftLabel": "Turno vespertino",
+        "cashRegisterOpen": false,
+        "isDemo": false
+      },
+      "areas": [
+        {
+          "id": "salon",
+          "name": "Salón",
+          "sortOrder": 1
+        },
+        {
+          "id": "terraza",
+          "name": "Terraza",
+          "sortOrder": 2
+        },
+        {
+          "id": "sala-vip-mxt9lvhg",
+          "name": "sala vip",
+          "sortOrder": 3
+        }
+      ],
+      "catalog": [
+        {
+          "id": "prod-california",
+          "name": "California",
+          "category": "Sushi y Rollos",
+          "priceCents": 15000,
+          "description": "Rollo clásico de surimi, pepino, aguacate y queso crema.",
+          "variants": [
+            {
+              "id": "var-cal-nat",
+              "name": "Natural",
+              "priceDeltaCents": 0
+            },
+            {
+              "id": "var-cal-emp",
+              "name": "Empanizado",
+              "priceDeltaCents": 1500
+            }
+          ],
+          "modifierGroups": [
+            {
+              "id": "grp-cal-extras",
+              "name": "Extras opcionales (máx. 2)",
+              "required": false,
+              "minSelect": 0,
+              "maxSelect": 2,
+              "options": [
+                {
+                  "id": "opt-queso-extra",
+                  "name": "Queso crema extra",
+                  "priceCents": 1500,
+                  "available": true
+                },
+                {
+                  "id": "opt-aguacate-extra",
+                  "name": "Aguacate extra",
+                  "priceCents": 1500,
+                  "available": true
+                },
+                {
+                  "id": "opt-tampico",
+                  "name": "Tampico encima",
+                  "priceCents": 2000,
+                  "available": true
+                },
+                {
+                  "id": "opt-sin-aguacate",
+                  "name": "Sin aguacate",
+                  "priceCents": 0,
+                  "available": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "prod-rollo-pacifico",
+          "name": "Rollo Pacífico",
+          "category": "Sushi y Rollos",
+          "priceCents": 17500,
+          "description": "Camarón empanizado, tampico y salsa de anguila.",
+          "variants": [],
+          "modifierGroups": [
+            {
+              "id": "grp-pac-salsa",
+              "name": "Salsa obligatoria",
+              "required": true,
+              "minSelect": 1,
+              "maxSelect": 1,
+              "options": [
+                {
+                  "id": "opt-salsa-anguila",
+                  "name": "Salsa de anguila",
+                  "priceCents": 0,
+                  "available": true
+                },
+                {
+                  "id": "opt-salsa-chipotle",
+                  "name": "Aderezo chipotle",
+                  "priceCents": 0,
+                  "available": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "prod-aguachile-verde",
+          "name": "Aguachile Verde",
+          "category": "Mariscos",
+          "priceCents": 19500,
+          "description": "Camarón fresco curtido en limón, chile serrano, pepino y cebolla morada.",
+          "variants": [
+            {
+              "id": "var-ag-med",
+              "name": "Media orden",
+              "priceDeltaCents": -4000
+            },
+            {
+              "id": "var-ag-com",
+              "name": "Orden completa",
+              "priceDeltaCents": 0
+            }
+          ],
+          "modifierGroups": [
+            {
+              "id": "grp-ag-picante",
+              "name": "Nivel de picante",
+              "required": true,
+              "minSelect": 1,
+              "maxSelect": 1,
+              "options": [
+                {
+                  "id": "opt-pic-suave",
+                  "name": "Suave",
+                  "priceCents": 0,
+                  "available": true
+                },
+                {
+                  "id": "opt-pic-medio",
+                  "name": "Medio",
+                  "priceCents": 0,
+                  "available": true
+                },
+                {
+                  "id": "opt-pic-bravo",
+                  "name": "Muy picoso",
+                  "priceCents": 0,
+                  "available": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "prod-tacos-gobernador",
+          "name": "Tacos Gobernador",
+          "category": "Mariscos",
+          "priceCents": 14500,
+          "description": "Orden de 2 tacos dorados de camarón guisado con queso fundido.",
+          "variants": [],
+          "modifierGroups": []
+        },
+        {
+          "id": "prod-refresco",
+          "name": "Refresco",
+          "category": "Bebidas",
+          "priceCents": 3500,
+          "description": "Lata o botella de 355 ml bien fría.",
+          "variants": [],
+          "modifierGroups": []
+        },
+        {
+          "id": "prod-combo-puerto",
+          "name": "Combo Brisa del Puerto",
+          "category": "Combos",
+          "priceCents": 17500,
+          "description": "Incluye 1 Rollo California + 1 Refresco frío (ahorro de $10).",
+          "variants": [],
+          "modifierGroups": []
+        }
+      ],
+      "waiters": [
+        "Carlos Vega",
+        "Roberto Tirado",
+        "Ana Beltrán"
+      ],
+      "coupons": [
+        {
+          "code": "BRISA10",
+          "label": "Cupón BRISA10 (10%)",
+          "description": "10% de descuento.",
+          "percent": 10
+        },
+        {
+          "code": "MAZATLAN50",
+          "label": "Cupón MAZATLAN50 (-$50)",
+          "description": "$50.00 MXN directo.",
+          "fixedCents": 5000
+        },
+        {
+          "code": "VIP15",
+          "label": "Cupón VIP15 (15%)",
+          "description": "15% cliente frecuente.",
+          "percent": 15
+        }
+      ],
+      "promotions": [
+        {
+          "id": "promo-hora-feliz",
+          "label": "Hora Feliz (-15%)",
+          "description": "15% vespertino.",
+          "percent": 15
+        },
+        {
+          "id": "promo-cumpleanero",
+          "label": "Cortesía Cumpleañero (-$100)",
+          "description": "$100.00 de cortesía.",
+          "fixedCents": 10000
+        }
+      ],
+      "tables": [
+        {
+          "id": "brisa-centro-mesa-1",
+          "number": 1,
+          "areaId": "salon",
+          "capacity": 4,
+          "shape": "square",
+          "size": "mediana",
+          "gridCol": 1,
+          "gridRow": 1,
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        },
+        {
+          "id": "brisa-centro-mesa-2",
+          "number": 2,
+          "areaId": "salon",
+          "capacity": 4,
+          "shape": "square",
+          "size": "mediana",
+          "gridCol": 2,
+          "gridRow": 1,
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        },
+        {
+          "id": "brisa-centro-mesa-3",
+          "number": 3,
+          "areaId": "salon",
+          "capacity": 4,
+          "shape": "square",
+          "size": "mediana",
+          "gridCol": 1,
+          "gridRow": 2,
+          "status": "ocupada",
+          "guests": 2,
+          "waiterName": "Carlos Vega",
+          "elapsedMinutes": 28,
+          "orderItems": [
+            {
+              "id": "bc-m3-1",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "",
+              "isDraft": true
+            },
+            {
+              "id": "bc-m3-2",
+              "productId": "prod-california",
+              "name": "California",
+              "unitPriceCents": 15000,
+              "quantity": 1,
+              "note": "Sin aguacate",
+              "isDraft": true
+            },
+            {
+              "id": "bc-m3-3",
+              "productId": "prod-refresco",
+              "name": "Refresco",
+              "unitPriceCents": 3500,
+              "quantity": 1,
+              "note": "Con hielo",
+              "isDraft": true
+            }
+          ],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        },
+        {
+          "id": "brisa-centro-mesa-4",
+          "number": 4,
+          "areaId": "salon",
+          "capacity": 6,
+          "shape": "round",
+          "size": "grande",
+          "gridCol": 4,
+          "gridRow": 1,
+          "status": "reservada",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": {
+            "guestName": "Familia Lizárraga",
+            "timeLabel": "19:30",
+            "partySize": 5
+          },
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        },
+        {
+          "id": "brisa-centro-mesa-5",
+          "number": 5,
+          "areaId": "terraza",
+          "capacity": 4,
+          "shape": "round",
+          "size": "mediana",
+          "gridCol": 1,
+          "gridRow": 1,
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        },
+        {
+          "id": "mesa-6-1797615093863",
+          "number": 6,
+          "areaId": "sala-vip-mxt9lvhg",
+          "capacity": 4,
+          "shape": "square",
+          "size": "mediana",
+          "gridCol": 1,
+          "gridRow": 1,
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-18T17:31:40.221Z"
+        },
+        {
+          "id": "mesa-7-1797615113841",
+          "number": 7,
+          "areaId": "sala-vip-mxt9lvhg",
+          "capacity": 4,
+          "shape": "square",
+          "size": "mediana",
+          "gridCol": 2,
+          "gridRow": 1,
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-18T17:31:53.841Z"
+        }
+      ]
+    },
+    "branch-brisa-dorada": {
+      "version": 1,
+      "branch": {
+        "id": "branch-brisa-dorada",
+        "organizationName": "Brisa del Puerto",
+        "branchName": "Sucursal Zona Dorada",
+        "city": "Mazatlán, Sinaloa",
+        "timezone": "America/Mazatlan",
+        "shiftLabel": "Turno vespertino",
+        "cashRegisterOpen": false,
+        "isDemo": false
+      },
+      "areas": [
+        {
+          "id": "salon-dorada",
+          "name": "Salón Zona Dorada",
+          "sortOrder": 1
+        },
+        {
+          "id": "palapa",
+          "name": "Palapa",
+          "sortOrder": 2
+        }
+      ],
+      "catalog": [
+        {
+          "id": "prod-california",
+          "name": "California",
+          "category": "Sushi y Rollos",
+          "priceCents": 15000
+        },
+        {
+          "id": "prod-rollo-pacifico",
+          "name": "Rollo Pacífico",
+          "category": "Sushi y Rollos",
+          "priceCents": 17500
+        },
+        {
+          "id": "prod-aguachile-verde",
+          "name": "Aguachile Verde",
+          "category": "Mariscos",
+          "priceCents": 19500
+        },
+        {
+          "id": "prod-ceviche-mazatleco",
+          "name": "Ceviche Mazatleco",
+          "category": "Mariscos",
+          "priceCents": 18500
+        },
+        {
+          "id": "prod-tacos-gobernador",
+          "name": "Tacos Gobernador",
+          "category": "Mariscos",
+          "priceCents": 14500
+        },
+        {
+          "id": "prod-tostada-atun",
+          "name": "Tostada de Atún",
+          "category": "Mariscos",
+          "priceCents": 12000
+        },
+        {
+          "id": "prod-camarones-zarandeados",
+          "name": "Camarones Zarandeados",
+          "category": "Mariscos",
+          "priceCents": 26000
+        },
+        {
+          "id": "prod-refresco",
+          "name": "Refresco",
+          "category": "Bebidas",
+          "priceCents": 3500
+        },
+        {
+          "id": "prod-limonada-mineral",
+          "name": "Limonada Mineral",
+          "category": "Bebidas",
+          "priceCents": 4500
+        },
+        {
+          "id": "prod-agua-horchata",
+          "name": "Agua de Horchata",
+          "category": "Bebidas",
+          "priceCents": 4000
+        }
+      ],
+      "waiters": [
+        "Carlos Vega",
+        "Roberto Tirado"
+      ],
+      "coupons": [
+        {
+          "code": "BRISA10",
+          "label": "Cupón BRISA10 (10%)",
+          "description": "10% de descuento.",
+          "percent": 10
+        },
+        {
+          "code": "MAZATLAN50",
+          "label": "Cupón MAZATLAN50 (-$50)",
+          "description": "$50.00 MXN directo.",
+          "fixedCents": 5000
+        },
+        {
+          "code": "VIP15",
+          "label": "Cupón VIP15 (15%)",
+          "description": "15% cliente frecuente.",
+          "percent": 15
+        }
+      ],
+      "promotions": [
+        {
+          "id": "promo-hora-feliz",
+          "label": "Hora Feliz (-15%)",
+          "description": "15% vespertino.",
+          "percent": 15
+        },
+        {
+          "id": "promo-cumpleanero",
+          "label": "Cortesía Cumpleañero (-$100)",
+          "description": "$100.00 de cortesía.",
+          "fixedCents": 10000
+        }
+      ],
+      "tables": [
+        {
+          "id": "brisa-dorada-mesa-1",
+          "number": 1,
+          "areaId": "salon-dorada",
+          "capacity": 4,
+          "shape": "round",
+          "size": "mediana",
+          "gridCol": 1,
+          "gridRow": 1,
+          "status": "ocupada",
+          "guests": 4,
+          "waiterName": "Carlos Vega",
+          "elapsedMinutes": 15,
+          "orderItems": [
+            {
+              "id": "bd-m1-1",
+              "productId": "prod-camarones-zarandeados",
+              "name": "Camarones Zarandeados",
+              "unitPriceCents": 26000,
+              "quantity": 1,
+              "note": "",
+              "isDraft": true
+            },
+            {
+              "id": "bd-m1-2",
+              "productId": "prod-agua-horchata",
+              "name": "Agua de Horchata",
+              "unitPriceCents": 4000,
+              "quantity": 4,
+              "note": "",
+              "isDraft": true
+            }
+          ],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        },
+        {
+          "id": "brisa-dorada-mesa-2",
+          "number": 2,
+          "areaId": "salon-dorada",
+          "capacity": 4,
+          "shape": "square",
+          "size": "mediana",
+          "gridCol": 2,
+          "gridRow": 1,
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        },
+        {
+          "id": "brisa-dorada-mesa-3",
+          "number": 3,
+          "areaId": "palapa",
+          "capacity": 6,
+          "shape": "round",
+          "size": "grande",
+          "gridCol": 1,
+          "gridRow": 1,
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        }
+      ]
+    },
+    "branch-faro-malecon": {
+      "version": 1,
+      "branch": {
+        "id": "branch-faro-malecon",
+        "organizationName": "Mariscos El Faro",
+        "branchName": "Sucursal Malecón",
+        "city": "Mazatlán, Sinaloa",
+        "timezone": "America/Mazatlan",
+        "shiftLabel": "Turno único",
+        "cashRegisterOpen": false,
+        "isDemo": false
+      },
+      "areas": [
+        {
+          "id": "salon-faro",
+          "name": "Salón Malecón",
+          "sortOrder": 1
+        }
+      ],
+      "catalog": [
+        {
+          "id": "faro-aguachile-negro",
+          "name": "Aguachile Negro del Faro",
+          "category": "Mariscos",
+          "priceCents": 24000
+        },
+        {
+          "id": "faro-coctel-camaron",
+          "name": "Cóctel de Camarón Grande",
+          "category": "Mariscos",
+          "priceCents": 21000
+        },
+        {
+          "id": "faro-pescado-zarandeado",
+          "name": "Pescado Zarandeado",
+          "category": "Mariscos",
+          "priceCents": 32000
+        },
+        {
+          "id": "faro-refresco",
+          "name": "Refresco",
+          "category": "Bebidas",
+          "priceCents": 3500
+        },
+        {
+          "id": "faro-cerveza",
+          "name": "Cerveza Pacífico",
+          "category": "Bebidas",
+          "priceCents": 5500
+        }
+      ],
+      "waiters": [
+        "Elena Quintero",
+        "Luis Osuna"
+      ],
+      "coupons": [],
+      "promotions": [],
+      "tables": [
+        {
+          "id": "faro-mesa-1",
+          "number": 1,
+          "areaId": "salon-faro",
+          "capacity": 4,
+          "shape": "square",
+          "size": "mediana",
+          "gridCol": 1,
+          "gridRow": 1,
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        },
+        {
+          "id": "faro-mesa-2",
+          "number": 2,
+          "areaId": "salon-faro",
+          "capacity": 4,
+          "shape": "square",
+          "size": "mediana",
+          "gridCol": 2,
+          "gridRow": 1,
+          "status": "libre",
+          "guests": 0,
+          "waiterName": null,
+          "elapsedMinutes": null,
+          "orderItems": [],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        },
+        {
+          "id": "faro-mesa-3",
+          "number": 3,
+          "areaId": "salon-faro",
+          "capacity": 4,
+          "shape": "round",
+          "size": "mediana",
+          "gridCol": 4,
+          "gridRow": 1,
+          "status": "ocupada",
+          "guests": 2,
+          "waiterName": "Elena Quintero",
+          "elapsedMinutes": 12,
+          "orderItems": [
+            {
+              "id": "faro-m3-1",
+              "productId": "faro-aguachile-negro",
+              "name": "Aguachile Negro del Faro",
+              "unitPriceCents": 24000,
+              "quantity": 1,
+              "note": "Extra limón",
+              "isDraft": true
+            }
+          ],
+          "discountCents": 0,
+          "tipCents": 0,
+          "reservation": null,
+          "updatedAt": "2026-12-16T23:30:00.000Z"
+        }
+      ]
+    }
+  },
+  "onboardingByOrg": {
+    "org-brisa": {
+      "organizationId": "org-brisa",
+      "currentStep": 2,
+      "completedSteps": [
+        1
+      ],
+      "businessName": "Brisa del Puerto",
+      "city": "Mazatlán, Sinaloa",
+      "timezone": "America/Mazatlan",
+      "openTime": "12:00",
+      "closeTime": "23:00",
+      "workDays": [
+        "Lun",
+        "Mar",
+        "Mié",
+        "Jue",
+        "Vie",
+        "Sáb",
+        "Dom"
+      ],
+      "completedAt": null,
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    },
+    "org-faro": {
+      "organizationId": "org-faro",
+      "currentStep": 4,
+      "completedSteps": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "businessName": "Mariscos El Faro",
+      "city": "Mazatlán, Sinaloa",
+      "timezone": "America/Mazatlan",
+      "openTime": "11:00",
+      "closeTime": "21:00",
+      "workDays": [
+        "Mar",
+        "Mié",
+        "Jue",
+        "Vie",
+        "Sáb",
+        "Dom"
+      ],
+      "completedAt": "2026-12-16T23:30:00.000Z",
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
+  "categoriesByOrg": {
+    "org-brisa": [
+      {
+        "id": "cat-sushi",
+        "name": "Sushi y Rollos",
+        "sortOrder": 1,
+        "active": true
+      },
+      {
+        "id": "cat-mariscos",
+        "name": "Mariscos",
+        "sortOrder": 2,
+        "active": true
+      },
+      {
+        "id": "cat-bebidas",
+        "name": "Bebidas",
+        "sortOrder": 3,
+        "active": true
+      },
+      {
+        "id": "cat-combos",
+        "name": "Combos",
+        "sortOrder": 4,
+        "active": true
+      }
+    ],
+    "org-faro": [
+      {
+        "id": "cat-faro-mariscos",
+        "name": "Mariscos",
+        "sortOrder": 1,
+        "active": true
+      },
+      {
+        "id": "cat-faro-bebidas",
+        "name": "Bebidas",
+        "sortOrder": 2,
+        "active": true
+      }
+    ]
+  },
+  "productsByOrg": {
+    "org-brisa": [
+      {
+        "id": "prod-california",
+        "sku": "SUS-001",
+        "name": "California",
+        "categoryId": "cat-sushi",
+        "basePriceCents": 15000,
+        "costCents": 4800,
+        "costMode": "manual",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "mesa",
+            "priceCents": 15000
+          },
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "domicilio",
+            "priceCents": 19500
+          },
+          {
+            "branchId": "branch-brisa-dorada",
+            "channel": "mesa",
+            "priceCents": 16000
+          },
+          {
+            "branchId": "branch-brisa-dorada",
+            "channel": "domicilio",
+            "priceCents": 20800
+          }
+        ],
+        "description": "Rollo clásico de surimi, pepino, aguacate y queso crema.",
+        "imageUrl": null,
+        "prepTimeMinutes": 12,
+        "platformMarkupPercent": 30,
+        "allowSellAlone": true,
+        "onlineVisibility": "by_category",
+        "trackStock": false,
+        "sellWithoutStock": true,
+        "isCombo": false,
+        "comboItems": [],
+        "isFavorite": true,
+        "available": true,
+        "prepAreaId": "prep-brisa-barra-fria",
+        "variants": [
+          {
+            "id": "var-cal-nat",
+            "name": "Natural",
+            "priceDeltaCents": 0
+          },
+          {
+            "id": "var-cal-emp",
+            "name": "Empanizado",
+            "priceDeltaCents": 1500
+          }
+        ],
+        "modifierGroups": [
+          {
+            "id": "grp-cal-extras",
+            "name": "Extras opcionales (máx. 2)",
+            "required": false,
+            "minSelect": 0,
+            "maxSelect": 2,
+            "options": [
+              {
+                "id": "opt-queso-extra",
+                "name": "Queso crema extra",
+                "priceCents": 1500,
+                "available": true
+              },
+              {
+                "id": "opt-aguacate-extra",
+                "name": "Aguacate extra",
+                "priceCents": 1500,
+                "available": true
+              },
+              {
+                "id": "opt-tampico",
+                "name": "Tampico encima",
+                "priceCents": 2000,
+                "available": true
+              },
+              {
+                "id": "opt-sin-aguacate",
+                "name": "Sin aguacate",
+                "priceCents": 0,
+                "available": true
+              }
+            ]
+          }
+        ],
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "prod-rollo-pacifico",
+        "sku": "SUS-002",
+        "name": "Rollo Pacífico",
+        "categoryId": "cat-sushi",
+        "basePriceCents": 17500,
+        "costCents": 5600,
+        "costMode": "manual",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "domicilio",
+            "priceCents": 22800
+          }
+        ],
+        "description": "Camarón empanizado, tampico y salsa de anguila.",
+        "imageUrl": null,
+        "prepTimeMinutes": 15,
+        "platformMarkupPercent": 30,
+        "allowSellAlone": true,
+        "onlineVisibility": "by_category",
+        "trackStock": false,
+        "sellWithoutStock": true,
+        "isCombo": false,
+        "comboItems": [],
+        "isFavorite": true,
+        "available": true,
+        "prepAreaId": "prep-brisa-barra-fria",
+        "variants": [],
+        "modifierGroups": [
+          {
+            "id": "grp-pac-salsa",
+            "name": "Salsa obligatoria",
+            "required": true,
+            "minSelect": 1,
+            "maxSelect": 1,
+            "options": [
+              {
+                "id": "opt-salsa-anguila",
+                "name": "Salsa de anguila",
+                "priceCents": 0,
+                "available": true
+              },
+              {
+                "id": "opt-salsa-chipotle",
+                "name": "Aderezo chipotle",
+                "priceCents": 0,
+                "available": true
+              }
+            ]
+          }
+        ],
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "prod-aguachile-verde",
+        "sku": "MAR-001",
+        "name": "Aguachile Verde",
+        "categoryId": "cat-mariscos",
+        "basePriceCents": 19500,
+        "costCents": 6800,
+        "costMode": "manual",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "domicilio",
+            "priceCents": 25400
+          }
+        ],
+        "description": "Camarón fresco curtido en limón, chile serrano, pepino y cebolla morada.",
+        "imageUrl": null,
+        "prepTimeMinutes": 10,
+        "platformMarkupPercent": 30,
+        "allowSellAlone": true,
+        "onlineVisibility": "by_category",
+        "trackStock": false,
+        "sellWithoutStock": true,
+        "isCombo": false,
+        "comboItems": [],
+        "isFavorite": true,
+        "available": true,
+        "prepAreaId": "prep-brisa-barra-fria",
+        "variants": [
+          {
+            "id": "var-ag-med",
+            "name": "Media orden",
+            "priceDeltaCents": -4000
+          },
+          {
+            "id": "var-ag-com",
+            "name": "Orden completa",
+            "priceDeltaCents": 0
+          }
+        ],
+        "modifierGroups": [
+          {
+            "id": "grp-ag-picante",
+            "name": "Nivel de picante",
+            "required": true,
+            "minSelect": 1,
+            "maxSelect": 1,
+            "options": [
+              {
+                "id": "opt-pic-suave",
+                "name": "Suave",
+                "priceCents": 0,
+                "available": true
+              },
+              {
+                "id": "opt-pic-medio",
+                "name": "Medio",
+                "priceCents": 0,
+                "available": true
+              },
+              {
+                "id": "opt-pic-bravo",
+                "name": "Muy picoso",
+                "priceCents": 0,
+                "available": true
+              }
+            ]
+          }
+        ],
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "prod-tacos-gobernador",
+        "sku": "MAR-002",
+        "name": "Tacos Gobernador",
+        "categoryId": "cat-mariscos",
+        "basePriceCents": 14500,
+        "costCents": 4500,
+        "costMode": "manual",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "domicilio",
+            "priceCents": 18900
+          }
+        ],
+        "description": "Orden de 2 tacos dorados de camarón guisado con queso fundido.",
+        "imageUrl": null,
+        "prepTimeMinutes": 14,
+        "platformMarkupPercent": 30,
+        "allowSellAlone": true,
+        "onlineVisibility": "by_category",
+        "trackStock": false,
+        "sellWithoutStock": true,
+        "isCombo": false,
+        "comboItems": [],
+        "isFavorite": false,
+        "available": true,
+        "prepAreaId": "prep-brisa-cocina",
+        "variants": [],
+        "modifierGroups": [],
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "prod-refresco",
+        "sku": "BEB-001",
+        "name": "Refresco",
+        "categoryId": "cat-bebidas",
+        "basePriceCents": 3500,
+        "costCents": 1200,
+        "costMode": "manual",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "domicilio",
+            "priceCents": 4600
+          }
+        ],
+        "description": "Lata o botella de 355 ml bien fría.",
+        "imageUrl": null,
+        "prepTimeMinutes": 2,
+        "platformMarkupPercent": 30,
+        "allowSellAlone": true,
+        "onlineVisibility": "by_category",
+        "trackStock": true,
+        "sellWithoutStock": false,
+        "isCombo": false,
+        "comboItems": [],
+        "isFavorite": true,
+        "available": true,
+        "prepAreaId": "prep-brisa-bebidas",
+        "variants": [],
+        "modifierGroups": [],
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "prod-combo-puerto",
+        "sku": "CMB-001",
+        "name": "Combo Brisa del Puerto",
+        "categoryId": "cat-combos",
+        "basePriceCents": 17500,
+        "costCents": null,
+        "costMode": "auto_recipe",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-brisa-centro",
+            "channel": "domicilio",
+            "priceCents": 22800
+          }
+        ],
+        "description": "Incluye 1 Rollo California + 1 Refresco frío (ahorro de $10).",
+        "imageUrl": null,
+        "prepTimeMinutes": 12,
+        "platformMarkupPercent": 30,
+        "allowSellAlone": true,
+        "onlineVisibility": "visible",
+        "trackStock": false,
+        "sellWithoutStock": true,
+        "isCombo": true,
+        "comboItems": [
+          "1× California",
+          "1× Refresco 355 ml"
+        ],
+        "isFavorite": true,
+        "available": true,
+        "prepAreaId": "prep-brisa-barra-fria",
+        "variants": [],
+        "modifierGroups": [],
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ],
+    "org-faro": [
+      {
+        "id": "faro-aguachile-negro",
+        "sku": "FARO-001",
+        "name": "Aguachile Negro del Faro",
+        "categoryId": "cat-faro-mariscos",
+        "basePriceCents": 24000,
+        "costCents": 8200,
+        "costMode": "manual",
+        "branchChannelPrices": [
+          {
+            "branchId": "branch-faro-malecon",
+            "channel": "domicilio",
+            "priceCents": 31200
+          }
+        ],
+        "description": "Receta de la casa con salsa negra y camarón cristal.",
+        "imageUrl": null,
+        "prepTimeMinutes": 11,
+        "platformMarkupPercent": 30,
+        "allowSellAlone": true,
+        "onlineVisibility": "by_category",
+        "trackStock": false,
+        "sellWithoutStock": true,
+        "isCombo": false,
+        "comboItems": [],
+        "isFavorite": true,
+        "available": true,
+        "prepAreaId": "prep-faro-cocina",
+        "variants": [],
+        "modifierGroups": [],
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ]
+  },
+  "modifierTemplatesByOrg": {
+    "org-brisa": [
+      {
+        "id": "tpl-proteina",
+        "name": "Proteína",
+        "required": false,
+        "minSelect": 0,
+        "maxSelect": 3,
+        "options": [
+          {
+            "id": "tpl-opt-camaron",
+            "name": "Camarón",
+            "priceCents": 3400,
+            "available": true
+          },
+          {
+            "id": "tpl-opt-pulpo",
+            "name": "Pulpo",
+            "priceCents": 3000,
+            "available": true
+          },
+          {
+            "id": "tpl-opt-res",
+            "name": "Res",
+            "priceCents": 2500,
+            "available": true
+          }
+        ]
+      },
+      {
+        "id": "tpl-extras-sushi",
+        "name": "Extras Sushi",
+        "required": false,
+        "minSelect": 0,
+        "maxSelect": 2,
+        "options": [
+          {
+            "id": "tpl-opt-queso",
+            "name": "Queso crema extra",
+            "priceCents": 1500,
+            "available": true
+          },
+          {
+            "id": "tpl-opt-aguacate",
+            "name": "Aguacate extra",
+            "priceCents": 1500,
+            "available": true
+          },
+          {
+            "id": "tpl-opt-tampico",
+            "name": "Tampico encima",
+            "priceCents": 2000,
+            "available": true
+          },
+          {
+            "id": "tpl-opt-sin-aguacate",
+            "name": "Sin aguacate",
+            "priceCents": 0,
+            "available": true
+          }
+        ]
+      }
+    ],
+    "org-faro": [
+      {
+        "id": "tpl-faro-picante",
+        "name": "Nivel de picante",
+        "required": true,
+        "minSelect": 1,
+        "maxSelect": 1,
+        "options": [
+          {
+            "id": "tpl-faro-suave",
+            "name": "Suave",
+            "priceCents": 0,
+            "available": true
+          },
+          {
+            "id": "tpl-faro-medio",
+            "name": "Medio",
+            "priceCents": 0,
+            "available": true
+          },
+          {
+            "id": "tpl-faro-bravo",
+            "name": "Muy picoso",
+            "priceCents": 0,
+            "available": true
+          }
+        ]
+      }
+    ]
+  },
+  "configByBranch": {
+    "branch-brisa-centro": {
+      "branchId": "branch-brisa-centro",
+      "registers": [
+        {
+          "id": "reg-brisa-centro-1",
+          "branchId": "branch-brisa-centro",
+          "name": "Caja Principal Salón",
+          "active": true
+        },
+        {
+          "id": "reg-brisa-centro-2",
+          "branchId": "branch-brisa-centro",
+          "name": "Caja Terraza",
+          "active": true
+        }
+      ],
+      "shifts": [
+        {
+          "id": "shift-bc-1",
+          "branchId": "branch-brisa-centro",
+          "name": "Turno Matutino",
+          "startTime": "12:00",
+          "endTime": "17:00"
+        },
+        {
+          "id": "shift-bc-2",
+          "branchId": "branch-brisa-centro",
+          "name": "Turno Vespertino",
+          "startTime": "17:00",
+          "endTime": "23:00"
+        }
+      ],
+      "prepAreas": [
+        {
+          "id": "prep-brisa-barra-fria",
+          "branchId": "branch-brisa-centro",
+          "name": "Barra Fría / Sushi",
+          "kind": "cocina"
+        },
+        {
+          "id": "prep-brisa-cocina",
+          "branchId": "branch-brisa-centro",
+          "name": "Cocina Caliente",
+          "kind": "cocina"
+        },
+        {
+          "id": "prep-brisa-bebidas",
+          "branchId": "branch-brisa-centro",
+          "name": "Barra de Bebidas",
+          "kind": "barra"
+        }
+      ]
+    },
+    "branch-brisa-dorada": {
+      "branchId": "branch-brisa-dorada",
+      "registers": [
+        {
+          "id": "reg-brisa-dorada-1",
+          "branchId": "branch-brisa-dorada",
+          "name": "Caja Zona Dorada",
+          "active": true
+        }
+      ],
+      "shifts": [
+        {
+          "id": "shift-bd-1",
+          "branchId": "branch-brisa-dorada",
+          "name": "Turno Vespertino",
+          "startTime": "13:00",
+          "endTime": "23:30"
+        }
+      ],
+      "prepAreas": [
+        {
+          "id": "prep-bd-cocina",
+          "branchId": "branch-brisa-dorada",
+          "name": "Cocina y Parrilla",
+          "kind": "cocina"
+        },
+        {
+          "id": "prep-bd-barra",
+          "branchId": "branch-brisa-dorada",
+          "name": "Barra Zona Dorada",
+          "kind": "barra"
+        }
+      ]
+    },
+    "branch-faro-malecon": {
+      "branchId": "branch-faro-malecon",
+      "registers": [
+        {
+          "id": "reg-faro-1",
+          "branchId": "branch-faro-malecon",
+          "name": "Caja Malecón",
+          "active": true
+        }
+      ],
+      "shifts": [
+        {
+          "id": "shift-faro-1",
+          "branchId": "branch-faro-malecon",
+          "name": "Turno Único",
+          "startTime": "11:00",
+          "endTime": "21:00"
+        }
+      ],
+      "prepAreas": [
+        {
+          "id": "prep-faro-cocina",
+          "branchId": "branch-faro-malecon",
+          "name": "Cocina El Faro",
+          "kind": "cocina"
+        }
+      ]
+    }
+  },
+  "ordersByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "ord-brisa-m3",
+        "folio": "BP-0001",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "channel": "mesa",
+        "tableId": "brisa-centro-mesa-3",
+        "tableNumber": 3,
+        "guests": 2,
+        "waiterName": "Carlos Vega",
+        "customer": null,
+        "version": 1,
+        "elaborationStatus": "borrador",
+        "paymentStatus": "pendiente",
+        "roundsSent": 0,
+        "items": [
+          {
+            "id": "bc-m3-1",
+            "productId": "prod-california",
+            "name": "California",
+            "unitPriceCents": 15000,
+            "quantity": 1,
+            "note": "",
+            "prepAreaName": "Barra Fría / Sushi",
+            "isDraft": true,
+            "roundNumber": null,
+            "elaborationStatus": "borrador",
+            "sentAt": null,
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          },
+          {
+            "id": "bc-m3-2",
+            "productId": "prod-california",
+            "name": "California",
+            "unitPriceCents": 15000,
+            "quantity": 1,
+            "note": "Sin aguacate",
+            "prepAreaName": "Barra Fría / Sushi",
+            "isDraft": true,
+            "roundNumber": null,
+            "elaborationStatus": "borrador",
+            "sentAt": null,
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          },
+          {
+            "id": "bc-m3-3",
+            "productId": "prod-refresco",
+            "name": "Refresco",
+            "unitPriceCents": 3500,
+            "quantity": 1,
+            "note": "Con hielo",
+            "prepAreaName": "Barra de Bebidas",
+            "isDraft": true,
+            "roundNumber": null,
+            "elaborationStatus": "borrador",
+            "sentAt": null,
+            "canceledAt": null,
+            "cancelReason": null,
+            "canceledBy": null
+          }
+        ],
+        "kitchenTickets": [],
+        "corrections": [],
+        "discountCents": 0,
+        "createdAt": "2026-12-16T23:30:00.000Z",
+        "updatedAt": "2026-12-18T17:31:53.837Z"
+      }
+    ]
+  },
+  "idempotencyStore": {
+    "org-faro::inventory.purchase.branch-faro-malecon::pur-FAC-2026-01-ing-mxtanbpi-1797617047975": {
+      "requestHash": "3f4e9f929506884d952a916afb74abeefe5aa2b57e17923bb1b29b5dfb99878f",
+      "response": {
+        "purchase": {
+          "id": "pur-mxtarzcg",
+          "organizationId": "org-faro",
+          "branchId": "branch-faro-malecon",
+          "type": "compra",
+          "supplierId": "sup-mxtar5uf",
+          "supplierName": "Toyo Foods",
+          "invoiceRef": "FAC-2026-01",
+          "items": [
+            {
+              "ingredientId": "ing-mxtanbpi",
+              "ingredientName": "aceite ajonjoli",
+              "quantityInput": 100,
+              "unit": "ml",
+              "quantityBase": 100,
+              "unitCostPerMajorCents": 20000,
+              "lineTotalCents": 2000
+            }
+          ],
+          "totalCents": 2000,
+          "paidCents": 0,
+          "createdBy": "Luis Osuna",
+          "createdAt": "2026-12-18T18:04:07.984Z"
+        },
+        "supplierBalanceCents": 2000
+      }
+    },
+    "org-faro::inventory.purchase.branch-faro-malecon::pur-FAC-2026-01-ing-mxtanbpi-1797617082814": {
+      "requestHash": "a0e999c18256d744b01a3cf922336af84c3c47869fecb7c09b10b377da9d06a3",
+      "response": {
+        "purchase": {
+          "id": "pur-mxtasq85",
+          "organizationId": "org-faro",
+          "branchId": "branch-faro-malecon",
+          "type": "devolucion",
+          "supplierId": "sup-mxtar5uf",
+          "supplierName": "Toyo Foods",
+          "invoiceRef": "FAC-2026-01",
+          "items": [
+            {
+              "ingredientId": "ing-mxtanbpi",
+              "ingredientName": "aceite ajonjoli",
+              "quantityInput": 100,
+              "unit": "ml",
+              "quantityBase": 100,
+              "unitCostPerMajorCents": 20000,
+              "lineTotalCents": 2000
+            }
+          ],
+          "totalCents": 2000,
+          "paidCents": 0,
+          "createdBy": "Luis Osuna",
+          "createdAt": "2026-12-18T18:04:42.821Z"
+        },
+        "supplierBalanceCents": 0
+      }
+    },
+    "org-faro::inventory.purchase.branch-faro-malecon::pur-FAC-2026-01-ing-mxtao26c-1797617112126": {
+      "requestHash": "036f3985ff63ec451dc62fac4c45cc5a9b2563dfc0adbb3fcaab79c883ea5253",
+      "response": {
+        "purchase": {
+          "id": "pur-mxtatcua",
+          "organizationId": "org-faro",
+          "branchId": "branch-faro-malecon",
+          "type": "devolucion",
+          "supplierId": "sup-mxtar5uf",
+          "supplierName": "Toyo Foods",
+          "invoiceRef": "FAC-2026-01",
+          "items": [
+            {
+              "ingredientId": "ing-mxtao26c",
+              "ingredientName": "arroz sushi",
+              "quantityInput": 20,
+              "unit": "kg",
+              "quantityBase": 20000,
+              "unitCostPerMajorCents": 4500,
+              "lineTotalCents": 90000
+            }
+          ],
+          "totalCents": 90000,
+          "paidCents": 0,
+          "createdBy": "Luis Osuna",
+          "createdAt": "2026-12-18T18:05:12.130Z"
+        },
+        "supplierBalanceCents": 0
+      }
+    },
+    "org-faro::inventory.purchase.branch-faro-malecon::pur-FAC-2026-01-ing-mxtao26c-1797617122671": {
+      "requestHash": "b6e06358e728d19e2fcb04ca43c0df6fb11542b50703570959ee65f03931889d",
+      "response": {
+        "purchase": {
+          "id": "pur-mxtatkz6",
+          "organizationId": "org-faro",
+          "branchId": "branch-faro-malecon",
+          "type": "compra",
+          "supplierId": "sup-mxtar5uf",
+          "supplierName": "Toyo Foods",
+          "invoiceRef": "FAC-2026-01",
+          "items": [
+            {
+              "ingredientId": "ing-mxtao26c",
+              "ingredientName": "arroz sushi",
+              "quantityInput": 20,
+              "unit": "kg",
+              "quantityBase": 20000,
+              "unitCostPerMajorCents": 4500,
+              "lineTotalCents": 90000
+            }
+          ],
+          "totalCents": 90000,
+          "paidCents": 0,
+          "createdBy": "Luis Osuna",
+          "createdAt": "2026-12-18T18:05:22.674Z"
+        },
+        "supplierBalanceCents": 90000
+      }
+    },
+    "org-faro::inventory.purchase.branch-faro-malecon::pur-FAC-2026-01-ing-mxtao26c-1797632879422": {
+      "requestHash": "cf8db00438434ae6789e447e66e017a3d5b5a71b3d190af4cac20b8493fb5469",
+      "response": {
+        "purchase": {
+          "id": "pur-mxtk7azi",
+          "organizationId": "org-faro",
+          "branchId": "branch-faro-malecon",
+          "type": "compra",
+          "supplierId": "sup-mxtar5uf",
+          "supplierName": "Toyo Foods",
+          "invoiceRef": "FAC-2026-01",
+          "items": [
+            {
+              "ingredientId": "ing-mxtao26c",
+              "ingredientName": "arroz sushi",
+              "quantityInput": 10,
+              "unit": "kg",
+              "quantityBase": 10000,
+              "unitCostPerMajorCents": 4500,
+              "lineTotalCents": 45000
+            }
+          ],
+          "totalCents": 45000,
+          "paidCents": 0,
+          "createdBy": "Luis Osuna",
+          "createdAt": "2026-12-18T22:27:59.454Z"
+        },
+        "supplierBalanceCents": 135000
+      }
+    }
+  },
+  "kdsTicketsByBranch": {},
+  "notificationsByBranch": {},
+  "cashSessionsByBranch": {},
+  "paymentsByBranch": {},
+  "refundsByBranch": {},
+  "printPairingsByBranch": {},
+  "printersByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "prn-brisa-caja-80",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "name": "Caja Principal 80mm",
+        "destination": "caja",
+        "paperWidthMm": 80,
+        "copies": 1,
+        "physicalModel": "Epson TM-T20III (pendiente verificación física)",
+        "connectionMode": "windows_spooler",
+        "portOrQueue": "USB001",
+        "allowed": true,
+        "connected": true,
+        "hardwareVerified": false,
+        "verifiedNotes": "Modelo objetivo para pruebas con impresora física en sucursal.",
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "prn-brisa-cocina-80",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "name": "Cocina Caliente / Sushi 80mm",
+        "destination": "cocina",
+        "paperWidthMm": 80,
+        "copies": 2,
+        "physicalModel": "Star TSP143III (pendiente verificación física)",
+        "connectionMode": "tcp_raw",
+        "portOrQueue": "192.168.1.51:9100",
+        "allowed": true,
+        "connected": true,
+        "hardwareVerified": false,
+        "verifiedNotes": "Configurada con 2 copias (estación + pase).",
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "prn-brisa-barra-58",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "name": "Barra Bebidas 58mm",
+        "destination": "barra",
+        "paperWidthMm": 58,
+        "copies": 1,
+        "physicalModel": "Xprinter XP-58IIH (pendiente verificación física)",
+        "connectionMode": "windows_spooler",
+        "portOrQueue": "USB002",
+        "allowed": true,
+        "connected": true,
+        "hardwareVerified": false,
+        "verifiedNotes": "Plantilla compacta de 32 columnas (58 mm).",
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ]
+  },
+  "printJobsByBranch": {},
+  "contingencyPolicyByBranch": {
+    "branch-brisa-centro": {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "authorizedCashDeviceId": "CAJA-WIN-PRINCIPAL",
+      "authorizedCashDeviceLabel": "PC Caja Principal (Windows)",
+      "allowOnlyCashWhenOffline": true,
+      "blockCardSimulationWhenOffline": true,
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
+  "ingredientsByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "ing-arroz-sushi",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "sku": "ING-ARR-01",
+        "name": "Arroz para sushi",
+        "baseUnit": "g",
+        "onHandBaseQty": 1000,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 300,
+        "avgCostPerMajorUnitCents": 4500,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "ing-camaron-fresco",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "sku": "ING-CAM-01",
+        "name": "Camarón fresco de Mazatlán",
+        "baseUnit": "g",
+        "onHandBaseQty": 2000,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 500,
+        "avgCostPerMajorUnitCents": 26000,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "ing-alga-nori",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "sku": "ING-NOR-01",
+        "name": "Alga Nori",
+        "baseUnit": "pza",
+        "onHandBaseQty": 25,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 8,
+        "avgCostPerMajorUnitCents": 400,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "ing-refresco-lata",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "sku": "ING-REF-01",
+        "name": "Refresco embotellado 355 ml",
+        "baseUnit": "pza",
+        "onHandBaseQty": 24,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 6,
+        "avgCostPerMajorUnitCents": 1400,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ],
+    "branch-brisa-dorada": [
+      {
+        "id": "ing-arroz-sushi-dorada",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-dorada",
+        "sku": "ING-ARR-01",
+        "name": "Arroz para sushi",
+        "baseUnit": "g",
+        "onHandBaseQty": 500,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 300,
+        "avgCostPerMajorUnitCents": 4500,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ],
+    "branch-faro-malecon": [
+      {
+        "id": "ing-mxtanbpi",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "sku": "ING-001",
+        "name": "aceite ajonjoli",
+        "baseUnit": "ml",
+        "onHandBaseQty": 100,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 10,
+        "avgCostPerMajorUnitCents": 60000,
+        "updatedAt": "2026-12-18T18:04:42.821Z"
+      },
+      {
+        "id": "ing-mxtao26c",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "sku": "ING-002",
+        "name": "arroz sushi",
+        "baseUnit": "g",
+        "onHandBaseQty": 30000,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 3000,
+        "avgCostPerMajorUnitCents": 4500,
+        "updatedAt": "2026-12-18T22:27:59.454Z"
+      },
+      {
+        "id": "ing-mxtapyhj",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "sku": "ING-003",
+        "name": "algas",
+        "baseUnit": "pza",
+        "onHandBaseQty": 100,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 20,
+        "avgCostPerMajorUnitCents": 200,
+        "updatedAt": "2026-12-18T18:02:33.559Z"
+      },
+      {
+        "id": "ing-mxtk9asi",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "sku": "ING-004",
+        "name": "Pepino",
+        "category": "Vegetales",
+        "baseUnit": "g",
+        "onHandBaseQty": 3000,
+        "reservedBaseQty": 0,
+        "minStockBaseQty": 300,
+        "wastePercent": 20,
+        "avgCostPerMajorUnitCents": 2500,
+        "updatedAt": "2026-12-18T22:29:32.514Z"
+      }
+    ]
+  },
+  "subRecipesByOrg": {
+    "org-brisa": [
+      {
+        "id": "sub-arroz-sazonado",
+        "organizationId": "org-brisa",
+        "name": "Arroz sazonado para rollos",
+        "yieldBaseQty": 1000,
+        "yieldUnit": "g",
+        "yieldPercent": 100,
+        "lines": [
+          {
+            "kind": "ingredient",
+            "refId": "ing-arroz-sushi",
+            "quantityBase": 1000
+          }
+        ],
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ]
+  },
+  "productRecipesByOrg": {
+    "org-brisa": [
+      {
+        "productId": "prod-california",
+        "organizationId": "org-brisa",
+        "requiresPreparation": true,
+        "yieldPercent": 100,
+        "lines": [
+          {
+            "kind": "ingredient",
+            "refId": "ing-arroz-sushi",
+            "quantityBase": 150
+          }
+        ],
+        "computedCostCents": 675,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "productId": "prod-refresco",
+        "organizationId": "org-brisa",
+        "requiresPreparation": false,
+        "yieldPercent": 100,
+        "lines": [
+          {
+            "kind": "ingredient",
+            "refId": "ing-refresco-lata",
+            "quantityBase": 1
+          }
+        ],
+        "computedCostCents": 1400,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ],
+    "org-faro": [
+      {
+        "productId": "recipe-mxtbs111",
+        "organizationId": "org-faro",
+        "recipeName": "Camaroncito hot",
+        "requiresPreparation": true,
+        "yieldPercent": 100,
+        "lines": [
+          {
+            "kind": "ingredient",
+            "refId": "ing-mxtao26c",
+            "quantityBase": 100
+          },
+          {
+            "kind": "ingredient",
+            "refId": "ing-mxtapyhj",
+            "quantityBase": 1
+          }
+        ],
+        "computedCostCents": 650,
+        "updatedAt": "2026-12-18T18:32:09.781Z"
+      }
+    ]
+  },
+  "suppliersByOrg": {
+    "org-brisa": [
+      {
+        "id": "sup-mar-tierra",
+        "organizationId": "org-brisa",
+        "name": "Distribuidora Mar y Tierra Mazatlán",
+        "rfc": "DMT190412AB3",
+        "phone": "669-912-3456",
+        "email": "ventas@marytierramazatlan.mx",
+        "balanceCents": 0,
+        "active": true,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ],
+    "org-faro": [
+      {
+        "id": "sup-mxtar5uf",
+        "organizationId": "org-faro",
+        "name": "Toyo Foods",
+        "rfc": "",
+        "phone": "6691220288",
+        "email": "",
+        "balanceCents": 135000,
+        "active": true,
+        "updatedAt": "2026-12-18T22:27:59.454Z"
+      }
+    ]
+  },
+  "purchasesByBranch": {
+    "branch-faro-malecon": [
+      {
+        "id": "pur-mxtk7azi",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "type": "compra",
+        "supplierId": "sup-mxtar5uf",
+        "supplierName": "Toyo Foods",
+        "invoiceRef": "FAC-2026-01",
+        "items": [
+          {
+            "ingredientId": "ing-mxtao26c",
+            "ingredientName": "arroz sushi",
+            "quantityInput": 10,
+            "unit": "kg",
+            "quantityBase": 10000,
+            "unitCostPerMajorCents": 4500,
+            "lineTotalCents": 45000
+          }
+        ],
+        "totalCents": 45000,
+        "paidCents": 0,
+        "createdBy": "Luis Osuna",
+        "createdAt": "2026-12-18T22:27:59.454Z"
+      },
+      {
+        "id": "pur-mxtatkz6",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "type": "compra",
+        "supplierId": "sup-mxtar5uf",
+        "supplierName": "Toyo Foods",
+        "invoiceRef": "FAC-2026-01",
+        "items": [
+          {
+            "ingredientId": "ing-mxtao26c",
+            "ingredientName": "arroz sushi",
+            "quantityInput": 20,
+            "unit": "kg",
+            "quantityBase": 20000,
+            "unitCostPerMajorCents": 4500,
+            "lineTotalCents": 90000
+          }
+        ],
+        "totalCents": 90000,
+        "paidCents": 0,
+        "createdBy": "Luis Osuna",
+        "createdAt": "2026-12-18T18:05:22.674Z"
+      },
+      {
+        "id": "pur-mxtatcua",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "type": "devolucion",
+        "supplierId": "sup-mxtar5uf",
+        "supplierName": "Toyo Foods",
+        "invoiceRef": "FAC-2026-01",
+        "items": [
+          {
+            "ingredientId": "ing-mxtao26c",
+            "ingredientName": "arroz sushi",
+            "quantityInput": 20,
+            "unit": "kg",
+            "quantityBase": 20000,
+            "unitCostPerMajorCents": 4500,
+            "lineTotalCents": 90000
+          }
+        ],
+        "totalCents": 90000,
+        "paidCents": 0,
+        "createdBy": "Luis Osuna",
+        "createdAt": "2026-12-18T18:05:12.130Z"
+      },
+      {
+        "id": "pur-mxtasq85",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "type": "devolucion",
+        "supplierId": "sup-mxtar5uf",
+        "supplierName": "Toyo Foods",
+        "invoiceRef": "FAC-2026-01",
+        "items": [
+          {
+            "ingredientId": "ing-mxtanbpi",
+            "ingredientName": "aceite ajonjoli",
+            "quantityInput": 100,
+            "unit": "ml",
+            "quantityBase": 100,
+            "unitCostPerMajorCents": 20000,
+            "lineTotalCents": 2000
+          }
+        ],
+        "totalCents": 2000,
+        "paidCents": 0,
+        "createdBy": "Luis Osuna",
+        "createdAt": "2026-12-18T18:04:42.821Z"
+      },
+      {
+        "id": "pur-mxtarzcg",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "type": "compra",
+        "supplierId": "sup-mxtar5uf",
+        "supplierName": "Toyo Foods",
+        "invoiceRef": "FAC-2026-01",
+        "items": [
+          {
+            "ingredientId": "ing-mxtanbpi",
+            "ingredientName": "aceite ajonjoli",
+            "quantityInput": 100,
+            "unit": "ml",
+            "quantityBase": 100,
+            "unitCostPerMajorCents": 20000,
+            "lineTotalCents": 2000
+          }
+        ],
+        "totalCents": 2000,
+        "paidCents": 0,
+        "createdBy": "Luis Osuna",
+        "createdAt": "2026-12-18T18:04:07.984Z"
+      }
+    ]
+  },
+  "transfersByOrg": {},
+  "inventoryMovementsByBranch": {
+    "branch-faro-malecon": [
+      {
+        "id": "imov-mxtk7azi-2v14",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "ingredientId": "ing-mxtao26c",
+        "ingredientName": "arroz sushi",
+        "type": "compra",
+        "deltaOnHandBase": 10000,
+        "deltaReservedBase": 0,
+        "unitCostPerMajorCents": 4500,
+        "reference": "FAC-2026-01",
+        "reason": "Compra con Toyo Foods",
+        "createdBy": "Luis Osuna",
+        "createdAt": "2026-12-18T22:27:59.454Z"
+      },
+      {
+        "id": "imov-mxtatkz6-l3bq",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "ingredientId": "ing-mxtao26c",
+        "ingredientName": "arroz sushi",
+        "type": "compra",
+        "deltaOnHandBase": 20000,
+        "deltaReservedBase": 0,
+        "unitCostPerMajorCents": 4500,
+        "reference": "FAC-2026-01",
+        "reason": "Compra con Toyo Foods",
+        "createdBy": "Luis Osuna",
+        "createdAt": "2026-12-18T18:05:22.674Z"
+      },
+      {
+        "id": "imov-mxtatcua-1d1d",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "ingredientId": "ing-mxtao26c",
+        "ingredientName": "arroz sushi",
+        "type": "devolucion_proveedor",
+        "deltaOnHandBase": -20000,
+        "deltaReservedBase": 0,
+        "unitCostPerMajorCents": 4500,
+        "reference": "FAC-2026-01",
+        "reason": "Devolución con Toyo Foods",
+        "createdBy": "Luis Osuna",
+        "createdAt": "2026-12-18T18:05:12.130Z"
+      },
+      {
+        "id": "imov-mxtasq85-wczk",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "ingredientId": "ing-mxtanbpi",
+        "ingredientName": "aceite ajonjoli",
+        "type": "devolucion_proveedor",
+        "deltaOnHandBase": -100,
+        "deltaReservedBase": 0,
+        "unitCostPerMajorCents": 20000,
+        "reference": "FAC-2026-01",
+        "reason": "Devolución con Toyo Foods",
+        "createdBy": "Luis Osuna",
+        "createdAt": "2026-12-18T18:04:42.821Z"
+      },
+      {
+        "id": "imov-mxtarzcg-gild",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "ingredientId": "ing-mxtanbpi",
+        "ingredientName": "aceite ajonjoli",
+        "type": "compra",
+        "deltaOnHandBase": 100,
+        "deltaReservedBase": 0,
+        "unitCostPerMajorCents": 20000,
+        "reference": "FAC-2026-01",
+        "reason": "Compra con Toyo Foods",
+        "createdBy": "Luis Osuna",
+        "createdAt": "2026-12-18T18:04:07.984Z"
+      }
+    ]
+  },
+  "processedInventoryEventKeys": {
+    "org-faro::branch-faro-malecon::evt-demo-1-cancel_before_prep": {
+      "skippedNoRecipe": true
+    },
+    "org-faro::branch-faro-malecon::evt-demo-1-deliver_consume": {
+      "skippedNoRecipe": true
+    },
+    "org-faro::branch-faro-malecon::evt-demo-1-confirm_reserve": {
+      "skippedNoRecipe": true
+    },
+    "org-faro::branch-faro-malecon::evt-demo-1-start_preparation_consume": {
+      "skippedNoRecipe": true
+    },
+    "org-faro::branch-faro-malecon::evt-demo-1-cancel_after_prep-merma": {
+      "skippedNoRecipe": true
+    },
+    "org-faro::branch-faro-malecon::evt-demo-1-cancel_after_prep-recuperacion": {
+      "skippedNoRecipe": true
+    }
+  },
+  "bankAccountsByOrg": {
+    "org-brisa": [
+      {
+        "id": "bank-brisa-bbva",
+        "organizationId": "org-brisa",
+        "name": "BBVA Cuenta Operativa",
+        "bankName": "BBVA México",
+        "last4": "4821",
+        "balanceCents": 5000000,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "bank-brisa-boveda",
+        "organizationId": "org-brisa",
+        "name": "Bóveda Efectivo Sucursal",
+        "bankName": "Efectivo Interno",
+        "last4": "0001",
+        "balanceCents": 1500000,
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ]
+  },
+  "expensesByBranch": {},
+  "arApByBranch": {},
+  "bankMovementsByOrg": {},
+  "customersByOrg": {
+    "org-brisa": [
+      {
+        "id": "cust-valeria",
+        "organizationId": "org-brisa",
+        "name": "Valeria Lizárraga",
+        "phone": "669-145-8821",
+        "email": "valeria@mazatlan.mx",
+        "group": "vip",
+        "visitsCount": 12,
+        "lastPurchaseAt": "2026-12-16T23:30:00.000Z",
+        "preferences": "Prefiere terraza, sin aguacate en California.",
+        "creditLimitCents": 200000,
+        "creditBalanceCents": 0,
+        "pointsBalance": 150,
+        "assignedCoupons": [
+          "VIP15"
+        ],
+        "consentEmail": true,
+        "consentWhatsapp": true,
+        "consentSms": false,
+        "unsubscribed": false,
+        "unsubscribedAt": null,
+        "createdAt": "2026-12-16T23:30:00.000Z",
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      },
+      {
+        "id": "cust-diego",
+        "organizationId": "org-brisa",
+        "name": "Diego Osuna",
+        "phone": "669-221-0098",
+        "email": "diego@ejemplo.mx",
+        "group": "frecuente",
+        "visitsCount": 5,
+        "lastPurchaseAt": "2026-12-16T23:30:00.000Z",
+        "preferences": "Aguachile muy picoso.",
+        "creditLimitCents": 0,
+        "creditBalanceCents": 0,
+        "pointsBalance": 60,
+        "assignedCoupons": [
+          "BRISA10"
+        ],
+        "consentEmail": true,
+        "consentWhatsapp": true,
+        "consentSms": true,
+        "unsubscribed": false,
+        "unsubscribedAt": null,
+        "createdAt": "2026-12-16T23:30:00.000Z",
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ]
+  },
+  "loyaltyConfigByOrg": {
+    "org-brisa": {
+      "organizationId": "org-brisa",
+      "enabled": true,
+      "pesosPerPoint": 10,
+      "rewards": [
+        {
+          "id": "rew-california-100",
+          "name": "1 Sushi California gratis",
+          "pointsCost": 100,
+          "rewardType": "producto_gratis",
+          "productId": "prod-california",
+          "discountCents": 0,
+          "active": true
+        },
+        {
+          "id": "rew-refresco-30",
+          "name": "1 Refresco gratis",
+          "pointsCost": 30,
+          "rewardType": "producto_gratis",
+          "productId": "prod-refresco",
+          "discountCents": 0,
+          "active": true
+        },
+        {
+          "id": "rew-desc-50",
+          "name": "$50.00 MXN de descuento en tu cuenta",
+          "pointsCost": 50,
+          "rewardType": "descuento_fijo",
+          "productId": null,
+          "discountCents": 5000,
+          "active": true
+        }
+      ],
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
+  "loyaltyLedgerByOrg": {},
+  "reservationsByBranch": {},
+  "storefrontByBranch": {
+    "branch-brisa-centro": {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "slug": "brisa-del-puerto",
+      "subdomain": "brisa-del-puerto.mesanorte.mx",
+      "customDomain": null,
+      "customDomainVerified": false,
+      "brandTitle": "Brisa del Puerto · Mazatlán",
+      "scheduleLabel": "Lun–Dom 12:00 a 23:00 (Hora Pacífico)",
+      "allowScheduledOrders": true,
+      "pickupEnabled": true,
+      "deliveryZones": [
+        {
+          "id": "zone-centro",
+          "name": "Centro Histórico y Olas Altas",
+          "zipCodes": [
+            "82000",
+            "82010",
+            "82020"
+          ],
+          "minOrderCents": 15000,
+          "deliveryFeeCents": 3500,
+          "etaMinutes": 30
+        },
+        {
+          "id": "zone-dorada",
+          "name": "Zona Dorada y Malecón",
+          "zipCodes": [
+            "82110",
+            "82112",
+            "82113"
+          ],
+          "minOrderCents": 20000,
+          "deliveryFeeCents": 4500,
+          "etaMinutes": 40
+        }
+      ],
+      "connectors": [
+        {
+          "provider": "uber_direct",
+          "enabled": false,
+          "accessVerified": false,
+          "coverageVerified": false,
+          "authorizedTestsPassed": false,
+          "statusLabel": "Pendiente verificación de acceso, cobertura y pruebas autorizadas"
+        },
+        {
+          "provider": "uber_eats",
+          "enabled": false,
+          "accessVerified": false,
+          "coverageVerified": false,
+          "authorizedTestsPassed": false,
+          "statusLabel": "Pendiente verificación de acceso, cobertura y pruebas autorizadas"
+        },
+        {
+          "provider": "didi_food",
+          "enabled": false,
+          "accessVerified": false,
+          "coverageVerified": false,
+          "authorizedTestsPassed": false,
+          "statusLabel": "Pendiente verificación de acceso, cobertura y pruebas autorizadas"
+        },
+        {
+          "provider": "rappi",
+          "enabled": false,
+          "accessVerified": false,
+          "coverageVerified": false,
+          "authorizedTestsPassed": false,
+          "statusLabel": "Pendiente verificación de acceso, cobertura y pruebas autorizadas"
+        }
+      ],
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
+  "qrSessionsByBranch": {},
+  "driversByBranch": {
+    "branch-brisa-centro": [
+      {
+        "id": "drv-marco",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "name": "Marco Antonio Ríos",
+        "phone": "669-998-4411",
+        "vehicle": "Motocicleta Honda 150 (Caja térmica)",
+        "active": true
+      }
+    ]
+  },
+  "deliveryAssignmentsByBranch": {},
+  "orderTrackingByToken": {},
+  "whatsappConfigByBranch": {
+    "branch-brisa-centro": {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "whatsappProvider": "whatsapp_cloud_api",
+      "llmProvider": "gemini",
+      "phoneNumber": "+52 669 912 0000",
+      "secretFingerprint": "enc:sha256:brisa-demo01",
+      "scheduleLabel": "Lun–Dom 12:00–23:00 (America/Mazatlan)",
+      "personality": "Amable, claro y directo al estilo hospitalario de Mazatlán.",
+      "monthlyBudgetCents": 50000,
+      "spentMonthCents": 0,
+      "dailyMessageLimit": 500,
+      "providerComplianceNotice": "Integración preparada para WhatsApp Cloud API oficial y Evolution API. Verificar licencia Apache-2.0/condiciones y políticas vigentes de Meta antes de distribuir.",
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
+  "whatsappConversationsByBranch": {},
+  "aiUsageMetricsByBranch": {},
+  "processedWhatsappEventIds": {},
+  "merchantPaymentConfigByBranch": {
+    "branch-brisa-centro": {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "provider": "mercadopago",
+      "mode": "sandbox",
+      "merchantAccountId": "mp_acct_brisa_centro_sandbox",
+      "hasAccessToken": true,
+      "accessTokenMasked": "TEST-****-BRISA01",
+      "hasWebhookSecret": true,
+      "webhookSecretMasked": "whsec_****_BRISA",
+      "enabledChannels": [
+        "payment_link",
+        "storefront",
+        "qr_table"
+      ],
+      "physicalTerminalEnabled": false,
+      "terminalModel": "",
+      "terminalContractRef": "",
+      "terminalApiCompatible": false,
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    },
+    "branch-faro-malecon": {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "provider": "mercadopago",
+      "mode": "sandbox",
+      "merchantAccountId": "mp_acct_faro_malecon_sandbox",
+      "hasAccessToken": true,
+      "accessTokenMasked": "TEST-****-FARO01",
+      "hasWebhookSecret": true,
+      "webhookSecretMasked": "whsec_****_FARO",
+      "enabledChannels": [
+        "payment_link",
+        "storefront",
+        "qr_table"
+      ],
+      "physicalTerminalEnabled": false,
+      "terminalModel": "",
+      "terminalContractRef": "",
+      "terminalApiCompatible": false,
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
+  "mpIntentsByBranch": {},
+  "mpWebhookLogsByBranch": {},
+  "processedMpEventIds": {},
+  "cfdiTaxpayerConfigByBranch": {
+    "branch-brisa-centro": {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "pacProvider": "sw_sapien_sandbox",
+      "environment": "sandbox",
+      "fiscalValidationApproved": false,
+      "issuerRfc": "BDP220115MZ1",
+      "issuerLegalName": "BRISA DEL PUERTO MAZATLAN SA DE CV",
+      "issuerRegimenFiscal": "601",
+      "issuerPostalCode": "82000",
+      "csdCertificateSerial": "00001000000512345678",
+      "csdValidFrom": "2025-01-15T00:00:00.000Z",
+      "csdValidUntil": "2029-01-15T00:00:00.000Z",
+      "csdRotationDueAt": "2028-11-15T00:00:00.000Z",
+      "hasCsdEncrypted": true,
+      "hasPacCredentials": true,
+      "pacCredentialsMasked": "pac_sandbox_****_brisa",
+      "selfInvoiceWindowHours": 72,
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    },
+    "branch-faro-malecon": {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "pacProvider": "sw_sapien_sandbox",
+      "environment": "sandbox",
+      "fiscalValidationApproved": false,
+      "issuerRfc": "MEF210810MZ9",
+      "issuerLegalName": "MARISCOS EL FARO SA DE CV",
+      "issuerRegimenFiscal": "601",
+      "issuerPostalCode": "82110",
+      "csdCertificateSerial": "00001000000599887766",
+      "csdValidFrom": "2025-03-01T00:00:00.000Z",
+      "csdValidUntil": "2029-03-01T00:00:00.000Z",
+      "csdRotationDueAt": "2029-01-01T00:00:00.000Z",
+      "hasCsdEncrypted": true,
+      "hasPacCredentials": true,
+      "pacCredentialsMasked": "pac_sandbox_****_faro",
+      "selfInvoiceWindowHours": 72,
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
+  "cfdiInvoicesByOrg": {
+    "org-brisa": [
+      {
+        "id": "cfdi-saas-brisa-001",
+        "organizationId": "org-brisa",
+        "branchId": "branch-brisa-centro",
+        "scope": "saas_to_restaurant",
+        "invoiceKind": "individual",
+        "status": "timbrado",
+        "uuid": "8F12A4C0-9D3E-4B11-9A22-0000SAAS0001",
+        "pacRequestId": "pac-req-saas-brisa-001",
+        "pacProvider": "sw_sapien_sandbox",
+        "series": "SAAS",
+        "folio": "0001",
+        "orderIds": [],
+        "ticketTokens": [],
+        "issuerRfc": "MNO260101SA0",
+        "issuerName": "MESA NORTE TECNOLOGIA SA DE CV",
+        "recipientRfc": "BDP220115MZ1",
+        "recipientName": "BRISA DEL PUERTO MAZATLAN SA DE CV",
+        "recipientPostalCode": "82000",
+        "recipientRegimenFiscal": "601",
+        "usoCfdi": "G03",
+        "currency": "MXN",
+        "paymentForm": "04",
+        "subtotalCents": 79900,
+        "ivaCents": 12784,
+        "totalCents": 92684,
+        "xmlContent": "<cfdi:Comprobante Version=\"4.0\" Serie=\"SAAS\" Folio=\"0001\" Moneda=\"MXN\" SubTotal=\"799.00\" Total=\"926.84\"><cfdi:Emisor Rfc=\"MNO260101SA0\" Nombre=\"MESA NORTE TECNOLOGIA SA DE CV\" RegimenFiscal=\"601\"/><cfdi:Receptor Rfc=\"BDP220115MZ1\" Nombre=\"BRISA DEL PUERTO MAZATLAN SA DE CV\" DomicilioFiscalReceptor=\"82000\" RegimenFiscalReceptor=\"601\" UsoCFDI=\"G03\"/><cfdi:Complemento><tfd:TimbreFiscalDigital Version=\"1.1\" UUID=\"8F12A4C0-9D3E-4B11-9A22-0000SAAS0001\"/></cfdi:Complemento></cfdi:Comprobante>",
+        "pdfSummaryText": "CFDI 4.0 PRUEBAS (SaaS → Restaurante) | UUID: 8F12A4C0-9D3E-4B11-9A22-0000SAAS0001 | Emisor: MESA NORTE TECNOLOGIA SA DE CV | Receptor: BRISA DEL PUERTO MAZATLAN SA DE CV | Total: $926.84 MXN",
+        "substitutesUuid": null,
+        "substitutedByInvoiceId": null,
+        "cancellationReason": null,
+        "cancelledAt": null,
+        "globalPeriodicity": null,
+        "pacAttempts": 1,
+        "lastPacMessage": "Timbrado en entorno de pruebas PAC (Factura de suscripción SaaS).",
+        "issuedAt": "2026-12-16T23:30:00.000Z",
+        "updatedAt": "2026-12-16T23:30:00.000Z"
+      }
+    ]
+  },
+  "pacSandboxIssuedByRequestId": {},
+  "saasPlans": [
+    {
+      "id": "plan-basico-v1",
+      "code": "basico",
+      "version": 1,
+      "name": "Básico",
+      "tagline": "Operación esencial de salón, caja, QR e inventario simple.",
+      "monthlyPricePerBranchCents": 39900,
+      "published": false,
+      "autoOverageEnabled": false,
+      "trialDays": 14,
+      "modules": [
+        "pos_mesas",
+        "caja",
+        "carta_qr",
+        "inventario_simple"
+      ],
+      "quotas": {
+        "aiRunsMonthly": 0,
+        "whatsappMessagesMonthly": 0,
+        "cfdiStampsMonthly": 50
+      },
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    },
+    {
+      "id": "plan-profesional-v1",
+      "code": "profesional",
+      "version": 1,
+      "name": "Profesional",
+      "tagline": "Agrega KDS en vivo, recetas, finanzas, tienda, reservas y CRM.",
+      "monthlyPricePerBranchCents": 79900,
+      "published": false,
+      "autoOverageEnabled": false,
+      "trialDays": 14,
+      "modules": [
+        "pos_mesas",
+        "caja",
+        "carta_qr",
+        "inventario_simple",
+        "kds",
+        "recetas",
+        "finanzas",
+        "tienda",
+        "reservas",
+        "crm"
+      ],
+      "quotas": {
+        "aiRunsMonthly": 0,
+        "whatsappMessagesMonthly": 200,
+        "cfdiStampsMonthly": 300
+      },
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    },
+    {
+      "id": "plan-premium-ia-v1",
+      "code": "premium_ia",
+      "version": 1,
+      "name": "Premium IA",
+      "tagline": "Todo Profesional + WhatsApp y agentes de IA con cuotas configurables.",
+      "monthlyPricePerBranchCents": 149900,
+      "published": false,
+      "autoOverageEnabled": false,
+      "trialDays": 14,
+      "modules": [
+        "pos_mesas",
+        "caja",
+        "carta_qr",
+        "inventario_simple",
+        "kds",
+        "recetas",
+        "finanzas",
+        "tienda",
+        "reservas",
+        "crm",
+        "whatsapp_ia"
+      ],
+      "quotas": {
+        "aiRunsMonthly": 500,
+        "whatsappMessagesMonthly": 2000,
+        "cfdiStampsMonthly": 1000
+      },
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  ],
+  "saasCoupons": [
+    {
+      "code": "LANZAMIENTO20",
+      "label": "20% de descuento de lanzamiento",
+      "percentOff": 20,
+      "active": true
+    },
+    {
+      "code": "MAZATLAN100",
+      "label": "$100.00 MXN de descuento mensual",
+      "fixedOffCents": 10000,
+      "active": true
+    }
+  ],
+  "saasSubscriptionsByOrg": {
+    "org-brisa": {
+      "id": "sub-org-brisa",
+      "organizationId": "org-brisa",
+      "organizationName": "Brisa del Puerto",
+      "planCode": "premium_ia",
+      "planVersionId": "plan-premium-ia-v1",
+      "branchCount": 2,
+      "status": "active",
+      "trialEndsAt": null,
+      "currentPeriodStart": "2026-12-18T16:28:05.324Z",
+      "currentPeriodEnd": "2027-01-17T16:28:05.324Z",
+      "gracePeriodEndsAt": null,
+      "couponCode": null,
+      "subtotalBeforeIvaCents": 299800,
+      "discountCents": 0,
+      "netBeforeIvaCents": 299800,
+      "ivaCents": 47968,
+      "totalWithIvaCents": 347768,
+      "prorationCreditCents": 79900,
+      "prorationChargeCents": 149900,
+      "lastProrationSummary": "Cambio a Premium IA (2 sucursal(es), 15/30 días restantes): crédito $799.00 vs cargo $1,499.00 → ajuste neto $700.00 antes de IVA.",
+      "paymentRetryCount": 0,
+      "maxRetries": 3,
+      "stripeCustomerId": "cus_test_brisa_01",
+      "stripeSubscriptionId": "sub_test_brisa_01",
+      "stripePortalUrl": "https://billing.stripe.com/p/session/test_brisa_portal",
+      "cancelAtPeriodEnd": false,
+      "canceledAt": null,
+      "dataRetentionUntil": null,
+      "branchModuleOverrides": {},
+      "updatedAt": "2026-12-18T16:28:10.024Z"
+    },
+    "org-faro": {
+      "id": "sub-org-faro",
+      "organizationId": "org-faro",
+      "organizationName": "Mariscos El Faro",
+      "planCode": "basico",
+      "planVersionId": "plan-basico-v1",
+      "branchCount": 1,
+      "status": "active",
+      "trialEndsAt": null,
+      "currentPeriodStart": "2026-12-01T00:00:00.000Z",
+      "currentPeriodEnd": "2027-01-01T00:00:00.000Z",
+      "gracePeriodEndsAt": null,
+      "couponCode": null,
+      "subtotalBeforeIvaCents": 39900,
+      "discountCents": 0,
+      "netBeforeIvaCents": 39900,
+      "ivaCents": 6384,
+      "totalWithIvaCents": 46284,
+      "prorationCreditCents": 0,
+      "prorationChargeCents": 0,
+      "lastProrationSummary": null,
+      "paymentRetryCount": 0,
+      "maxRetries": 3,
+      "stripeCustomerId": "cus_test_faro_01",
+      "stripeSubscriptionId": "sub_test_faro_01",
+      "stripePortalUrl": "https://billing.stripe.com/p/session/test_faro_portal",
+      "cancelAtPeriodEnd": false,
+      "canceledAt": null,
+      "dataRetentionUntil": null,
+      "branchModuleOverrides": {},
+      "updatedAt": "2026-12-16T23:30:00.000Z"
+    }
+  },
+  "saasBillingEvents": [
+    {
+      "id": "sbe-seed-1",
+      "eventId": "evt_stripe_test_seed_brisa",
+      "organizationId": "org-brisa",
+      "type": "invoice.paid",
+      "amountCents": 347768,
+      "detail": "Renovación mensual Premium IA (2 sucursales) pagada en Stripe modo prueba.",
+      "createdAt": "2026-12-16T23:30:00.000Z"
+    },
+    {
+      "id": "sbe-seed-2",
+      "eventId": "evt_stripe_test_seed_faro",
+      "organizationId": "org-faro",
+      "type": "invoice.paid",
+      "amountCents": 46284,
+      "detail": "Renovación mensual Básico (1 sucursal) pagada en Stripe modo prueba.",
+      "createdAt": "2026-12-16T23:30:00.000Z"
+    },
+    {
+      "id": "sbe-1797611281907",
+      "eventId": "evt_plan_change_org-brisa_1797611281907",
+      "organizationId": "org-brisa",
+      "type": "subscription.plan_changed",
+      "amountCents": 0,
+      "detail": "Cambio a Profesional (2 sucursal(es), 15/30 días restantes): crédito $1,499.00 vs cargo $799.00 → ajuste neto −$700.00 antes de IVA.",
+      "createdAt": "2026-12-18T16:28:01.902Z"
+    },
+    {
+      "id": "sbe-1797611283315-4",
+      "eventId": "evt_sim_invoice.payment_failed_1797611283324",
+      "organizationId": "org-brisa",
+      "type": "invoice.payment_failed",
+      "amountCents": 185368,
+      "detail": "Intento de cobro #1/3 fallido. Periodo de gracia activo hasta 2026-12-25; los turnos y cierres de caja activos NO se interrumpen.",
+      "createdAt": "2026-12-18T16:28:03.315Z"
+    },
+    {
+      "id": "sbe-1797611285325-5",
+      "eventId": "evt_sim_invoice.paid_1797611285328",
+      "organizationId": "org-brisa",
+      "type": "invoice.paid",
+      "amountCents": 185368,
+      "detail": "Pago Stripe modo prueba confirmado ($1,853.68). Suscripción activa/renovada.",
+      "createdAt": "2026-12-18T16:28:05.324Z"
+    },
+    {
+      "id": "sbe-1797611290024",
+      "eventId": "evt_plan_change_org-brisa_1797611290024",
+      "organizationId": "org-brisa",
+      "type": "subscription.plan_changed",
+      "amountCents": 70000,
+      "detail": "Cambio a Premium IA (2 sucursal(es), 15/30 días restantes): crédito $799.00 vs cargo $1,499.00 → ajuste neto $700.00 antes de IVA.",
+      "createdAt": "2026-12-18T16:28:10.024Z"
+    }
+  ],
+  "processedStripeEventIds": {
+    "evt_stripe_test_seed_brisa": {
+      "type": "invoice.paid",
+      "receivedAt": "2026-12-16T23:30:00.000Z"
+    },
+    "evt_stripe_test_seed_faro": {
+      "type": "invoice.paid",
+      "receivedAt": "2026-12-16T23:30:00.000Z"
+    },
+    "evt_sim_invoice.payment_failed_1797611283324": {
+      "type": "invoice.payment_failed",
+      "receivedAt": "2026-12-18T16:28:03.315Z"
+    },
+    "evt_sim_invoice.paid_1797611285328": {
+      "type": "invoice.paid",
+      "receivedAt": "2026-12-18T16:28:05.324Z"
+    }
+  },
+  "platformSupportGrants": [],
+  "outboxEvents": [],
+  "auditLogs": [
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.ingredient_saved",
+      "targetType": "inventory_ingredient",
+      "targetId": "ing-mxtk9asi",
+      "reason": "Ingrediente Pepino (3000 g, mín. 300)",
+      "id": "audit-mxtk9asi-hls3",
+      "createdAt": "2026-12-18T22:29:32.514Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.compra",
+      "targetType": "purchase",
+      "targetId": "pur-mxtk7azi",
+      "reason": "compra FAC-2026-01 con Toyo Foods por $450.00",
+      "id": "audit-mxtk7azj-j0xy",
+      "createdAt": "2026-12-18T22:27:59.455Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.recipe_saved",
+      "targetType": "product_recipe",
+      "targetId": "recipe-mxtbs111",
+      "reason": "Ficha técnica de Camaroncito hot (2 líneas, costo $6.50)",
+      "id": "audit-mxtbs111-7ejs",
+      "createdAt": "2026-12-18T18:32:09.781Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.compra",
+      "targetType": "purchase",
+      "targetId": "pur-mxtatkz6",
+      "reason": "compra FAC-2026-01 con Toyo Foods por $900.00",
+      "id": "audit-mxtatkz6-hl1f",
+      "createdAt": "2026-12-18T18:05:22.674Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.devolucion",
+      "targetType": "purchase",
+      "targetId": "pur-mxtatcua",
+      "reason": "devolucion FAC-2026-01 con Toyo Foods por $900.00",
+      "id": "audit-mxtatcua-gw6h",
+      "createdAt": "2026-12-18T18:05:12.130Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.devolucion",
+      "targetType": "purchase",
+      "targetId": "pur-mxtasq85",
+      "reason": "devolucion FAC-2026-01 con Toyo Foods por $20.00",
+      "id": "audit-mxtasq85-nczr",
+      "createdAt": "2026-12-18T18:04:42.821Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.compra",
+      "targetType": "purchase",
+      "targetId": "pur-mxtarzcg",
+      "reason": "compra FAC-2026-01 con Toyo Foods por $20.00",
+      "id": "audit-mxtarzcg-uizy",
+      "createdAt": "2026-12-18T18:04:07.984Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": null,
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.supplier_created",
+      "targetType": "supplier",
+      "targetId": "sup-mxtar5uf",
+      "reason": "Proveedor registrado: Toyo Foods",
+      "id": "audit-mxtar5uf-kqm8",
+      "createdAt": "2026-12-18T18:03:29.751Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.ingredient_saved",
+      "targetType": "inventory_ingredient",
+      "targetId": "ing-mxtapyhj",
+      "reason": "Ingrediente algas (100 pza, mín. 20)",
+      "id": "audit-mxtapyhj-hnhe",
+      "createdAt": "2026-12-18T18:02:33.559Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.ingredient_saved",
+      "targetType": "inventory_ingredient",
+      "targetId": "ing-mxtao26c",
+      "reason": "Ingrediente arroz sushi (20000 g, mín. 3000)",
+      "id": "audit-mxtao26c-y1qs",
+      "createdAt": "2026-12-18T18:01:05.028Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "inventory.ingredient_saved",
+      "targetType": "inventory_ingredient",
+      "targetId": "ing-mxtanbpi",
+      "reason": "Ingrediente aceite ajonjoli (100 ml, mín. 10)",
+      "id": "audit-mxtanbpi-iwyb",
+      "createdAt": "2026-12-18T18:00:30.726Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "floor.updated",
+      "targetType": "branch_floor",
+      "targetId": "branch-brisa-centro",
+      "reason": "Actualización de salón (7 mesas, 3 salas)",
+      "id": "audit-mxt9miy5-i02d",
+      "createdAt": "2026-12-18T17:31:53.837Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "floor.updated",
+      "targetType": "branch_floor",
+      "targetId": "branch-brisa-centro",
+      "reason": "Actualización de salón (6 mesas, 3 salas)",
+      "id": "audit-mxt9m8ft-7xjp",
+      "createdAt": "2026-12-18T17:31:40.217Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "floor.updated",
+      "targetType": "branch_floor",
+      "targetId": "branch-brisa-centro",
+      "reason": "Actualización de salón (6 mesas, 3 salas)",
+      "id": "audit-mxt9m3j8-2otq",
+      "createdAt": "2026-12-18T17:31:33.860Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "floor.updated",
+      "targetType": "branch_floor",
+      "targetId": "branch-brisa-centro",
+      "reason": "Actualización de salón (5 mesas, 3 salas)",
+      "id": "audit-mxt9lvhd-oyzc",
+      "createdAt": "2026-12-18T17:31:23.425Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": null,
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "saas.plan.changed",
+      "targetType": "saas_subscription",
+      "targetId": "sub-org-brisa",
+      "reason": "Cambio a Premium IA (2 sucursal(es), 15/30 días restantes): crédito $799.00 vs cargo $1,499.00 → ajuste neto $700.00 antes de IVA.",
+      "id": "audit-mxt7ckh4-rjz6",
+      "createdAt": "2026-12-18T16:28:10.024Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": null,
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "saas.plan.changed",
+      "targetType": "saas_subscription",
+      "targetId": "sub-org-brisa",
+      "reason": "Cambio a Profesional (2 sucursal(es), 15/30 días restantes): crédito $1,499.00 vs cargo $799.00 → ajuste neto −$700.00 antes de IVA.",
+      "id": "audit-mxt7ce7n-oyzq",
+      "createdAt": "2026-12-18T16:28:01.907Z"
+    },
+    {
+      "id": "audit-seed-1",
+      "organizationId": "org-brisa",
+      "branchId": "branch-brisa-centro",
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "organization.initialized",
+      "targetType": "organization",
+      "targetId": "org-brisa",
+      "reason": "Alta inicial de empresa de prueba Brisa del Puerto",
+      "createdAt": "2026-12-16T23:30:00.000Z"
+    },
+    {
+      "id": "audit-seed-2",
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "organization.initialized",
+      "targetType": "organization",
+      "targetId": "org-faro",
+      "reason": "Alta inicial de empresa de prueba Mariscos El Faro",
+      "createdAt": "2026-12-16T23:30:00.000Z"
+    }
+  ]
+}

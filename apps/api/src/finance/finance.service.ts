@@ -283,6 +283,80 @@ export class FinanceService {
       return { branchId: b.id, branchName: b.name, salesCents: bPays };
     });
 
+    // Serie histórica para gráfico de líneas Ingresos vs Egresos vs Resultado
+    const dayKeys: string[] = [];
+    const today = new Date();
+    for (let i = 6; i >= 0; i -= 1) {
+      const d = new Date(today.getTime() - i * 86_400_000);
+      dayKeys.push(d.toISOString().slice(0, 10));
+    }
+    const incomeExpenseSeries = dayKeys.map((isoDay, idx) => {
+      const dayIncome = payments
+        .filter((p) => p.createdAt.slice(0, 10) === isoDay)
+        .reduce((acc, p) => acc + p.amountAppliedCents, 0);
+      const dayExpenses =
+        expenses
+          .filter((e) => e.createdAt.slice(0, 10) === isoDay)
+          .reduce((acc, e) => acc + e.amountCents, 0) +
+        purchases
+          .filter((p) => p.createdAt.slice(0, 10) === isoDay)
+          .reduce((acc, p) => acc + p.totalCents, 0);
+      const label = idx === 6 ? 'Hoy' : isoDay.slice(5);
+      return {
+        label,
+        incomeCents: dayIncome,
+        expenseCents: dayExpenses,
+        resultCents: dayIncome - dayExpenses,
+      };
+    });
+
+    // Reporte de compras por categoría de proveedor
+    const suppliers = db.suppliersByOrg[organizationId] ?? [];
+    const supplierCatById = new Map<string, string>();
+    for (const s of suppliers) {
+      supplierCatById.set(s.id, s.category?.trim() || 'General');
+    }
+    const purchaseCatMap = new Map<string, { count: number; totalCents: number }>();
+    for (const pur of purchases) {
+      const cat = supplierCatById.get(pur.supplierId) ?? 'General';
+      const cur = purchaseCatMap.get(cat) ?? { count: 0, totalCents: 0 };
+      cur.count += 1;
+      cur.totalCents += pur.totalCents;
+      purchaseCatMap.set(cat, cur);
+    }
+    const purchasesByCategory = [...purchaseCatMap.entries()]
+      .map(([category, v]) => ({ category, ...v }))
+      .sort((a, b) => b.totalCents - a.totalCents);
+
+    // Mapa de calor visual de mesas
+    const floor = db.floorsByBranch[branchId];
+    const tableOrderStats = new Map<number, { ordersCount: number; salesCents: number }>();
+    for (const order of orders) {
+      if (order.tableNumber === null) continue;
+      const cur = tableOrderStats.get(order.tableNumber) ?? { ordersCount: 0, salesCents: 0 };
+      cur.ordersCount += 1;
+      cur.salesCents += calculatePersistedOrderTotalCents(order);
+      tableOrderStats.set(order.tableNumber, cur);
+    }
+    const floorTables = floor?.tables ?? [];
+    const maxTableSales = Math.max(
+      1,
+      ...floorTables.map((t) => tableOrderStats.get(t.number)?.salesCents ?? 0),
+    );
+    const tableHeatmap = floorTables.map((t) => {
+      const stats = tableOrderStats.get(t.number) ?? { ordersCount: 0, salesCents: 0 };
+      const roomName = floor?.areas.find((a) => a.id === t.areaId)?.name ?? 'Salón';
+      return {
+        tableLabel: `Mesa #${t.number} · ${roomName}`,
+        ordersCount: stats.ordersCount,
+        salesCents: stats.salesCents,
+        intensity:
+          stats.salesCents > 0
+            ? Math.min(100, Math.round((stats.salesCents / maxTableSales) * 100))
+            : 0,
+      };
+    });
+
     const reports: OperationalReportsSummary = {
       byChannel: [...channelMap.entries()].map(([channel, v]) => ({ channel, ...v })),
       byShiftOrRegister,
@@ -306,6 +380,9 @@ export class FinanceService {
       },
       auditCount: db.auditLogs.filter((l) => l.organizationId === organizationId).length,
       byBranch,
+      incomeExpenseSeries,
+      purchasesByCategory,
+      tableHeatmap,
     };
 
     return {

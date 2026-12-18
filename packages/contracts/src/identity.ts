@@ -65,6 +65,8 @@ export interface MemberRecord {
   role: MembershipRole;
   status: MembershipStatus;
   branchIds: string[];
+  /** PIN individual de autorización (4-6 dígitos) para proteger mesas del mesero */
+  pinCode?: string | null;
   revokedAt: string | null;
 }
 

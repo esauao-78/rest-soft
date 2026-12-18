@@ -145,6 +145,27 @@ export interface OperationalReportsSummary {
   inventorySummary: { totalIngredients: number; lowStockCount: number; inventoryValueCents: number };
   auditCount: number;
   byBranch: Array<{ branchId: string; branchName: string; salesCents: number }>;
+  /** Serie para gráfico de líneas Ingresos vs Egresos vs Resultado */
+  incomeExpenseSeries?: Array<{
+    label: string;
+    incomeCents: number;
+    expenseCents: number;
+    resultCents: number;
+  }>;
+  /** Compras agrupadas por categoría de insumo */
+  purchasesByCategory?: Array<{
+    category: string;
+    totalCents: number;
+    count: number;
+  }>;
+  /** Mapa de calor de mesas por volumen de ventas e ingresos */
+  tableHeatmap?: Array<{
+    tableLabel: string;
+    ordersCount: number;
+    salesCents: number;
+    /** Intensidad relativa 0..100 */
+    intensity: number;
+  }>;
 }
 
 /**

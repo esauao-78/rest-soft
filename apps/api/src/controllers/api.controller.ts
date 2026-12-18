@@ -681,6 +681,29 @@ export class ApiController {
     };
   }
 
+  @Patch('branches/:branchId/orders/:orderId/tag')
+  setOrderTag(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: { tag?: string | null },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const order = this.orders.setOrderTag(
+      session.organization.id,
+      branchId,
+      orderId,
+      body?.tag ?? null,
+      this.toActor(session),
+    );
+    return {
+      requestId: req.requestId ?? 'req-order-tag',
+      order,
+    };
+  }
+
   // ===== FASE 05 · COCINA EN TIEMPO REAL (KDS), TRANSICIONES Y SSE =====
 
   @Get('branches/:branchId/kds/tickets')
@@ -906,6 +929,34 @@ export class ApiController {
       requestId: req.requestId ?? 'req-branches',
       member: res.member,
     };
+  }
+
+  @Patch('team/members/:membershipId/pin')
+  updateMemberPin(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('membershipId') membershipId: string,
+    @Body() body: { pinCode?: string | null },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+
+    try {
+      const member = this.store.updateMemberPin(
+        session.organization.id,
+        membershipId,
+        body?.pinCode ?? null,
+        this.toActor(session),
+      );
+      return {
+        requestId: req.requestId ?? 'req-member-pin',
+        member,
+      };
+    } catch (err) {
+      throw new BadRequestException(
+        err instanceof Error ? err.message : 'No se pudo guardar el PIN del colaborador.',
+      );
+    }
   }
 
   @Get('onboarding')
@@ -1708,6 +1759,21 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-crm-cust',
       ...this.crm.upsertCustomer(session.organization.id, body, this.toActor(session)),
+    };
+  }
+
+  @Get('branches/:branchId/crm/customers/:customerId/last-order')
+  getCustomerLastOrder(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('customerId') customerId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-crm-last-order',
+      order: this.crm.getCustomerLastOrder(session.organization.id, branchId, customerId),
     };
   }
 

@@ -1117,6 +1117,39 @@ export class TenantStoreService {
     return this.db;
   }
 
+  updateMemberPin(
+    organizationId: string,
+    membershipId: string,
+    pinCode: string | null,
+    actor: { userId: string; fullName: string },
+  ): MemberRecord {
+    const target = this.db.memberships.find(
+      (m) => m.organizationId === organizationId && m.membershipId === membershipId,
+    );
+    if (!target) {
+      throw new Error('Miembro no encontrado en la organización.');
+    }
+    const cleanPin = pinCode?.trim() || null;
+    if (cleanPin && !/^\d{4,6}$/.test(cleanPin)) {
+      throw new Error('El PIN de autorización debe tener entre 4 y 6 dígitos numéricos.');
+    }
+    target.pinCode = cleanPin;
+    this.appendAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'team.member_pin_updated',
+      targetType: 'membership',
+      targetId: membershipId,
+      reason: cleanPin
+        ? `PIN de autorización asignado a ${target.fullName}`
+        : `PIN de autorización removido de ${target.fullName}`,
+    });
+    this.saveToDisk(this.db);
+    return target;
+  }
+
   persistAndAudit(
     entry?: Omit<AuditLogEntry, 'id' | 'createdAt'>,
   ): void {
