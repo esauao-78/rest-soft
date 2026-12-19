@@ -11,6 +11,7 @@ export async function createConfiguredApp() {
     logger: ['error', 'warn'],
   });
 
+  app.disable('x-powered-by');
   app.useBodyParser('json', { limit: '5mb' });
   app.useBodyParser('urlencoded', { extended: true, limit: '5mb' });
   app.setGlobalPrefix('api/v1');
@@ -24,6 +25,13 @@ export async function createConfiguredApp() {
     const requestId = incoming || `req_${crypto.randomBytes(6).toString('hex')}`;
     req.requestId = requestId;
     res.setHeader('x-request-id', requestId);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
 

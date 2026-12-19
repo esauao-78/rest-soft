@@ -11,6 +11,7 @@ export * from './commerce';
 export * from './ai-whatsapp';
 export * from './payments-cfdi';
 export * from './saas-billing';
+export * from './ops';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

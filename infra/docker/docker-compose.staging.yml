@@ -1,0 +1,161 @@
+# Mesa Norte · Stack de Pruebas (Staging) con red privada, límites y healthchecks
+# Nota: Postgres y Redis NO exponen puertos al exterior; solo son accesibles en mesanorte_private.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mesanorte_staging}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definir POSTGRES_PASSWORD en EasyPanel}
+      POSTGRES_DB: ${POSTGRES_DB:-mesanorte_staging}
+      TZ: America/Mazatlan
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "archive_mode=on"
+      - "-c"
+      - "archive_command=test ! -f /var/lib/postgresql/wal_archive/%f && cp %p /var/lib/postgresql/wal_archive/%f"
+    volumes:
+      - mesanorte_pgdata:/var/lib/postgresql/data
+      - mesanorte_wal_archive:/var/lib/postgresql/wal_archive
+    networks:
+      - mesanorte_private
+    deploy:
+      resources:
+        limits:
+          cpus: "1.50"
+          memory: 1024M
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mesanorte_staging} -d ${POSTGRES_DB:-mesanorte_staging}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Definir REDIS_PASSWORD}"]
+    volumes:
+      - mesanorte_redis:/data
+    networks:
+      - mesanorte_private
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      APP_ENV: staging
+      API_PORT: 4000
+      DATABASE_URL: ${DATABASE_URL:?Definir DATABASE_URL}
+      REDIS_URL: ${REDIS_URL:?Definir REDIS_URL}
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-local_test_adapter}
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:?Definir AUTH_TOKEN_SECRET}
+      RELEASE_VERSION: ${RELEASE_VERSION:-v0.15.0-staging}
+      TZ: America/Mazatlan
+    networks:
+      - mesanorte_private
+      - mesanorte_edge
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 768M
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/api/v1/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      APP_ENV: staging
+      DATABASE_URL: ${DATABASE_URL:?Definir DATABASE_URL}
+      REDIS_URL: ${REDIS_URL:?Definir REDIS_URL}
+      TZ: America/Mazatlan
+    networks:
+      - mesanorte_private
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 384M
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.pruebas.mesanorte.mx/api/v1}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      APP_ENV: staging
+      PORT: 3000
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.pruebas.mesanorte.mx/api/v1}
+      TZ: America/Mazatlan
+    networks:
+      - mesanorte_edge
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 768M
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/planes || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+networks:
+  mesanorte_private:
+    internal: true
+  mesanorte_edge:
+    driver: bridge
+
+volumes:
+  mesanorte_pgdata:
+  mesanorte_wal_archive:
+  mesanorte_redis:

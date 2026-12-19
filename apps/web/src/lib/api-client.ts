@@ -4,6 +4,7 @@ import type {
   ApiErrorBody,
   AppliedBenefit,
   AuditLogEntry,
+  BackupSnapshotRecord,
   BankAccountRecord,
   BankMovementRecord,
   BranchContingencyPolicy,
@@ -23,6 +24,7 @@ import type {
   CustomerGroup,
   CustomerRecord,
   DeliveryAssignmentRecord,
+  DeploymentReleaseState,
   DiningTable,
   ExpenseCategory,
   ExpenseRecord,
@@ -41,8 +43,12 @@ import type {
   KdsTicketStatus,
   KitchenTicket,
   LlmProviderKind,
+  LoadBenchmarkResult,
   LoyaltyLedgerType,
   LoyaltyPointEntry,
+  OpsStatusOverview,
+  ResilienceSimulationResult,
+  RestoreDrillResult,
   LoyaltyProgramConfig,
   LoyaltyReward,
   MemberRecord,
@@ -2064,6 +2070,56 @@ export const apiClient = {
       `/platform/support-access/${encodeURIComponent(grantId)}/revoke`,
       { method: 'POST' },
       platformToken,
+    );
+  },
+
+  // ===== FASE 15 · SEGURIDAD, DESPLIEGUE DE PRUEBA Y RECUPERACIÓN =====
+
+  getOpsOverview() {
+    return apiFetch<{ requestId: string } & OpsStatusOverview>('/ops/overview');
+  },
+
+  createOpsBackup() {
+    return apiFetch<{ requestId: string; backup: BackupSnapshotRecord }>('/ops/backups/create', {
+      method: 'POST',
+    });
+  },
+
+  runOpsRestoreDrill(backupId: string) {
+    return apiFetch<{ requestId: string; drill: RestoreDrillResult }>(
+      `/ops/backups/${encodeURIComponent(backupId)}/restore-drill`,
+      { method: 'POST' },
+    );
+  },
+
+  simulateOpsResilience() {
+    return apiFetch<{ requestId: string; simulation: ResilienceSimulationResult }>(
+      '/ops/resilience/simulate',
+      { method: 'POST' },
+    );
+  },
+
+  runOpsLoadBenchmark(payload?: {
+    companies?: number;
+    operatorsPerCompany?: number;
+    roundsPerOperator?: number;
+  }) {
+    return apiFetch<{ requestId: string; benchmark: LoadBenchmarkResult }>(
+      '/ops/benchmarks/load-test',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload ?? {}),
+      },
+    );
+  },
+
+  rollbackOpsDeployment(reason: string) {
+    return apiFetch<{ requestId: string; deployment: DeploymentReleaseState }>(
+      '/ops/deployments/rollback',
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      },
     );
   },
 };

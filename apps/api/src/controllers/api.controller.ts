@@ -95,6 +95,7 @@ import {
   type CreateOrderInput,
   type TransferTableInput,
 } from '../orders/orders.service';
+import { OpsService } from '../ops/ops.service';
 import {
   PaymentsCfdiService,
   type CreateMercadoPagoIntentInput,
@@ -134,6 +135,7 @@ export class ApiController {
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
+    @Inject(OpsService) private readonly ops: OpsService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -2728,6 +2730,110 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-audit',
       logs: this.store.listAuditLogs(session.organization.id),
+    };
+  }
+
+  // ===== FASE 15 · SEGURIDAD, DESPLIEGUE DE PRUEBA Y RECUPERACIÓN =====
+
+  @Get('health/live')
+  healthLive(@Req() req: RequestWithId) {
+    return {
+      requestId: req.requestId ?? 'req-health-live',
+      ...this.ops.getHealthLive(),
+    };
+  }
+
+  @Get('health/ready')
+  healthReady(@Req() req: RequestWithId) {
+    return {
+      requestId: req.requestId ?? 'req-health-ready',
+      ...this.ops.getHealthReady(),
+    };
+  }
+
+  @Get('ops/overview')
+  getOpsOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-ops-overview',
+      ...this.ops.getOverview(),
+    };
+  }
+
+  @Post('ops/backups/create')
+  createOpsBackup(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-ops-backup',
+      backup: this.ops.createEncryptedBackup(this.toActor(session)),
+    };
+  }
+
+  @Post('ops/backups/:backupId/restore-drill')
+  runOpsRestoreDrill(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('backupId') backupId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-ops-restore-drill',
+      drill: this.ops.runRestoreDrill(backupId, this.toActor(session)),
+    };
+  }
+
+  @Post('ops/resilience/simulate')
+  simulateOpsResilience(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-ops-resilience',
+      simulation: this.ops.simulateResilience(this.toActor(session)),
+    };
+  }
+
+  @Post('ops/benchmarks/load-test')
+  async runOpsLoadBenchmark(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body()
+    body: {
+      companies?: number;
+      operatorsPerCompany?: number;
+      roundsPerOperator?: number;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-ops-benchmark',
+      benchmark: await this.ops.runLoadBenchmark(body ?? {}, this.toActor(session)),
+    };
+  }
+
+  @Post('ops/deployments/rollback')
+  rollbackOpsDeployment(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { reason?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-ops-rollback',
+      deployment: this.ops.rollbackDeployment(body?.reason ?? '', this.toActor(session)),
     };
   }
 }

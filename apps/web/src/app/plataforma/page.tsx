@@ -283,6 +283,12 @@ export default function PlataformaOwnerPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Link
+              href="/plataforma/operaciones"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
+            >
+              <span>Seguridad y Respaldos</span>
+            </Link>
             <button
               type="button"
               onClick={() => void loadOverview(platformToken)}

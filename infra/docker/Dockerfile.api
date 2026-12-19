@@ -1,0 +1,37 @@
+# Mesa Norte · API (Contenedor reproducible sin privilegios)
+FROM node:22-alpine AS base
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
+WORKDIR /app
+
+FROM base AS deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/db/package.json packages/db/
+COPY apps/api/package.json apps/api/
+RUN pnpm install --frozen-lockfile --filter @mesa-norte/api...
+
+FROM deps AS builder
+COPY packages/contracts packages/contracts
+COPY packages/db packages/db
+COPY apps/api apps/api
+RUN pnpm --filter @mesa-norte/api typecheck
+
+FROM node:22-alpine AS runner
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate \
+  && addgroup -g 1001 -S mesanorte \
+  && adduser -S -u 1001 -G mesanorte mesanorte
+WORKDIR /app
+ENV NODE_ENV=production
+ENV API_PORT=4000
+ENV TZ=America/Mazatlan
+
+COPY --from=builder --chown=mesanorte:mesanorte /app ./
+RUN mkdir -p /app/apps/api/.data && chown -R mesanorte:mesanorte /app/apps/api/.data
+
+USER mesanorte
+EXPOSE 4000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:4000/api/v1/health/ready || exit 1
+
+CMD ["pnpm", "--filter", "@mesa-norte/api", "start"]

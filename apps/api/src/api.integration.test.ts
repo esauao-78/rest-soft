@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
+import { scrubPii } from '@mesa-norte/contracts';
 import { createConfiguredApp } from './main';
 import { TenantStoreService } from './store/tenant-store.service';
 
@@ -1977,5 +1978,107 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .set('Authorization', `Bearer ${platformToken}`)
       .expect(201);
     expect(revokeRes.body.grant.revokedAt).toBeTruthy();
+  });
+
+  it('Fase 15: Seguridad (headers + PII scrubbing), salud (/live, /ready), respaldo cifrado + simulacro en base separada, resiliencia Worker/Redis, carga 10x5 (p95 < 800ms) y rollback', async () => {
+    // 1. Limpieza de datos personales (PII) en errores y trazas
+    const scrubbed = scrubPii(
+      'Error al cobrar cliente juan@mazatlan.mx tel 669-123-4567 RFC XAXX010101000 Bearer secret_tok_123',
+    );
+    expect(scrubbed).not.toContain('juan@mazatlan.mx');
+    expect(scrubbed).not.toContain('669-123-4567');
+    expect(scrubbed).not.toContain('XAXX010101000');
+    expect(scrubbed).not.toContain('secret_tok_123');
+    expect(scrubbed).toContain('[REDACTED_EMAIL]');
+    expect(scrubbed).toContain('[REDACTED_PHONE]');
+    expect(scrubbed).toContain('[REDACTED_RFC]');
+    expect(scrubbed).toContain('[REDACTED_TOKEN]');
+
+    // 2. Comprobaciones de salud y cabeceras de seguridad HTTP
+    const liveRes = await request(app.getHttpServer())
+      .get('/api/v1/health/live')
+      .expect(200);
+    expect(liveRes.body.ok).toBe(true);
+    expect(liveRes.headers['x-content-type-options']).toBe('nosniff');
+    expect(liveRes.headers['x-frame-options']).toBe('DENY');
+    expect(liveRes.headers['x-powered-by']).toBeUndefined();
+
+    const readyRes = await request(app.getHttpServer())
+      .get('/api/v1/health/ready')
+      .expect(200);
+    expect(readyRes.body.ok).toBe(true);
+    expect(readyRes.body.components.length).toBeGreaterThanOrEqual(4);
+
+    // Autenticar como dueña y verificar que mesero queda bloqueado (403)
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const ownerToken = ownerLogin.body.token as string;
+
+    const waiterLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'carlos@brisadelpuerto.mx' })
+      .expect(201);
+    const waiterToken = waiterLogin.body.token as string;
+
+    await request(app.getHttpServer())
+      .get('/api/v1/ops/overview')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .expect(403);
+
+    // 3. Crear copia cifrada AES-256-GCM fuera del VPS y restaurar en base separada cuadrando saldos
+    const bkpRes = await request(app.getHttpServer())
+      .post('/api/v1/ops/backups/create')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(201);
+    const backup = bkpRes.body.backup;
+    expect(backup.encryption).toBe('AES-256-GCM');
+    expect(backup.sha256).toHaveLength(64);
+    expect(backup.sizeBytes).toBeGreaterThan(0);
+
+    const drillRes = await request(app.getHttpServer())
+      .post(`/api/v1/ops/backups/${backup.id}/restore-drill`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(201);
+    expect(drillRes.body.drill.decryptionVerified).toBe(true);
+    expect(drillRes.body.drill.checksumVerified).toBe(true);
+    expect(drillRes.body.drill.discrepancyCents).toBe(0);
+    expect(drillRes.body.drill.balanceMatched).toBe(true);
+    expect(drillRes.body.drill.meetsRtoTarget).toBe(true);
+
+    // 4. Simulación de reinicio de worker y desconexión de Redis
+    const resilienceRes = await request(app.getHttpServer())
+      .post('/api/v1/ops/resilience/simulate')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(201);
+    expect(resilienceRes.body.simulation.passed).toBe(true);
+    expect(resilienceRes.body.simulation.lostEvents).toBe(0);
+    expect(resilienceRes.body.simulation.duplicateEvents).toBe(0);
+
+    // 5. Prueba de carga: 10 empresas ficticias x 5 operadores concurrentes (p95 < 800 ms, 0 pérdidas/duplicados)
+    const benchRes = await request(app.getHttpServer())
+      .post('/api/v1/ops/benchmarks/load-test')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ companies: 10, operatorsPerCompany: 5, roundsPerOperator: 4 })
+      .expect(201);
+    const bench = benchRes.body.benchmark;
+    expect(bench.fictionalCompanies).toBe(10);
+    expect(bench.operatorsPerCompany).toBe(5);
+    expect(bench.totalConcurrentOperators).toBe(50);
+    expect(bench.p95Ms).toBeLessThan(800);
+    expect(bench.errorsCount).toBe(0);
+    expect(bench.lostOrders).toBe(0);
+    expect(bench.duplicateOrders).toBe(0);
+    expect(bench.meetsObjective).toBe(true);
+    expect(bench.hardware.cpuCores).toBeGreaterThan(0);
+
+    // 6. Reversión controlada de despliegue (Rollback)
+    const rbRes = await request(app.getHttpServer())
+      .post('/api/v1/ops/deployments/rollback')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ reason: 'Simulacro de reversión en staging Fase 15' })
+      .expect(201);
+    expect(rbRes.body.deployment.rollbackCount).toBeGreaterThanOrEqual(1);
   });
 });

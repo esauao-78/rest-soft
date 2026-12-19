@@ -6,7 +6,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import type { ApiErrorBody } from '@mesa-norte/contracts';
+import { scrubPii, type ApiErrorBody } from '@mesa-norte/contracts';
 
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
@@ -37,11 +37,22 @@ export class ApiExceptionFilter implements ExceptionFilter {
       else if (status === HttpStatus.NOT_FOUND) code = 'NOT_FOUND';
       else if (status === HttpStatus.BAD_REQUEST) code = 'VALIDATION_ERROR';
       else code = `HTTP_${status}`;
+    } else if (exception instanceof Error) {
+      // Registro estructurado sin datos personales (PII) ni secretos
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          requestId,
+          path: req.path,
+          method: req.method,
+          error: scrubPii(exception.message),
+        }),
+      );
     }
 
     const body: ApiErrorBody = {
       code,
-      message,
+      message: scrubPii(message),
       requestId,
     };
 

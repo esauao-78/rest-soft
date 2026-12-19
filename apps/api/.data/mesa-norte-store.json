@@ -2882,6 +2882,54 @@
   "outboxEvents": [],
   "auditLogs": [
     {
+      "organizationId": "org-brisa",
+      "branchId": null,
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "ops.load_benchmark_executed",
+      "targetType": "ops_benchmark",
+      "targetId": "bench-mxtp84aj",
+      "reason": "Carga 10×5 (200 ops): p95=0.23 ms, errores=0, perdidos=0, duplicados=0",
+      "id": "audit-mxtp84aj-s45i",
+      "createdAt": "2026-12-19T00:48:35.515Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": null,
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "ops.resilience_simulated",
+      "targetType": "ops_resilience",
+      "targetId": "res-mxtp82og",
+      "reason": "Reinicio de worker (12 ms) y reconexión Redis (18 ms): 0 perdidos, 0 duplicados",
+      "id": "audit-mxtp82og-gnzn",
+      "createdAt": "2026-12-19T00:48:33.424Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": null,
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "ops.restore_drill_executed",
+      "targetType": "ops_restore_drill",
+      "targetId": "drill-mxtp7lmr",
+      "reason": "Simulacro en base separada mesanorte_restore_verify_mxtp7lmr: cuadre=OK ($0 diferencia)",
+      "id": "audit-mxtp7lmr-jw2g",
+      "createdAt": "2026-12-19T00:48:11.331Z"
+    },
+    {
+      "organizationId": "org-brisa",
+      "branchId": null,
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "ops.backup_created",
+      "targetType": "ops_backup",
+      "targetId": "bkp-mxtp6fzn-4fd4",
+      "reason": "Respaldo cifrado AES-256-GCM creado (225 bytes, SHA-256 7d21002c40c6)",
+      "id": "audit-mxtp6fzn-71z1",
+      "createdAt": "2026-12-19T00:47:17.363Z"
+    },
+    {
       "organizationId": "org-faro",
       "branchId": "branch-faro-malecon",
       "actorUserId": "user-luis",
