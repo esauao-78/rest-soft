@@ -14,9 +14,11 @@ import {
   setStoredToken,
 } from '@/lib/api-client';
 import { FloorWorkspace } from './FloorWorkspace';
+import { useClerkEnabled } from '@/components/auth/ClerkWrapper';
 
 export function AuthenticatedFloorShell() {
   const router = useRouter();
+  const clerkEnabled = useClerkEnabled();
   const [session, setSession] = useState<SessionContext | null>(null);
   const [activeBranchId, setActiveBranchId] = useState<string | null>(null);
   const [floorState, setFloorState] = useState<FloorState | null>(null);
@@ -174,13 +176,15 @@ export function AuthenticatedFloorShell() {
               <Building2 className="h-4 w-4" aria-hidden="true" />
               <span>Ir a inicio de sesión</span>
             </Link>
-            <Link
-              href="/demo"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#DFE5E8] bg-white px-4 py-2.5 text-sm font-semibold text-[#162A32] hover:bg-[#F6F7F9]"
-            >
-              <FlaskConical className="h-4 w-4" aria-hidden="true" />
-              <span>Abrir demostración aislada</span>
-            </Link>
+            {!clerkEnabled && (
+              <Link
+                href="/demo"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#DFE5E8] bg-white px-4 py-2.5 text-sm font-semibold text-[#162A32] hover:bg-[#F6F7F9]"
+              >
+                <FlaskConical className="h-4 w-4" aria-hidden="true" />
+                <span>Abrir demostración aislada</span>
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -195,10 +199,12 @@ export function AuthenticatedFloorShell() {
             <Building2 className="h-6 w-6" aria-hidden="true" />
           </div>
           <h1 className="mt-4 text-xl font-bold text-[#162A32]">
-            Inicia sesión en tu empresa
+            Inicia sesión en tu restaurante
           </h1>
           <p className="mt-2 text-sm text-[#48606A]">
-            La ruta <code>/operacion/mesas</code> usa datos persistentes aislados por empresa y sucursal. Puedes entrar con una cuenta de prueba o explorar la demostración aislada.
+            {clerkEnabled
+              ? 'Accede con tu cuenta para administrar mesas, pedidos, caja, inventario y finanzas de tu restaurante.'
+              : 'La ruta /operacion/mesas usa datos persistentes aislados por empresa y sucursal. Puedes entrar con una cuenta de prueba o explorar la demostración aislada.'}
           </p>
 
           <div className="mt-6 flex flex-col justify-center gap-2.5 sm:flex-row">
@@ -207,15 +213,17 @@ export function AuthenticatedFloorShell() {
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#BD400D] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#9F350A]"
             >
               <Building2 className="h-4 w-4" aria-hidden="true" />
-              <span>Seleccionar cuenta de empresa</span>
+              <span>{clerkEnabled ? 'Iniciar sesión' : 'Seleccionar cuenta de empresa'}</span>
             </Link>
-            <Link
-              href="/demo"
-              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#DFE5E8] bg-white px-5 py-2.5 text-sm font-semibold text-[#162A32] hover:bg-[#F6F7F9]"
-            >
-              <FlaskConical className="h-4 w-4" aria-hidden="true" />
-              <span>Ver demo aislada (Fase 01)</span>
-            </Link>
+            {!clerkEnabled && (
+              <Link
+                href="/demo"
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#DFE5E8] bg-white px-5 py-2.5 text-sm font-semibold text-[#162A32] hover:bg-[#F6F7F9]"
+              >
+                <FlaskConical className="h-4 w-4" aria-hidden="true" />
+                <span>Ver demo aislada (Fase 01)</span>
+              </Link>
+            )}
           </div>
         </div>
       </div>

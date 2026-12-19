@@ -170,35 +170,173 @@ export class TenantStoreService {
     if (existing) return existing;
 
     const cleanEmail = email.trim().toLowerCase();
-    const org = this.db.organizations[0];
-    if (!org) return null;
-    const orgBranchIds = this.db.branches
-      .filter((b) => b.organizationId === org.id)
-      .map((b) => b.id);
+    const displayName = fullName.trim() || cleanEmail.split('@')[0] || 'Administrador';
+    const stamp = Date.now().toString(36);
+    const slugBase =
+      displayName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'mi-restaurante';
+    const orgId = `org-${slugBase}-${stamp}`;
+    const branchId = `branch-${slugBase}-${stamp}`;
+    const userId = `usr-clerk-${stamp}`;
+    const nowIso = new Date().toISOString();
+    const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+
+    const orgName = `Restaurante de ${displayName}`;
+
+    // 1. Nueva organización y sucursal completamente en blanco (aisladas)
+    this.db.organizations.push({
+      id: orgId,
+      externalOrgId: `clerk_${orgId}`,
+      name: orgName,
+      slug: `${slugBase}-${stamp}`,
+      timezone: 'America/Mazatlan',
+    });
+
+    this.db.branches.push({
+      id: branchId,
+      organizationId: orgId,
+      name: 'Sucursal Principal',
+      city: 'México',
+      timezone: 'America/Mazatlan',
+      scheduleSummary: 'Lun–Dom 09:00–22:00',
+    });
+
+    this.db.users.push({
+      id: userId,
+      email: cleanEmail,
+      fullName: displayName,
+    });
 
     const created = {
-      membershipId: `mem-clerk-${Date.now().toString(36)}`,
-      userId: `usr-clerk-${Date.now().toString(36)}`,
-      organizationId: org.id,
+      membershipId: `mem-clerk-${stamp}`,
+      userId,
+      organizationId: orgId,
       email: cleanEmail,
-      fullName: fullName.trim() || cleanEmail.split('@')[0] || 'Administrador',
+      fullName: displayName,
       role: 'owner' as MembershipRole,
-      branchIds: orgBranchIds,
+      branchIds: [branchId],
       status: 'active' as const,
       pinCode: null,
       revokedAt: null,
     };
-
     this.db.memberships.push(created);
+
+    // 2. Plano de salón en blanco (1 sala vacía lista para agregar mesas)
+    this.db.floorsByBranch[branchId] = {
+      version: 1,
+      branch: {
+        id: branchId,
+        organizationName: orgName,
+        branchName: 'Sucursal Principal',
+        city: 'México',
+        timezone: 'America/Mazatlan',
+        shiftLabel: 'Turno actual',
+        cashRegisterOpen: false,
+        isDemo: false,
+      },
+      areas: [{ id: 'salon-principal', name: 'Salón Principal', sortOrder: 1 }],
+      tables: [],
+      catalog: [],
+      waiters: [displayName],
+      coupons: [],
+      promotions: [],
+    };
+
+    // 3. Colecciones operativas vacías para la nueva empresa/sucursal
+    this.db.categoriesByOrg[orgId] = [];
+    this.db.productsByOrg[orgId] = [];
+    this.db.modifierTemplatesByOrg[orgId] = [];
+    this.db.ordersByBranch[branchId] = [];
+    this.db.kdsTicketsByBranch[branchId] = [];
+    this.db.notificationsByBranch[branchId] = [];
+    this.db.cashSessionsByBranch[branchId] = [];
+    this.db.paymentsByBranch[branchId] = [];
+    this.db.refundsByBranch[branchId] = [];
+    this.db.ingredientsByBranch[branchId] = [];
+    this.db.subRecipesByOrg[orgId] = [];
+    this.db.productRecipesByOrg[orgId] = [];
+    this.db.suppliersByOrg[orgId] = [];
+    this.db.purchasesByBranch[branchId] = [];
+    this.db.inventoryMovementsByBranch[branchId] = [];
+    this.db.expensesByBranch[branchId] = [];
+    this.db.arApByBranch[branchId] = [];
+    this.db.bankAccountsByOrg[orgId] = [];
+    this.db.bankMovementsByOrg[orgId] = [];
+    this.db.customersByOrg[orgId] = [];
+    this.db.loyaltyLedgerByOrg[orgId] = [];
+    this.db.loyaltyConfigByOrg[orgId] = {
+      organizationId: orgId,
+      enabled: true,
+      pesosPerPoint: 10,
+      rewards: [],
+      updatedAt: nowIso,
+    };
+    this.db.reservationsByBranch[branchId] = [];
+    this.db.storefrontByBranch[branchId] = {
+      branchId,
+      organizationId: orgId,
+      slug: `${slugBase}-${stamp}`,
+      subdomain: `${slugBase}.mesanorte.mx`,
+      customDomain: null,
+      customDomainVerified: false,
+      brandTitle: orgName,
+      scheduleLabel: 'Lun–Dom 09:00 a 22:00',
+      allowScheduledOrders: true,
+      pickupEnabled: true,
+      deliveryZones: [],
+      connectors: [],
+      updatedAt: nowIso,
+    };
+
+    // 4. Suscripción inicial de prueba (14 días Profesional) para operar todos los módulos
+    const proPlan =
+      this.db.saasPlans.find((p) => p.code === 'profesional') ?? this.db.saasPlans[0];
+    if (proPlan) {
+      this.db.saasSubscriptionsByOrg[orgId] = {
+        id: `sub-${orgId}`,
+        organizationId: orgId,
+        organizationName: orgName,
+        planCode: proPlan.code,
+        planVersionId: proPlan.id,
+        branchCount: 1,
+        status: 'trialing',
+        trialEndsAt,
+        currentPeriodStart: nowIso,
+        currentPeriodEnd: trialEndsAt,
+        gracePeriodEndsAt: null,
+        couponCode: null,
+        subtotalBeforeIvaCents: proPlan.monthlyPricePerBranchCents,
+        discountCents: 0,
+        netBeforeIvaCents: proPlan.monthlyPricePerBranchCents,
+        ivaCents: Math.round(proPlan.monthlyPricePerBranchCents * 0.16),
+        totalWithIvaCents: Math.round(proPlan.monthlyPricePerBranchCents * 1.16),
+        prorationCreditCents: 0,
+        prorationChargeCents: 0,
+        lastProrationSummary: 'Prueba gratuita de 14 días iniciada al crear cuenta.',
+        paymentRetryCount: 0,
+        maxRetries: 3,
+        stripeCustomerId: `cus_${orgId}`,
+        stripeSubscriptionId: `sub_live_${orgId}`,
+        stripePortalUrl: `https://billing.stripe.com/p/session/${orgId}`,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        dataRetentionUntil: null,
+        branchModuleOverrides: {},
+        updatedAt: nowIso,
+      };
+    }
+
     this.persistAndAudit({
-      organizationId: org.id,
-      branchId: null,
+      organizationId: orgId,
+      branchId,
       actorUserId: created.userId,
       actorName: created.fullName,
-      action: 'auth.clerk_user_provisioned',
-      targetType: 'membership',
-      targetId: created.membershipId,
-      reason: `Usuario autenticado vía Clerk (${cleanEmail}) vinculado automáticamente a ${org.name}`,
+      action: 'auth.clerk_tenant_created',
+      targetType: 'organization',
+      targetId: orgId,
+      reason: `Nueva empresa en blanco "${orgName}" creada automáticamente para usuario Clerk (${cleanEmail})`,
     });
     return created;
   }

@@ -19,9 +19,11 @@ import {
   setStoredToken,
 } from '@/lib/api-client';
 import { ClerkLoginPanel } from '@/components/auth/ClerkLoginPanel';
+import { useClerkEnabled } from '@/components/auth/ClerkWrapper';
 
 export default function AccesoPage() {
   const router = useRouter();
+  const clerkEnabled = useClerkEnabled();
   const [accounts, setAccounts] = useState<TestAccountSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [submittingEmail, setSubmittingEmail] = useState<string | null>(null);
@@ -29,6 +31,10 @@ export default function AccesoPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (clerkEnabled) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     apiClient
       .listTestAccounts()
@@ -49,7 +55,7 @@ export default function AccesoPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [clerkEnabled]);
 
   const handleLogin = async (email: string) => {
     setError(null);
@@ -91,39 +97,52 @@ export default function AccesoPage() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-bold">Mesa Norte · Acceso</h1>
-                <span className="rounded-md bg-[#FFF5E0] px-2 py-0.5 text-xs font-bold text-[#8C4300]">
-                  Fase 02 · Adaptador local de pruebas
-                </span>
+                {!clerkEnabled && (
+                  <span className="rounded-md bg-[#FFF5E0] px-2 py-0.5 text-xs font-bold text-[#8C4300]">
+                    Fase 02 · Adaptador local de pruebas
+                  </span>
+                )}
               </div>
               <p className="mt-0.5 text-sm text-white/80">
-                Identidad multiempresa con aislamiento por organización, sucursales, roles y auditoría.
+                Plataforma SaaS multiempresa para administración de restaurantes en México.
               </p>
             </div>
           </div>
 
-          <Link
-            href="/demo"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold text-white hover:bg-white/25"
-          >
-            <FlaskConical className="h-4 w-4" aria-hidden="true" />
-            <span>Ir a demostración aislada</span>
-          </Link>
+          {!clerkEnabled ? (
+            <Link
+              href="/demo"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold text-white hover:bg-white/25"
+            >
+              <FlaskConical className="h-4 w-4" aria-hidden="true" />
+              <span>Ir a demostración aislada</span>
+            </Link>
+          ) : (
+            <Link
+              href="/planes"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold text-white hover:bg-white/25"
+            >
+              <span>Ver planes</span>
+            </Link>
+          )}
         </div>
 
         {/* Acceso real con Clerk (visible cuando NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY está configurada) */}
         <ClerkLoginPanel />
 
-        {/* Nota de adaptador local Clerk */}
-        <div className="flex items-start gap-2.5 rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-4 text-sm text-[#134B9A]">
-          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <div>
-            <strong>Aislamiento comprobado en API real (/api/v1):</strong> Cada empresa corresponde a una organización independiente. La demostración en{' '}
-            <Link href="/demo" className="font-bold underline">
-              /demo
-            </Link>{' '}
-            permanece aislada y nunca importa sus pedidos a las empresas reales. La verificación con credenciales reales de Clerk Organizations queda marcada como pendiente.
-          </div>
-        </div>
+        {!clerkEnabled && (
+          <>
+            {/* Nota de adaptador local Clerk */}
+            <div className="flex items-start gap-2.5 rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-4 text-sm text-[#134B9A]">
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div>
+                <strong>Aislamiento comprobado en API real (/api/v1):</strong> Cada empresa corresponde a una organización independiente. La demostración en{' '}
+                <Link href="/demo" className="font-bold underline">
+                  /demo
+                </Link>{' '}
+                permanece aislada y nunca importa sus pedidos a las empresas reales.
+              </div>
+            </div>
 
         {error && (
           <div
@@ -233,6 +252,8 @@ export default function AccesoPage() {
             </button>
           </div>
         </form>
+          </>
+        )}
       </div>
     </div>
   );
