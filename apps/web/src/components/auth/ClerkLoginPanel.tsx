@@ -17,6 +17,7 @@ import {
   setStoredBranchId,
   setStoredToken,
 } from '@/lib/api-client';
+import { useClerkEnabled } from '@/components/auth/ClerkWrapper';
 
 function ClerkInnerPanel() {
   const router = useRouter();
@@ -135,7 +136,8 @@ function ClerkInnerPanel() {
 }
 
 export function ClerkLoginPanel() {
-  if (!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
+  const clerkEnabled = useClerkEnabled();
+  if (!clerkEnabled) {
     return null;
   }
   return <ClerkInnerPanel />;

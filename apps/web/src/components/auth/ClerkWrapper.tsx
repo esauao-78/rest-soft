@@ -1,13 +1,30 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { ClerkProvider } from '@clerk/nextjs';
 
-const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
+const ClerkEnabledContext = createContext(false);
 
-export function ClerkAuthWrapper({ children }: { children: ReactNode }) {
-  if (!publishableKey) {
-    return <>{children}</>;
+export function useClerkEnabled(): boolean {
+  return useContext(ClerkEnabledContext);
+}
+
+export function ClerkAuthWrapper({
+  publishableKey,
+  children,
+}: {
+  publishableKey: string;
+  children: ReactNode;
+}) {
+  const key = publishableKey || process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || '';
+  if (!key) {
+    return (
+      <ClerkEnabledContext.Provider value={false}>{children}</ClerkEnabledContext.Provider>
+    );
   }
-  return <ClerkProvider publishableKey={publishableKey}>{children}</ClerkProvider>;
+  return (
+    <ClerkEnabledContext.Provider value={true}>
+      <ClerkProvider publishableKey={key}>{children}</ClerkProvider>
+    </ClerkEnabledContext.Provider>
+  );
 }

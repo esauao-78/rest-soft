@@ -22,11 +22,15 @@ export const viewport: Viewport = {
   themeColor: '#103D40',
 };
 
+export const dynamic = 'force-dynamic';
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const clerkPublishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || '';
+
   return (
     <html lang="es-MX" className={inter.variable}>
       <body className="min-h-screen bg-[#F6F7F9] text-[#162A32] antialiased">
@@ -36,7 +40,7 @@ export default function RootLayout({
         >
           Ir al contenido principal
         </a>
-        <ClerkAuthWrapper>{children}</ClerkAuthWrapper>
+        <ClerkAuthWrapper publishableKey={clerkPublishableKey}>{children}</ClerkAuthWrapper>
       </body>
     </html>
   );
