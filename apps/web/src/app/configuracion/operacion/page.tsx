@@ -7,9 +7,11 @@ import {
   ArrowLeft,
   ChefHat,
   Clock,
+  ExternalLink,
   Landmark,
   Plus,
   Save,
+  Store,
   Trash2,
 } from 'lucide-react';
 import type { BranchOperationalConfig } from '@mesa-norte/contracts';
@@ -19,6 +21,11 @@ export default function ConfiguracionOperacionPage() {
   const [branchId, setBranchId] = useState<string | null>(null);
   const [branchLabel, setBranchLabel] = useState('');
   const [config, setConfig] = useState<BranchOperationalConfig | null>(null);
+  const [orgName, setOrgName] = useState('');
+  const [branchName, setBranchName] = useState('');
+  const [scheduleLabel, setScheduleLabel] = useState('Lun–Dom 09:00 a 22:00');
+  const [storeSlug, setStoreSlug] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +56,10 @@ export default function ConfiguracionOperacionPage() {
         setBranchLabel(`${me.session.organization.name} · ${branch.name}`);
         const res = await apiClient.getBranchConfig(branch.id);
         setConfig(res.config);
+        setOrgName(res.profile?.organizationName ?? me.session.organization.name);
+        setBranchName(res.profile?.branchName ?? branch.name);
+        setScheduleLabel(res.profile?.scheduleLabel ?? 'Lun–Dom 09:00 a 22:00');
+        setStoreSlug(res.profile?.slug ?? me.session.organization.slug);
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -60,6 +71,34 @@ export default function ConfiguracionOperacionPage() {
         setLoading(false);
       });
   }, []);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchId) return;
+    setSavingProfile(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiClient.updateBranchProfile(branchId, {
+        organizationName: orgName,
+        branchName,
+        brandTitle: orgName,
+        scheduleLabel,
+        slug: storeSlug,
+      });
+      setBranchLabel(`${res.organization.name} · ${res.branch.name}`);
+      setStoreSlug(res.storefrontSlug);
+      setNotice(
+        `Nombre del restaurante y tienda actualizados (${res.organization.name} · /tienda?slug=${res.storefrontSlug}).`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'No se pudo actualizar el perfil.',
+      );
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const handleSave = async () => {
     if (!branchId || !config) return;
@@ -134,7 +173,104 @@ export default function ConfiguracionOperacionPage() {
             Cargando configuración de la sucursal...
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <div className="space-y-5">
+            {/* DATOS DEL RESTAURANTE Y TIENDA EN LÍNEA */}
+            <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE5E8] pb-3">
+                <div className="flex items-center gap-2">
+                  <Store className="h-5 w-5 text-[#103D40]" aria-hidden="true" />
+                  <h2 className="text-base font-bold">
+                    Nombre del Restaurante, Sucursal y Tienda en Línea
+                  </h2>
+                </div>
+                {storeSlug && (
+                  <Link
+                    href={`/tienda?slug=${encodeURIComponent(storeSlug)}`}
+                    target="_blank"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#103D40] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0B2D30]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Abrir mi tienda pública</span>
+                  </Link>
+                )}
+              </div>
+
+              <form
+                onSubmit={(e) => void handleSaveProfile(e)}
+                className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+              >
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#48606A]">
+                    Nombre comercial del restaurante
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    placeholder="Ej. Sushi El Pacífico"
+                    className="h-10 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#48606A]">
+                    Nombre de la sucursal
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={branchName}
+                    onChange={(e) => setBranchName(e.target.value)}
+                    placeholder="Ej. Sucursal Malecón"
+                    className="h-10 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#48606A]">
+                    Horario visible en tienda
+                  </label>
+                  <input
+                    type="text"
+                    value={scheduleLabel}
+                    onChange={(e) => setScheduleLabel(e.target.value)}
+                    placeholder="Lun–Dom 12:00 a 23:00"
+                    className="h-10 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#48606A]">
+                    Enlace corto de tienda (slug)
+                  </label>
+                  <input
+                    type="text"
+                    value={storeSlug}
+                    onChange={(e) => setStoreSlug(e.target.value)}
+                    placeholder="mi-restaurante"
+                    className="h-10 w-full rounded-xl border border-[#DFE5E8] px-3 font-mono text-xs"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 sm:col-span-2 lg:col-span-4">
+                  <span className="text-xs text-[#48606A]">
+                    Tu tienda pública quedará en:{' '}
+                    <code className="rounded bg-[#F6F7F9] px-1.5 py-0.5 font-mono font-bold text-[#103D40]">
+                      /tienda?slug={storeSlug || 'mi-restaurante'}
+                    </code>
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-4 py-2 text-xs font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
+                  >
+                    <Save className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {savingProfile ? 'Guardando...' : 'Guardar nombre y tienda'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
             {/* CAJAS */}
             <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
               <div className="flex items-center gap-2 border-b border-[#DFE5E8] pb-3">
@@ -366,6 +502,7 @@ export default function ConfiguracionOperacionPage() {
                 </div>
               </div>
             </section>
+          </div>
           </div>
         )}
       </main>

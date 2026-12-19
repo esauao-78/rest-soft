@@ -74,9 +74,18 @@ export default function PagosCfdiPage() {
   const [globalPreview, setGlobalPreview] = useState<GlobalCfdiPreview | null>(null);
   const [orders, setOrders] = useState<OrderOption[]>([]);
 
-  // Form states - Mercado Pago
+  // Form states - Mercado Pago y Stripe del restaurante
   const [mpOrderId, setMpOrderId] = useState('');
   const [mpChannel, setMpChannel] = useState<MercadoPagoChannel>('payment_link');
+  const [mpEnabled, setMpEnabled] = useState(false);
+  const [mpPublicKey, setMpPublicKey] = useState('');
+  const [mpAccessToken, setMpAccessToken] = useState('');
+  const [mpWebhookSecret, setMpWebhookSecret] = useState('');
+  const [stripeEnabled, setStripeEnabled] = useState(false);
+  const [stripeMode, setStripeMode] = useState<'test' | 'live'>('test');
+  const [stripePublishableKey, setStripePublishableKey] = useState('');
+  const [stripeSecretKey, setStripeSecretKey] = useState('');
+  const [stripeWebhookSecret, setStripeWebhookSecret] = useState('');
   const [terminalModel, setTerminalModel] = useState('');
   const [terminalContractRef, setTerminalContractRef] = useState('');
   const [terminalApiCompatible, setTerminalApiCompatible] = useState(false);
@@ -117,6 +126,11 @@ export default function PagosCfdiPage() {
     setGlobalPreview(res.globalPreview);
     setOrders(res.orders);
 
+    setMpEnabled(Boolean(res.merchantConfig.mercadoPagoEnabled ?? res.merchantConfig.hasAccessToken));
+    setMpPublicKey(res.merchantConfig.mercadoPagoPublicKey ?? '');
+    setStripeEnabled(Boolean(res.merchantConfig.stripeEnabled));
+    setStripeMode(res.merchantConfig.stripeMode ?? 'test');
+    setStripePublishableKey(res.merchantConfig.stripePublishableKey ?? '');
     setTerminalModel(res.merchantConfig.terminalModel);
     setTerminalContractRef(res.merchantConfig.terminalContractRef);
     setTerminalApiCompatible(res.merchantConfig.terminalApiCompatible);
@@ -568,6 +582,165 @@ export default function PagosCfdiPage() {
                 </div>
               </div>
             )}
+
+            {/* CUENTAS PROPIAS DE PAGO DEL RESTAURANTE (MERCADO PAGO Y STRIPE) */}
+            <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE5E8] pb-3">
+                <div>
+                  <h2 className="text-base font-bold text-[#162A32]">
+                    Cuentas de Pago de tu Restaurante (Mercado Pago y Stripe)
+                  </h2>
+                  <p className="text-xs text-[#48606A]">
+                    Conecta tus propias credenciales cifradas con AES-256-GCM para recibir cobros en tu Tienda en Línea y enlaces de pago.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy || !branchId}
+                  onClick={async () => {
+                    if (!branchId) return;
+                    setBusy(true);
+                    setError(null);
+                    setNotice(null);
+                    try {
+                      await apiClient.updateMerchantPaymentConfig(branchId, {
+                        mercadoPagoEnabled: mpEnabled,
+                        mercadoPagoPublicKey: mpPublicKey,
+                        accessToken: mpAccessToken.trim() || undefined,
+                        webhookSecret: mpWebhookSecret.trim() || undefined,
+                        stripeEnabled,
+                        stripeMode,
+                        stripePublishableKey,
+                        stripeSecretKey: stripeSecretKey.trim() || undefined,
+                        stripeWebhookSecret: stripeWebhookSecret.trim() || undefined,
+                      });
+                      setMpAccessToken('');
+                      setMpWebhookSecret('');
+                      setStripeSecretKey('');
+                      setStripeWebhookSecret('');
+                      setNotice('Cuentas de Mercado Pago y Stripe del restaurante guardadas correctamente.');
+                      await loadData(branchId);
+                    } catch (err) {
+                      setError(
+                        err instanceof Error ? err.message : 'No se pudieron guardar las pasarelas.',
+                      );
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-4 py-2 text-xs font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
+                >
+                  <CreditCard className="h-4 w-4" aria-hidden="true" />
+                  <span>{busy ? 'Guardando...' : 'Guardar cuentas MP / Stripe'}</span>
+                </button>
+              </div>
+
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {/* MERCADO PAGO PROPIO */}
+                <div className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-extrabold text-[#103D40]">
+                      Mercado Pago (Cuenta del restaurante)
+                    </span>
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs font-bold">
+                      <input
+                        type="checkbox"
+                        checked={mpEnabled}
+                        onChange={(e) => setMpEnabled(e.target.checked)}
+                        className="accent-[#103D40]"
+                      />
+                      <span>Activo en tienda</span>
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    value={mpPublicKey}
+                    onChange={(e) => setMpPublicKey(e.target.value)}
+                    placeholder="Public Key (APP_USR-... o TEST-...)"
+                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={mpAccessToken}
+                    onChange={(e) => setMpAccessToken(e.target.value)}
+                    placeholder={
+                      merchantConfig?.hasAccessToken
+                        ? `Access Token guardado (${merchantConfig.accessTokenMasked}) — escribe para reemplazar`
+                        : 'Access Token de Mercado Pago'
+                    }
+                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={mpWebhookSecret}
+                    onChange={(e) => setMpWebhookSecret(e.target.value)}
+                    placeholder={
+                      merchantConfig?.hasWebhookSecret
+                        ? `Webhook Secret guardado (${merchantConfig.webhookSecretMasked})`
+                        : 'Webhook Secret (opcional)'
+                    }
+                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+                  />
+                </div>
+
+                {/* STRIPE PROPIO */}
+                <div className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-extrabold text-[#103D40]">
+                      Stripe (Cuenta del restaurante)
+                    </span>
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs font-bold">
+                      <input
+                        type="checkbox"
+                        checked={stripeEnabled}
+                        onChange={(e) => setStripeEnabled(e.target.checked)}
+                        className="accent-[#103D40]"
+                      />
+                      <span>Activo en tienda</span>
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={stripeMode}
+                      onChange={(e) => setStripeMode(e.target.value as 'test' | 'live')}
+                      className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-bold"
+                    >
+                      <option value="test">Modo Pruebas</option>
+                      <option value="live">Producción</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={stripePublishableKey}
+                      onChange={(e) => setStripePublishableKey(e.target.value)}
+                      placeholder="Publishable Key (pk_...)"
+                      className="col-span-2 h-10 rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+                    />
+                  </div>
+                  <input
+                    type="password"
+                    value={stripeSecretKey}
+                    onChange={(e) => setStripeSecretKey(e.target.value)}
+                    placeholder={
+                      merchantConfig?.hasStripeSecretKey
+                        ? `Secret Key guardada (${merchantConfig.stripeSecretKeyMasked}) — escribe para reemplazar`
+                        : 'Secret Key (sk_test_... o sk_live_...)'
+                    }
+                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={stripeWebhookSecret}
+                    onChange={(e) => setStripeWebhookSecret(e.target.value)}
+                    placeholder={
+                      merchantConfig?.hasStripeWebhookSecret
+                        ? `Webhook Secret guardado (${merchantConfig.stripeWebhookSecretMasked})`
+                        : 'Webhook Secret (whsec_...)'
+                    }
+                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+                  />
+                </div>
+              </div>
+            </section>
 
             <div className="grid gap-5 lg:grid-cols-2">
               <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">

@@ -4,32 +4,56 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  Banknote,
   CheckCircle2,
   Clock,
+  CreditCard,
   MapPin,
   Search,
   ShoppingBag,
   Store,
+  Trash2,
   Truck,
   UtensilsCrossed,
 } from 'lucide-react';
 import {
   ELABORATION_LABELS,
   formatMxn,
+  type CatalogCategory,
   type CatalogProduct,
   type StorefrontConfig,
+  type StorefrontPaymentMethod,
+  type StorefrontPaymentMethodsInfo,
   type StorefrontQuoteResponse,
 } from '@mesa-norte/contracts';
-import { apiClient } from '@/lib/api-client';
+import {
+  apiClient,
+  getStoredBranchId,
+  getStoredToken,
+} from '@/lib/api-client';
 
 export default function TiendaPublicaPage() {
+  const [storeSlug, setStoreSlug] = useState<string>('');
   const [config, setConfig] = useState<StorefrontConfig | null>(null);
+  const [categories, setCategories] = useState<CatalogCategory[]>([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<StorefrontPaymentMethodsInfo>({
+    cashOnDelivery: true,
+    mercadoPagoEnabled: false,
+    mercadoPagoPublicKey: null,
+    stripeEnabled: false,
+    stripePublishableKey: null,
+  });
+
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<Record<string, number>>({});
-  const [fulfillment, setFulfillment] = useState<'domicilio' | 'recoleccion'>('domicilio');
-  const [zipCode, setZipCode] = useState('82000');
-  const [address, setAddress] = useState('Av. Olas Altas 120');
+  const [fulfillment, setFulfillment] = useState<'domicilio' | 'recoleccion'>('recoleccion');
+  const [zipCode, setZipCode] = useState('');
+  const [address, setAddress] = useState('');
+  const [notes, setNotes] = useState('');
+  const [paymentMethod, setPaymentMethod] =
+    useState<StorefrontPaymentMethod>('efectivo_entrega');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [quote, setQuote] = useState<StorefrontQuoteResponse | null>(null);
@@ -52,6 +76,8 @@ export default function TiendaPublicaPage() {
     const params =
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const track = params?.get('track');
+    const urlSlug = params?.get('slug')?.trim();
+
     if (track) {
       setTrackingToken(track);
       apiClient
@@ -62,19 +88,50 @@ export default function TiendaPublicaPage() {
         .catch(() => {});
     }
 
-    apiClient
-      .getPublicStorefront('brisa-del-puerto')
-      .then((res) => {
+    const resolveSlugAndLoad = async () => {
+      let targetSlug = urlSlug || '';
+      if (!targetSlug && getStoredToken()) {
+        try {
+          const me = await apiClient.getMe();
+          const stored = getStoredBranchId();
+          const branch =
+            me.session.allowedBranches.find((b) => b.id === stored) ??
+            me.session.allowedBranches[0];
+          if (branch) {
+            const cfgRes = await apiClient.getBranchConfig(branch.id);
+            if (cfgRes.profile?.slug) {
+              targetSlug = cfgRes.profile.slug;
+            }
+          }
+        } catch {
+          // Si no es admin o expiró sesión, continuar con fallback
+        }
+      }
+      if (!targetSlug) {
+        targetSlug = 'brisa-del-puerto';
+      }
+
+      if (!active) return;
+      setStoreSlug(targetSlug);
+
+      try {
+        const res = await apiClient.getPublicStorefront(targetSlug);
         if (!active) return;
         setConfig(res.config);
+        setCategories(res.categories ?? []);
         setProducts(res.products);
+        if (res.paymentMethods) {
+          setPaymentMethods(res.paymentMethods);
+        }
         setLoading(false);
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'No se pudo cargar la tienda.');
         setLoading(false);
-      });
+      }
+    };
+
+    void resolveSlugAndLoad();
     return () => {
       active = false;
     };
@@ -82,28 +139,79 @@ export default function TiendaPublicaPage() {
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q
-      ? products.filter(
-          (p) =>
-            p.name.toLowerCase().includes(q) ||
-            p.description.toLowerCase().includes(q),
-        )
-      : products;
-  }, [products, search]);
+    return products.filter((p) => {
+      const matchesCat =
+        selectedCategoryId === 'all' || p.categoryId === selectedCategoryId;
+      const matchesQuery =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q);
+      return matchesCat && matchesQuery;
+    });
+  }, [products, search, selectedCategoryId]);
+
+  const detailedCartItems = useMemo(() => {
+    return Object.entries(cart)
+      .filter(([, qty]) => qty > 0)
+      .map(([productId, quantity]) => {
+        const product = products.find((p) => p.id === productId);
+        if (!product) return null;
+        return {
+          productId,
+          quantity,
+          product,
+          lineTotalCents: product.basePriceCents * quantity,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [cart, products]);
 
   const cartItems = useMemo(
     () =>
-      Object.entries(cart)
-        .filter(([, qty]) => qty > 0)
-        .map(([productId, quantity]) => ({ productId, quantity })),
-    [cart],
+      detailedCartItems.map((i) => ({
+        productId: i.productId,
+        quantity: i.quantity,
+      })),
+    [detailedCartItems],
   );
 
+  const totalUnits = useMemo(
+    () => detailedCartItems.reduce((acc, i) => acc + i.quantity, 0),
+    [detailedCartItems],
+  );
+
+  const localSubtotalCents = useMemo(
+    () => detailedCartItems.reduce((acc, i) => acc + i.lineTotalCents, 0),
+    [detailedCartItems],
+  );
+
+  // Recotizar automáticamente cuando cambie el carrito o modalidad
+  useEffect(() => {
+    if (!storeSlug || cartItems.length === 0) {
+      setQuote(null);
+      return;
+    }
+    let active = true;
+    apiClient
+      .quotePublicStorefront(storeSlug, {
+        fulfillment,
+        zipCode: zipCode.trim() || undefined,
+        items: cartItems,
+      })
+      .then((res) => {
+        if (active) setQuote(res.quote);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [storeSlug, cartItems, fulfillment, zipCode]);
+
   const handleQuote = async (nextFulfillment = fulfillment, nextZip = zipCode) => {
-    if (cartItems.length === 0) return;
+    if (!storeSlug || cartItems.length === 0) return;
     setError(null);
     try {
-      const res = await apiClient.quotePublicStorefront('brisa-del-puerto', {
+      const res = await apiClient.quotePublicStorefront(storeSlug, {
         fulfillment: nextFulfillment,
         zipCode: nextZip,
         items: cartItems,
@@ -116,17 +224,19 @@ export default function TiendaPublicaPage() {
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cartItems.length === 0) return;
+    if (!storeSlug || cartItems.length === 0) return;
     setError(null);
     setNotice(null);
     setBusy(true);
     try {
       const res = await apiClient.checkoutPublicStorefront(
-        'brisa-del-puerto',
+        storeSlug,
         {
           fulfillment,
           zipCode,
           address,
+          notes: notes.trim() || undefined,
+          paymentMethod,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           items: cartItems,
@@ -135,11 +245,18 @@ export default function TiendaPublicaPage() {
       );
       setTrackingToken(res.trackingToken);
       setCart({});
+      setNotes('');
       setQuote(res.quote);
       const tr = await apiClient.trackPublicOrder(res.trackingToken);
       setTrackingInfo(tr.tracking);
+      const payLabel =
+        paymentMethod === 'mercadopago'
+          ? 'Pago seleccionado: Mercado Pago'
+          : paymentMethod === 'stripe'
+            ? 'Pago seleccionado: Stripe'
+            : 'Pago al recibir';
       setNotice(
-        `¡Pedido ${res.order.folio} confirmado y enviado a cocina! Enlace de seguimiento activo.`,
+        `¡Pedido ${res.order.folio} confirmado y enviado a cocina! (${payLabel})`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo confirmar el pedido.');
@@ -148,23 +265,27 @@ export default function TiendaPublicaPage() {
     }
   };
 
+  const displayTotalCents = quote?.totalServerCents ?? localSubtotalCents;
+  const deliveryFeeCents =
+    fulfillment === 'domicilio' && quote ? quote.deliveryFeeCents : 0;
+
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
       <header className="bg-[#103D40] px-4 py-4 text-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2 text-xs text-white/80">
               <Store className="h-4 w-4" aria-hidden="true" />
-              <span>{config?.subdomain ?? 'brisa-del-puerto.mesanorte.mx'}</span>
+              <span>{config?.subdomain ?? 'tienda.restia.mx'}</span>
             </div>
             <h1 className="text-xl font-extrabold">
-              {config?.brandTitle ?? 'Brisa del Puerto · Tienda en línea'}
+              {config?.brandTitle ?? 'Tienda en línea'}
             </h1>
             {config && <p className="text-xs text-white/80">{config.scheduleLabel}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href="/mi-club"
+              href={storeSlug ? `/mi-club?slug=${encodeURIComponent(storeSlug)}` : '/mi-club'}
               className="rounded-xl bg-[#BD400D] px-3 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
             >
               Mi Club / QR Puntos
@@ -179,7 +300,7 @@ export default function TiendaPublicaPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-4 p-4">
+      <main className="mx-auto max-w-6xl space-y-4 p-4">
         {error && (
           <div
             role="alert"
@@ -211,8 +332,20 @@ export default function TiendaPublicaPage() {
                 ] ?? trackingInfo.elaborationStatus}
               </span>
             </div>
+            {trackingInfo.items.length > 0 && (
+              <ul className="space-y-1 text-xs text-[#162A32]">
+                {trackingInfo.items.map((item, idx) => (
+                  <li key={idx}>
+                    • <strong>{item.quantity}x</strong> {item.name}
+                  </li>
+                ))}
+              </ul>
+            )}
             <p className="text-xs text-[#48606A]">
-              Enlace protegido: <code className="font-mono">/tienda?track={trackingToken}</code>
+              Enlace de seguimiento:{' '}
+              <code className="font-mono">
+                /tienda?slug={storeSlug}&track={trackingToken}
+              </code>
             </p>
             {trackingInfo.driver && (
               <p className="text-xs font-bold text-[#134B9A]">
@@ -241,92 +374,240 @@ export default function TiendaPublicaPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {filteredProducts.map((p) => {
-                  const qty = cart[p.id] ?? 0;
-                  return (
-                    <div
-                      key={p.id}
-                      className="flex flex-col justify-between overflow-hidden rounded-xl border border-[#DFE5E8] bg-white shadow-2xs"
+              {categories.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategoryId('all')}
+                    className={`rounded-full px-3 py-1.5 text-xs font-bold ${
+                      selectedCategoryId === 'all'
+                        ? 'bg-[#103D40] text-white'
+                        : 'border border-[#DFE5E8] bg-white text-[#48606A] hover:bg-[#EEF4F4]'
+                    }`}
+                  >
+                    Todos ({products.length})
+                  </button>
+                  {categories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSelectedCategoryId(cat.id)}
+                      className={`rounded-full px-3 py-1.5 text-xs font-bold ${
+                        selectedCategoryId === cat.id
+                          ? 'bg-[#103D40] text-white'
+                          : 'border border-[#DFE5E8] bg-white text-[#48606A] hover:bg-[#EEF4F4]'
+                      }`}
                     >
-                      <div className="relative h-36 w-full bg-gradient-to-br from-[#EEF4F4] to-[#DCE8E8]">
-                        {p.imageUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={p.imageUrl}
-                            alt={p.name}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[#48606A]/70">
-                            <UtensilsCrossed className="h-7 w-7" aria-hidden="true" />
-                            <span className="text-[11px] font-semibold">Sin imagen</span>
-                          </div>
-                        )}
-                        {p.prepTimeMinutes && p.prepTimeMinutes > 0 ? (
-                          <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[#103D40] shadow-xs backdrop-blur-xs">
-                            <Clock className="h-3 w-3" aria-hidden="true" />~{p.prepTimeMinutes} min
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="flex flex-1 flex-col justify-between p-4">
-                        <div>
-                          <h3 className="text-sm font-extrabold text-[#162A32]">{p.name}</h3>
-                          <p className="mt-1 text-xs text-[#48606A]">{p.description}</p>
+                      {cat.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {filteredProducts.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
+                  Aún no hay platillos publicados en esta tienda. Agrega productos desde{' '}
+                  <strong>Administración → Productos y carta</strong>.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {filteredProducts.map((p) => {
+                    const qty = cart[p.id] ?? 0;
+                    return (
+                      <div
+                        key={p.id}
+                        className="flex flex-col justify-between overflow-hidden rounded-xl border border-[#DFE5E8] bg-white shadow-2xs"
+                      >
+                        <div className="relative h-36 w-full bg-gradient-to-br from-[#EEF4F4] to-[#DCE8E8]">
+                          {p.imageUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={p.imageUrl}
+                              alt={p.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[#48606A]/70">
+                              <UtensilsCrossed className="h-7 w-7" aria-hidden="true" />
+                              <span className="text-[11px] font-semibold">Sin imagen</span>
+                            </div>
+                          )}
+                          {p.prepTimeMinutes && p.prepTimeMinutes > 0 ? (
+                            <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[#103D40] shadow-xs backdrop-blur-xs">
+                              <Clock className="h-3 w-3" aria-hidden="true" />~{p.prepTimeMinutes} min
+                            </span>
+                          ) : null}
                         </div>
-                        <div className="mt-3 flex items-center justify-between">
-                          <span className="font-mono text-sm font-extrabold text-[#103D40]">
-                            {formatMxn(p.basePriceCents)}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            {qty > 0 && (
+                        <div className="flex flex-1 flex-col justify-between p-4">
+                          <div>
+                            <h3 className="text-sm font-extrabold text-[#162A32]">{p.name}</h3>
+                            <p className="mt-1 text-xs text-[#48606A]">{p.description}</p>
+                          </div>
+                          <div className="mt-3 flex items-center justify-between">
+                            <span className="font-mono text-sm font-extrabold text-[#103D40]">
+                              {formatMxn(p.basePriceCents)}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {qty > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCart((prev) => ({
+                                      ...prev,
+                                      [p.id]: Math.max(0, (prev[p.id] ?? 0) - 1),
+                                    }))
+                                  }
+                                  className="h-8 w-8 rounded-lg border border-[#DFE5E8] font-bold"
+                                >
+                                  -
+                                </button>
+                              )}
+                              {qty > 0 && (
+                                <span className="w-6 text-center font-mono text-xs font-bold">
+                                  {qty}
+                                </span>
+                              )}
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setCart((prev) => ({
-                                    ...prev,
-                                    [p.id]: Math.max(0, (prev[p.id] ?? 0) - 1),
-                                  }))
+                                  setCart((prev) => ({ ...prev, [p.id]: (prev[p.id] ?? 0) + 1 }))
                                 }
-                                className="h-8 w-8 rounded-lg border border-[#DFE5E8] font-bold"
+                                className="h-8 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white"
                               >
-                                -
+                                + Agregar
                               </button>
-                            )}
-                            {qty > 0 && (
-                              <span className="w-6 text-center font-mono text-xs font-bold">
-                                {qty}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setCart((prev) => ({ ...prev, [p.id]: (prev[p.id] ?? 0) + 1 }))
-                              }
-                              className="h-8 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white"
-                            >
-                              + Agregar
-                            </button>
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
 
-            {/* CARRITO Y COBERTURA */}
+            {/* CARRITO DETALLADO, ENTREGA Y PAGO */}
             <section className="lg:col-span-5">
               <form
                 onSubmit={(e) => void handleCheckout(e)}
-                className="space-y-3 rounded-2xl border border-[#DFE5E8] bg-white p-5"
+                className="sticky top-4 space-y-4 rounded-2xl border border-[#DFE5E8] bg-white p-5 shadow-xs"
               >
-                <div className="flex items-center gap-2">
-                  <ShoppingBag className="h-4 w-4 text-[#103D40]" aria-hidden="true" />
-                  <h2 className="text-base font-extrabold">Tu pedido ({cartItems.length})</h2>
+                <div className="flex items-center justify-between border-b border-[#DFE5E8] pb-3">
+                  <div className="flex items-center gap-2">
+                    <ShoppingBag className="h-4 w-4 text-[#103D40]" aria-hidden="true" />
+                    <h2 className="text-base font-extrabold">
+                      Tu pedido ({totalUnits})
+                    </h2>
+                  </div>
+                  {detailedCartItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCart({})}
+                      className="text-xs font-bold text-[#9B1C1C] hover:underline"
+                    >
+                      Vaciar carrito
+                    </button>
+                  )}
                 </div>
 
+                {/* DETALLE DE PLATILLOS AGREGADOS */}
+                {detailedCartItems.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#DFE5E8] bg-[#F6F7F9] p-4 text-center text-xs text-[#48606A]">
+                    Agrega platillos del menú para ver aquí el detalle de tu cuenta y pagar.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <ul className="max-h-60 space-y-2 overflow-y-auto pr-1">
+                      {detailedCartItems.map((item) => (
+                        <li
+                          key={item.productId}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3 py-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-extrabold text-[#162A32]">
+                              {item.product.name}
+                            </div>
+                            <div className="font-mono text-[11px] text-[#48606A]">
+                              {formatMxn(item.product.basePriceCents)} c/u
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCart((prev) => ({
+                                  ...prev,
+                                  [item.productId]: Math.max(0, item.quantity - 1),
+                                }))
+                              }
+                              className="h-7 w-7 rounded-md border border-[#DFE5E8] bg-white text-xs font-bold"
+                            >
+                              -
+                            </button>
+                            <span className="w-5 text-center font-mono text-xs font-bold">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCart((prev) => ({
+                                  ...prev,
+                                  [item.productId]: item.quantity + 1,
+                                }))
+                              }
+                              className="h-7 w-7 rounded-md border border-[#DFE5E8] bg-white text-xs font-bold"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <div className="w-16 text-right font-mono text-xs font-extrabold text-[#103D40]">
+                            {formatMxn(item.lineTotalCents)}
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Quitar ${item.product.name}`}
+                            onClick={() =>
+                              setCart((prev) => {
+                                const copy = { ...prev };
+                                delete copy[item.productId];
+                                return copy;
+                              })
+                            }
+                            className="text-[#9B1C1C] hover:opacity-75"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {/* RESUMEN DE TOTALES */}
+                    <div className="space-y-1 rounded-xl border border-[#DFE5E8] bg-[#F9FAFB] p-3 text-xs">
+                      <div className="flex justify-between text-[#48606A]">
+                        <span>Subtotal ({totalUnits} art.):</span>
+                        <span className="font-mono font-bold">
+                          {formatMxn(quote?.subtotalServerCents ?? localSubtotalCents)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-[#48606A]">
+                        <span>Envío:</span>
+                        <span className="font-mono font-bold">
+                          {fulfillment === 'recoleccion'
+                            ? 'Gratis'
+                            : formatMxn(deliveryFeeCents)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between border-t border-[#DFE5E8] pt-1.5 text-sm font-extrabold text-[#162A32]">
+                        <span>Total a pagar:</span>
+                        <span className="font-mono text-[#103D40]">
+                          {formatMxn(displayTotalCents)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* MODALIDAD */}
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -382,22 +663,16 @@ export default function TiendaPublicaPage() {
                       type="text"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      placeholder="Dirección de entrega"
+                      placeholder="Dirección de entrega (calle, número, colonia)"
                       className="h-10 w-full rounded-lg border border-[#DFE5E8] px-3 text-xs"
                     />
                   </div>
                 )}
 
-                {quote && (
-                  <div
-                    className={`rounded-xl border p-3 text-xs ${
-                      quote.inCoverage
-                        ? 'border-[#9AD8BC] bg-[#E8F7F0] text-[#0B6640]'
-                        : 'border-[#F5C26B] bg-[#FFFBEB] text-[#8C4300]'
-                    }`}
-                  >
+                {quote && !quote.inCoverage && (
+                  <div className="rounded-xl border border-[#F5C26B] bg-[#FFFBEB] p-3 text-xs text-[#8C4300]">
                     <div className="font-bold">{quote.message}</div>
-                    {!quote.inCoverage && quote.offerPickup && (
+                    {quote.offerPickup && (
                       <button
                         type="button"
                         onClick={() => {
@@ -409,12 +684,88 @@ export default function TiendaPublicaPage() {
                         Cambiar a Recolección en sucursal
                       </button>
                     )}
-                    <div className="mt-2 flex justify-between font-mono font-extrabold text-[#162A32]">
-                      <span>Total recalculado en servidor:</span>
-                      <span>{formatMxn(quote.totalServerCents)}</span>
-                    </div>
                   </div>
                 )}
+
+                {/* MÉTODO DE PAGO */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-extrabold text-[#162A32]">
+                    Método de pago
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-bold ${
+                        paymentMethod === 'efectivo_entrega'
+                          ? 'border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                          : 'border-[#DFE5E8] bg-white text-[#48606A]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="paymentMethod"
+                          checked={paymentMethod === 'efectivo_entrega'}
+                          onChange={() => setPaymentMethod('efectivo_entrega')}
+                          className="accent-[#103D40]"
+                        />
+                        <Banknote className="h-4 w-4" aria-hidden="true" />
+                        <span>Pagar al recibir (Efectivo / Terminal)</span>
+                      </span>
+                    </label>
+
+                    <label
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-bold ${
+                        !paymentMethods.mercadoPagoEnabled
+                          ? 'cursor-not-allowed border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A]/60'
+                          : paymentMethod === 'mercadopago'
+                            ? 'cursor-pointer border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                            : 'cursor-pointer border-[#DFE5E8] bg-white text-[#48606A]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="paymentMethod"
+                          disabled={!paymentMethods.mercadoPagoEnabled}
+                          checked={paymentMethod === 'mercadopago'}
+                          onChange={() => setPaymentMethod('mercadopago')}
+                          className="accent-[#103D40]"
+                        />
+                        <CreditCard className="h-4 w-4" aria-hidden="true" />
+                        <span>Mercado Pago (Tarjeta / OXXO / SPEI)</span>
+                      </span>
+                      {!paymentMethods.mercadoPagoEnabled && (
+                        <span className="text-[10px] font-semibold">No activado</span>
+                      )}
+                    </label>
+
+                    <label
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-bold ${
+                        !paymentMethods.stripeEnabled
+                          ? 'cursor-not-allowed border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A]/60'
+                          : paymentMethod === 'stripe'
+                            ? 'cursor-pointer border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                            : 'cursor-pointer border-[#DFE5E8] bg-white text-[#48606A]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="paymentMethod"
+                          disabled={!paymentMethods.stripeEnabled}
+                          checked={paymentMethod === 'stripe'}
+                          onChange={() => setPaymentMethod('stripe')}
+                          className="accent-[#103D40]"
+                        />
+                        <CreditCard className="h-4 w-4" aria-hidden="true" />
+                        <span>Stripe (Tarjeta débito / crédito)</span>
+                      </span>
+                      {!paymentMethods.stripeEnabled && (
+                        <span className="text-[10px] font-semibold">No activado</span>
+                      )}
+                    </label>
+                  </div>
+                </div>
 
                 <input
                   type="text"
@@ -432,13 +783,24 @@ export default function TiendaPublicaPage() {
                   placeholder="Tu WhatsApp / teléfono *"
                   className="h-10 w-full rounded-lg border border-[#DFE5E8] px-3 text-xs"
                 />
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Notas para cocina o entrega (opcional)"
+                  className="h-10 w-full rounded-lg border border-[#DFE5E8] px-3 text-xs"
+                />
 
                 <button
                   type="submit"
-                  disabled={busy || cartItems.length === 0}
-                  className="min-h-[46px] w-full rounded-xl bg-[#BD400D] text-sm font-extrabold text-white disabled:opacity-50"
+                  disabled={busy || detailedCartItems.length === 0}
+                  className="min-h-[46px] w-full rounded-xl bg-[#BD400D] text-sm font-extrabold text-white hover:bg-[#9F350A] disabled:opacity-50"
                 >
-                  Confirmar pedido
+                  {busy
+                    ? 'Confirmando...'
+                    : detailedCartItems.length > 0
+                      ? `Confirmar pedido · ${formatMxn(displayTotalCents)}`
+                      : 'Confirmar pedido'}
                 </button>
               </form>
             </section>

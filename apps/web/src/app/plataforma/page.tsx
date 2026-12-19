@@ -71,9 +71,29 @@ export default function PlataformaOwnerPage() {
   const [editAutoOverage, setEditAutoOverage] = useState(false);
   const [editModules, setEditModules] = useState<SaasModuleKey[]>([]);
 
+  // Global payment gateways (SaaS level)
+  const [gStripeEnabled, setGStripeEnabled] = useState(false);
+  const [gStripeMode, setGStripeMode] = useState<'test' | 'live'>('test');
+  const [gStripePk, setGStripePk] = useState('');
+  const [gStripeSk, setGStripeSk] = useState('');
+  const [gStripeWh, setGStripeWh] = useState('');
+  const [gMpEnabled, setGMpEnabled] = useState(false);
+  const [gMpMode, setGMpMode] = useState<'sandbox' | 'live'>('sandbox');
+  const [gMpPk, setGMpPk] = useState('');
+  const [gMpToken, setGMpToken] = useState('');
+  const [gMpWh, setGMpWh] = useState('');
+
   const loadOverview = useCallback(async (token: string) => {
     const res = await apiClient.getPlatformOverview(token);
     setOverview(res);
+    if (res.globalPaymentConfig) {
+      setGStripeEnabled(res.globalPaymentConfig.stripeEnabled);
+      setGStripeMode(res.globalPaymentConfig.stripeMode);
+      setGStripePk(res.globalPaymentConfig.stripePublishableKey);
+      setGMpEnabled(res.globalPaymentConfig.mercadoPagoEnabled);
+      setGMpMode(res.globalPaymentConfig.mercadoPagoMode);
+      setGMpPk(res.globalPaymentConfig.mercadoPagoPublicKey);
+    }
   }, []);
 
   const handleLoginStep1 = async (e: React.FormEvent) => {
@@ -662,6 +682,171 @@ export default function PlataformaOwnerPage() {
             </div>
           </section>
         </div>
+
+        {/* Pasarelas globales de pago (Nivel SaaS: Stripe y Mercado Pago) */}
+        <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE5E8] pb-3">
+            <div>
+              <h2 className="text-base font-bold">
+                Pasarelas Globales de Pago (Stripe y Mercado Pago · Nivel SaaS)
+              </h2>
+              <p className="text-xs text-[#48606A]">
+                Credenciales globales de Restia para cobro de suscripciones mensuales a restaurantes. Cada restaurante además puede conectar sus propias cuentas desde Administración → Pagos y CFDI.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busy || !platformToken}
+              onClick={async () => {
+                if (!platformToken) return;
+                setBusy(true);
+                setError(null);
+                setNotice(null);
+                try {
+                  await apiClient.updatePlatformPaymentGateways(platformToken, {
+                    stripeEnabled: gStripeEnabled,
+                    stripeMode: gStripeMode,
+                    stripePublishableKey: gStripePk,
+                    stripeSecretKey: gStripeSk.trim() || undefined,
+                    stripeWebhookSecret: gStripeWh.trim() || undefined,
+                    mercadoPagoEnabled: gMpEnabled,
+                    mercadoPagoMode: gMpMode,
+                    mercadoPagoPublicKey: gMpPk,
+                    mercadoPagoAccessToken: gMpToken.trim() || undefined,
+                    mercadoPagoWebhookSecret: gMpWh.trim() || undefined,
+                  });
+                  setGStripeSk('');
+                  setGStripeWh('');
+                  setGMpToken('');
+                  setGMpWh('');
+                  setNotice('Pasarelas globales de Stripe y Mercado Pago guardadas correctamente.');
+                  await loadOverview(platformToken);
+                } catch (err) {
+                  setError(
+                    err instanceof Error ? err.message : 'No se pudieron guardar las pasarelas globales.',
+                  );
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="min-h-[40px] rounded-xl bg-[#BD400D] px-4 py-2 text-xs font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
+            >
+              {busy ? 'Guardando...' : 'Guardar pasarelas globales'}
+            </button>
+          </div>
+
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-extrabold text-[#103D40]">Stripe Global (SaaS)</span>
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-bold">
+                  <input
+                    type="checkbox"
+                    checked={gStripeEnabled}
+                    onChange={(e) => setGStripeEnabled(e.target.checked)}
+                    className="accent-[#103D40]"
+                  />
+                  <span>Activo</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <select
+                  value={gStripeMode}
+                  onChange={(e) => setGStripeMode(e.target.value as 'test' | 'live')}
+                  className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-bold"
+                >
+                  <option value="test">Test</option>
+                  <option value="live">Live</option>
+                </select>
+                <input
+                  type="text"
+                  value={gStripePk}
+                  onChange={(e) => setGStripePk(e.target.value)}
+                  placeholder="Publishable Key (pk_...)"
+                  className="col-span-2 h-9 rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+                />
+              </div>
+              <input
+                type="password"
+                value={gStripeSk}
+                onChange={(e) => setGStripeSk(e.target.value)}
+                placeholder={
+                  overview.globalPaymentConfig?.hasStripeSecretKey
+                    ? `Secret Key guardada (${overview.globalPaymentConfig.stripeSecretKeyMasked})`
+                    : 'Secret Key (sk_...)'
+                }
+                className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+              />
+              <input
+                type="password"
+                value={gStripeWh}
+                onChange={(e) => setGStripeWh(e.target.value)}
+                placeholder={
+                  overview.globalPaymentConfig?.hasStripeWebhookSecret
+                    ? `Webhook Secret (${overview.globalPaymentConfig.stripeWebhookSecretMasked})`
+                    : 'Webhook Secret (whsec_...)'
+                }
+                className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+              />
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-extrabold text-[#103D40]">
+                  Mercado Pago Global (SaaS)
+                </span>
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-bold">
+                  <input
+                    type="checkbox"
+                    checked={gMpEnabled}
+                    onChange={(e) => setGMpEnabled(e.target.checked)}
+                    className="accent-[#103D40]"
+                  />
+                  <span>Activo</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <select
+                  value={gMpMode}
+                  onChange={(e) => setGMpMode(e.target.value as 'sandbox' | 'live')}
+                  className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-bold"
+                >
+                  <option value="sandbox">Sandbox</option>
+                  <option value="live">Producción</option>
+                </select>
+                <input
+                  type="text"
+                  value={gMpPk}
+                  onChange={(e) => setGMpPk(e.target.value)}
+                  placeholder="Public Key (APP_USR-...)"
+                  className="col-span-2 h-9 rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+                />
+              </div>
+              <input
+                type="password"
+                value={gMpToken}
+                onChange={(e) => setGMpToken(e.target.value)}
+                placeholder={
+                  overview.globalPaymentConfig?.hasMercadoPagoAccessToken
+                    ? `Access Token guardado (${overview.globalPaymentConfig.mercadoPagoAccessTokenMasked})`
+                    : 'Access Token'
+                }
+                className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+              />
+              <input
+                type="password"
+                value={gMpWh}
+                onChange={(e) => setGMpWh(e.target.value)}
+                placeholder={
+                  overview.globalPaymentConfig?.hasMercadoPagoWebhookSecret
+                    ? `Webhook Secret (${overview.globalPaymentConfig.mercadoPagoWebhookSecretMasked})`
+                    : 'Webhook Secret'
+                }
+                className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+              />
+            </div>
+          </div>
+        </section>
 
         {/* Accesos de soporte temporales y auditados */}
         <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">

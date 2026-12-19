@@ -34,10 +34,17 @@ import { CashService } from '../cash/cash.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface UpdateMerchantPaymentConfigInput {
+  mercadoPagoEnabled?: boolean;
+  mercadoPagoPublicKey?: string;
   merchantAccountId?: string;
   accessToken?: string;
   webhookSecret?: string;
   enabledChannels?: MercadoPagoChannel[];
+  stripeEnabled?: boolean;
+  stripeMode?: 'test' | 'live';
+  stripePublishableKey?: string;
+  stripeSecretKey?: string;
+  stripeWebhookSecret?: string;
   physicalTerminalEnabled?: boolean;
   terminalModel?: string;
   terminalContractRef?: string;
@@ -527,20 +534,59 @@ export class PaymentsCfdiService {
       }
     }
 
+    if (typeof input.mercadoPagoEnabled === 'boolean') {
+      cfg.mercadoPagoEnabled = input.mercadoPagoEnabled;
+    }
+    if (typeof input.mercadoPagoPublicKey === 'string') {
+      cfg.mercadoPagoPublicKey = input.mercadoPagoPublicKey.trim();
+    }
     if (input.merchantAccountId?.trim()) {
       cfg.merchantAccountId = input.merchantAccountId.trim();
     }
+    const db = this.store.getRawDatabase();
+    db.encryptedPaymentSecrets = db.encryptedPaymentSecrets ?? {};
     if (input.accessToken?.trim()) {
       const clean = input.accessToken.trim();
-      this.encryptedAccessTokenByBranch.set(branchId, this.encryptSecret(clean));
+      const enc = this.encryptSecret(clean);
+      this.encryptedAccessTokenByBranch.set(branchId, enc);
+      db.encryptedPaymentSecrets[`mp:access:${branchId}`] = enc;
       cfg.hasAccessToken = true;
       cfg.accessTokenMasked = `${clean.slice(0, 4)}****${clean.slice(-4)}`;
+      if (input.mercadoPagoEnabled === undefined) {
+        cfg.mercadoPagoEnabled = true;
+      }
     }
     if (input.webhookSecret?.trim()) {
       const clean = input.webhookSecret.trim();
-      this.encryptedWebhookSecretByBranch.set(branchId, this.encryptSecret(clean));
+      const enc = this.encryptSecret(clean);
+      this.encryptedWebhookSecretByBranch.set(branchId, enc);
+      db.encryptedPaymentSecrets[`mp:webhook:${branchId}`] = enc;
       cfg.hasWebhookSecret = true;
       cfg.webhookSecretMasked = `${clean.slice(0, 6)}****${clean.slice(-4)}`;
+    }
+    if (typeof input.stripeEnabled === 'boolean') {
+      cfg.stripeEnabled = input.stripeEnabled;
+    }
+    if (input.stripeMode === 'test' || input.stripeMode === 'live') {
+      cfg.stripeMode = input.stripeMode;
+    }
+    if (typeof input.stripePublishableKey === 'string') {
+      cfg.stripePublishableKey = input.stripePublishableKey.trim();
+    }
+    if (input.stripeSecretKey?.trim()) {
+      const clean = input.stripeSecretKey.trim();
+      db.encryptedPaymentSecrets[`stripe:secret:${branchId}`] = this.encryptSecret(clean);
+      cfg.hasStripeSecretKey = true;
+      cfg.stripeSecretKeyMasked = `${clean.slice(0, 7)}****${clean.slice(-4)}`;
+      if (input.stripeEnabled === undefined) {
+        cfg.stripeEnabled = true;
+      }
+    }
+    if (input.stripeWebhookSecret?.trim()) {
+      const clean = input.stripeWebhookSecret.trim();
+      db.encryptedPaymentSecrets[`stripe:webhook:${branchId}`] = this.encryptSecret(clean);
+      cfg.hasStripeWebhookSecret = true;
+      cfg.stripeWebhookSecretMasked = `${clean.slice(0, 6)}****${clean.slice(-4)}`;
     }
     if (Array.isArray(input.enabledChannels) && input.enabledChannels.length > 0) {
       cfg.enabledChannels = [...new Set(input.enabledChannels)];

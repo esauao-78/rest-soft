@@ -16,6 +16,7 @@ import type {
   DemoPromotion,
   ExpenseRecord,
   FloorState,
+  GlobalPaymentGatewayConfig,
   InventoryIngredient,
   InventoryMovement,
   InventoryTransferRecord,
@@ -128,6 +129,8 @@ export interface PersistedTenantDatabase {
   saasBillingEvents: SaasBillingEvent[];
   processedStripeEventIds: Record<string, { type: string; receivedAt: string }>;
   platformSupportGrants: PlatformSupportAccessGrant[];
+  globalPaymentConfig?: GlobalPaymentGatewayConfig;
+  encryptedPaymentSecrets?: Record<string, string>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

@@ -19,12 +19,22 @@ export interface MerchantPaymentConfig {
   branchId: string;
   provider: 'mercadopago';
   mode: MercadoPagoMode;
+  mercadoPagoEnabled?: boolean;
+  mercadoPagoPublicKey?: string;
   merchantAccountId: string;
   hasAccessToken: boolean;
   accessTokenMasked: string;
   hasWebhookSecret: boolean;
   webhookSecretMasked: string;
   enabledChannels: MercadoPagoChannel[];
+  /** Configuración opcional de Stripe por restaurante para cobros en tienda en línea */
+  stripeEnabled?: boolean;
+  stripeMode?: 'test' | 'live';
+  stripePublishableKey?: string;
+  hasStripeSecretKey?: boolean;
+  stripeSecretKeyMasked?: string;
+  hasStripeWebhookSecret?: boolean;
+  stripeWebhookSecretMasked?: string;
   /** Terminal física solo habilitable con modelo, contrato y API compatibles verificados */
   physicalTerminalEnabled: boolean;
   terminalModel: string;

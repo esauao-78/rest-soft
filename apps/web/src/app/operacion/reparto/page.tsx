@@ -187,7 +187,11 @@ export default function TiendaQrRepartoAdminPage() {
 
         <div className="flex items-center gap-2">
           <Link
-            href="/tienda"
+            href={
+              config
+                ? `/tienda?slug=${encodeURIComponent(config.slug)}`
+                : '/tienda'
+            }
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-3 py-1.5 text-xs font-bold text-white"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

@@ -29,6 +29,19 @@ export interface ExternalDeliveryConnectorState {
   statusLabel: string;
 }
 
+export type StorefrontPaymentMethod =
+  | 'efectivo_entrega'
+  | 'mercadopago'
+  | 'stripe';
+
+export interface StorefrontPaymentMethodsInfo {
+  cashOnDelivery: boolean;
+  mercadoPagoEnabled: boolean;
+  mercadoPagoPublicKey: string | null;
+  stripeEnabled: boolean;
+  stripePublishableKey: string | null;
+}
+
 export interface StorefrontConfig {
   organizationId: string;
   branchId: string;

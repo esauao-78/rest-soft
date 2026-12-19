@@ -118,6 +118,7 @@ import {
   type GrantSupportAccessInput,
   type SelfServiceRegisterInput,
   type StripeTestWebhookInput,
+  type UpdateGlobalPaymentGatewayInput,
   type UpdatePlanPriceInput,
 } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
@@ -520,9 +521,56 @@ export class ApiController {
     this.requireAdmin(session);
     this.assertBranchAccess(session, branchId);
 
+    const db = this.store.getRawDatabase();
+    const sf = db.storefrontByBranch[branchId];
+
     return {
       requestId: req.requestId ?? 'req-config-get',
       config: this.store.getBranchConfig(session.organization.id, branchId),
+      profile: {
+        organizationName: session.organization.name,
+        branchName:
+          session.allowedBranches.find((b) => b.id === branchId)?.name ?? 'Sucursal',
+        brandTitle: sf?.brandTitle ?? session.organization.name,
+        scheduleLabel: sf?.scheduleLabel ?? 'Lun–Dom 09:00 a 22:00',
+        slug: sf?.slug ?? session.organization.slug,
+        subdomain: sf?.subdomain ?? `${session.organization.slug}.restia.mx`,
+      },
+    };
+  }
+
+  @Patch('branches/:branchId/profile')
+  updateBranchProfile(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      organizationName?: string;
+      branchName?: string;
+      brandTitle?: string;
+      scheduleLabel?: string;
+      slug?: string;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+
+    const updated = this.store.updateRestaurantProfile({
+      organizationId: session.organization.id,
+      branchId,
+      organizationName: body?.organizationName,
+      branchName: body?.branchName,
+      brandTitle: body?.brandTitle,
+      scheduleLabel: body?.scheduleLabel,
+      slug: body?.slug,
+      actor: this.toActor(session),
+    });
+
+    return {
+      requestId: req.requestId ?? 'req-profile-update',
+      ...updated,
     };
   }
 
@@ -2807,6 +2855,18 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-plat-plan',
       plan: this.saas.updatePlanVersion(authHeader, planCode, body),
+    };
+  }
+
+  @Patch('platform/payment-gateways')
+  updatePlatformPaymentGateways(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: UpdateGlobalPaymentGatewayInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-pay',
+      globalPaymentConfig: this.saas.updateGlobalPaymentConfig(authHeader, body),
     };
   }
 

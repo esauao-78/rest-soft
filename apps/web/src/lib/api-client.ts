@@ -32,6 +32,7 @@ import type {
   ExternalDeliveryConnectorState,
   FinancePeriodFilter,
   FloorState,
+  GlobalPaymentGatewayConfig,
   IncidentSeverity,
   IncomeStatementSummary,
   InventoryBaseUnit,
@@ -92,6 +93,8 @@ import type {
   SpecialistAgentResponse,
   SplitPart,
   StorefrontConfig,
+  StorefrontPaymentMethod,
+  StorefrontPaymentMethodsInfo,
   StorefrontQuoteResponse,
   SubRecipe,
   SupplierRecord,
@@ -446,9 +449,40 @@ export const apiClient = {
   },
 
   getBranchConfig(branchId: string) {
-    return apiFetch<{ requestId: string; config: BranchOperationalConfig }>(
-      `/branches/${encodeURIComponent(branchId)}/config`,
-    );
+    return apiFetch<{
+      requestId: string;
+      config: BranchOperationalConfig;
+      profile?: {
+        organizationName: string;
+        branchName: string;
+        brandTitle: string;
+        scheduleLabel: string;
+        slug: string;
+        subdomain: string;
+      };
+    }>(`/branches/${encodeURIComponent(branchId)}/config`);
+  },
+
+  updateBranchProfile(
+    branchId: string,
+    payload: {
+      organizationName?: string;
+      branchName?: string;
+      brandTitle?: string;
+      scheduleLabel?: string;
+      slug?: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      organization: OrganizationSummary;
+      branch: BranchSummary;
+      storefrontSlug: string;
+      storefrontSubdomain: string;
+    }>(`/branches/${encodeURIComponent(branchId)}/profile`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
   },
 
   saveBranchConfig(branchId: string, config: BranchOperationalConfig) {
@@ -1428,6 +1462,7 @@ export const apiClient = {
       config: StorefrontConfig;
       categories: CatalogCategory[];
       products: CatalogProduct[];
+      paymentMethods?: StorefrontPaymentMethodsInfo;
     }>(`/public/storefront/${encodeURIComponent(slug)}`);
   },
 
@@ -1514,6 +1549,8 @@ export const apiClient = {
       fulfillment: 'domicilio' | 'recoleccion';
       zipCode?: string;
       address?: string;
+      notes?: string;
+      paymentMethod?: StorefrontPaymentMethod;
       customerName: string;
       customerPhone: string;
       scheduledFor?: string | null;
@@ -1525,6 +1562,7 @@ export const apiClient = {
       requestId: string;
       order: PersistedOrder;
       quote: StorefrontQuoteResponse;
+      paymentMethod?: StorefrontPaymentMethod;
       trackingToken: string;
       trackingUrl: string;
     }>(`/public/storefront/${encodeURIComponent(slug)}/checkout`, {
@@ -1765,10 +1803,17 @@ export const apiClient = {
   updateMerchantPaymentConfig(
     branchId: string,
     payload: {
+      mercadoPagoEnabled?: boolean;
+      mercadoPagoPublicKey?: string;
       merchantAccountId?: string;
       accessToken?: string;
       webhookSecret?: string;
       enabledChannels?: MercadoPagoChannel[];
+      stripeEnabled?: boolean;
+      stripeMode?: 'test' | 'live';
+      stripePublishableKey?: string;
+      stripeSecretKey?: string;
+      stripeWebhookSecret?: string;
       physicalTerminalEnabled?: boolean;
       terminalModel?: string;
       terminalContractRef?: string;
@@ -2159,6 +2204,31 @@ export const apiClient = {
   ) {
     return apiFetch<{ requestId: string; plan: SaasPlanVersion }>(
       `/platform/plans/${encodeURIComponent(planCode)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      platformToken,
+    );
+  },
+
+  updatePlatformPaymentGateways(
+    platformToken: string,
+    payload: {
+      stripeEnabled?: boolean;
+      stripeMode?: 'test' | 'live';
+      stripePublishableKey?: string;
+      stripeSecretKey?: string;
+      stripeWebhookSecret?: string;
+      mercadoPagoEnabled?: boolean;
+      mercadoPagoMode?: 'sandbox' | 'live';
+      mercadoPagoPublicKey?: string;
+      mercadoPagoAccessToken?: string;
+      mercadoPagoWebhookSecret?: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      globalPaymentConfig: GlobalPaymentGatewayConfig;
+    }>(
+      '/platform/payment-gateways',
       { method: 'PATCH', body: JSON.stringify(payload) },
       platformToken,
     );

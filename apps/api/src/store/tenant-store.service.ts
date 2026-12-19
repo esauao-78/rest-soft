@@ -1236,6 +1236,94 @@ export class TenantStoreService {
     return invitation;
   }
 
+  updateRestaurantProfile(params: {
+    organizationId: string;
+    branchId: string;
+    organizationName?: string;
+    branchName?: string;
+    brandTitle?: string;
+    scheduleLabel?: string;
+    slug?: string;
+    actor: { userId: string; fullName: string };
+  }): {
+    organization: OrganizationSummary;
+    branch: BranchSummary;
+    storefrontSlug: string;
+    storefrontSubdomain: string;
+  } {
+    const org = this.db.organizations.find((o) => o.id === params.organizationId);
+    const branch = this.db.branches.find(
+      (b) => b.id === params.branchId && b.organizationId === params.organizationId,
+    );
+    if (!org || !branch) {
+      throw new Error('Organización o sucursal no encontrada.');
+    }
+
+    const cleanOrgName = params.organizationName?.trim();
+    const cleanBranchName = params.branchName?.trim();
+    const cleanBrandTitle = params.brandTitle?.trim();
+    const cleanSchedule = params.scheduleLabel?.trim();
+
+    if (cleanOrgName) {
+      org.name = cleanOrgName;
+      const sub = this.db.saasSubscriptionsByOrg[org.id];
+      if (sub) {
+        sub.organizationName = cleanOrgName;
+      }
+    }
+    if (cleanBranchName) {
+      branch.name = cleanBranchName;
+    }
+
+    const sf = this.db.storefrontByBranch[branch.id];
+    const requestedSlug = params.slug
+      ?.trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
+    if (sf) {
+      if (cleanBrandTitle) {
+        sf.brandTitle = cleanBrandTitle;
+      } else if (cleanOrgName) {
+        sf.brandTitle = cleanOrgName;
+      }
+      if (cleanSchedule) {
+        sf.scheduleLabel = cleanSchedule;
+      }
+      if (requestedSlug && requestedSlug.length >= 3) {
+        const collision = Object.values(this.db.storefrontByBranch).some(
+          (other) => other.branchId !== branch.id && other.slug === requestedSlug,
+        );
+        if (!collision) {
+          sf.slug = requestedSlug;
+          sf.subdomain = `${requestedSlug}.restia.mx`;
+          org.slug = requestedSlug;
+        }
+      }
+      sf.updatedAt = new Date().toISOString();
+    }
+
+    this.appendAudit({
+      organizationId: org.id,
+      branchId: branch.id,
+      actorUserId: params.actor.userId,
+      actorName: params.actor.fullName,
+      action: 'organization.profile_updated',
+      targetType: 'organization',
+      targetId: org.id,
+      reason: `Perfil actualizado: "${org.name}" · Sucursal "${branch.name}"`,
+    });
+    this.saveToDisk(this.db);
+
+    return {
+      organization: org,
+      branch,
+      storefrontSlug: sf?.slug ?? org.slug,
+      storefrontSubdomain: sf?.subdomain ?? `${org.slug}.restia.mx`,
+    };
+  }
+
   deleteMember(params: {
     organizationId: string;
     membershipId: string;

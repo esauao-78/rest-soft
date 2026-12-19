@@ -14,6 +14,8 @@ import {
   type ExternalDeliveryProvider,
   type OwnDriverRecord,
   type StorefrontConfig,
+  type StorefrontPaymentMethod,
+  type StorefrontPaymentMethodsInfo,
   type StorefrontQuoteResponse,
   type TableQrSession,
 } from '@mesa-norte/contracts';
@@ -39,6 +41,8 @@ export interface StorefrontCheckoutInput extends StorefrontQuoteInput {
   customerName: string;
   customerPhone: string;
   address?: string;
+  notes?: string;
+  paymentMethod?: StorefrontPaymentMethod;
   scheduledFor?: string | null;
 }
 
@@ -65,10 +69,21 @@ export class CommerceService {
     const products = (db.productsByOrg[config.organizationId] ?? []).filter(
       (p) => p.available,
     );
+    const merchantPay = db.merchantPaymentConfigByBranch[config.branchId];
+    const paymentMethods: StorefrontPaymentMethodsInfo = {
+      cashOnDelivery: true,
+      mercadoPagoEnabled: Boolean(
+        merchantPay?.mercadoPagoEnabled ?? merchantPay?.hasAccessToken,
+      ),
+      mercadoPagoPublicKey: merchantPay?.mercadoPagoPublicKey || null,
+      stripeEnabled: Boolean(merchantPay?.stripeEnabled && merchantPay?.hasStripeSecretKey),
+      stripePublishableKey: merchantPay?.stripePublishableKey || null,
+    };
     return {
       config,
       categories,
       products,
+      paymentMethods,
     };
   }
 
@@ -313,6 +328,17 @@ export class CommerceService {
       throw new BadRequestException('Escribe tu nombre para confirmar el pedido.');
     }
 
+    const chosenPaymentMethod: StorefrontPaymentMethod =
+      input.paymentMethod ?? 'efectivo_entrega';
+    const paymentLabel =
+      chosenPaymentMethod === 'mercadopago'
+        ? 'Pago en línea · Mercado Pago'
+        : chosenPaymentMethod === 'stripe'
+          ? 'Pago en línea · Stripe'
+          : 'Pagar al recibir (Efectivo/Terminal)';
+
+    const noteParts = [paymentLabel, input.notes?.trim() || ''].filter(Boolean);
+
     const created = this.orders.createOrder(
       config.organizationId,
       config.branchId,
@@ -326,7 +352,14 @@ export class CommerceService {
               ? `${input.address ?? ''} (CP ${input.zipCode ?? ''})`.trim()
               : 'Recolección en sucursal',
         },
-        items: input.items,
+        items: input.items.map((item, idx) =>
+          idx === 0 && noteParts.length > 0
+            ? {
+                ...item,
+                note: [item.note, noteParts.join(' · ')].filter(Boolean).join(' | '),
+              }
+            : item,
+        ),
         sendRound: true, // Llega UNA SOLA VEZ a cocina KDS (idempotente)
       },
       { userId: 'public-storefront', fullName: 'Tienda en línea' },
@@ -352,8 +385,9 @@ export class CommerceService {
       order: created.order,
       createdTickets: created.createdTickets,
       quote,
+      paymentMethod: chosenPaymentMethod,
       trackingToken: existingToken,
-      trackingUrl: `/tienda?track=${existingToken}`,
+      trackingUrl: `/tienda?slug=${encodeURIComponent(config.slug)}&track=${existingToken}`,
     };
   }
 

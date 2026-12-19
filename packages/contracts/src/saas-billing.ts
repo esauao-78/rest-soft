@@ -142,6 +142,24 @@ export interface PlatformTenantSummary {
   usage: SaasUsageSummary;
 }
 
+export interface GlobalPaymentGatewayConfig {
+  stripeEnabled: boolean;
+  stripeMode: 'test' | 'live';
+  stripePublishableKey: string;
+  hasStripeSecretKey: boolean;
+  stripeSecretKeyMasked: string;
+  hasStripeWebhookSecret: boolean;
+  stripeWebhookSecretMasked: string;
+  mercadoPagoEnabled: boolean;
+  mercadoPagoMode: 'sandbox' | 'live';
+  mercadoPagoPublicKey: string;
+  hasMercadoPagoAccessToken: boolean;
+  mercadoPagoAccessTokenMasked: string;
+  hasMercadoPagoWebhookSecret: boolean;
+  mercadoPagoWebhookSecretMasked: string;
+  updatedAt: string;
+}
+
 export interface PlatformOverviewResponse {
   mrrBeforeIvaCents: number;
   activeRestaurants: number;
@@ -157,6 +175,7 @@ export interface PlatformOverviewResponse {
   integrationHealth: PlatformIntegrationHealth[];
   supportGrants: PlatformSupportAccessGrant[];
   billingEvents: SaasBillingEvent[];
+  globalPaymentConfig?: GlobalPaymentGatewayConfig;
 }
 
 export const SAAS_DATA_RETENTION_POLICY = {

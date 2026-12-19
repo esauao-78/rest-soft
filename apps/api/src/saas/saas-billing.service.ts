@@ -11,6 +11,7 @@ import * as crypto from 'node:crypto';
 import {
   SAAS_DATA_RETENTION_POLICY,
   formatMxn,
+  type GlobalPaymentGatewayConfig,
   type PlatformOverviewResponse,
   type PlatformSupportAccessGrant,
   type SaasBillingEvent,
@@ -61,6 +62,19 @@ export interface UpdatePlanPriceInput {
   whatsappMessagesMonthly?: number;
   cfdiStampsMonthly?: number;
   modules?: SaasModuleKey[];
+}
+
+export interface UpdateGlobalPaymentGatewayInput {
+  stripeEnabled?: boolean;
+  stripeMode?: 'test' | 'live';
+  stripePublishableKey?: string;
+  stripeSecretKey?: string;
+  stripeWebhookSecret?: string;
+  mercadoPagoEnabled?: boolean;
+  mercadoPagoMode?: 'sandbox' | 'live';
+  mercadoPagoPublicKey?: string;
+  mercadoPagoAccessToken?: string;
+  mercadoPagoWebhookSecret?: string;
 }
 
 export interface GrantSupportAccessInput {
@@ -932,7 +946,111 @@ export class SaasBillingService {
       billingEvents: [...db.saasBillingEvents]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, 30),
+      globalPaymentConfig: this.getGlobalPaymentConfigInternal(),
     };
+  }
+
+  private getGlobalPaymentConfigInternal(): GlobalPaymentGatewayConfig {
+    const db = this.store.getRawDatabase();
+    if (!db.globalPaymentConfig) {
+      db.globalPaymentConfig = {
+        stripeEnabled: Boolean(process.env.STRIPE_SECRET_KEY),
+        stripeMode: process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_') ? 'live' : 'test',
+        stripePublishableKey: process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '',
+        hasStripeSecretKey: Boolean(process.env.STRIPE_SECRET_KEY),
+        stripeSecretKeyMasked: process.env.STRIPE_SECRET_KEY ? 'sk_****env' : '',
+        hasStripeWebhookSecret: Boolean(process.env.STRIPE_WEBHOOK_SECRET),
+        stripeWebhookSecretMasked: process.env.STRIPE_WEBHOOK_SECRET ? 'whsec_****env' : '',
+        mercadoPagoEnabled: Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN),
+        mercadoPagoMode: 'sandbox',
+        mercadoPagoPublicKey: process.env.NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY ?? '',
+        hasMercadoPagoAccessToken: Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN),
+        mercadoPagoAccessTokenMasked: process.env.MERCADOPAGO_ACCESS_TOKEN ? 'MP****env' : '',
+        hasMercadoPagoWebhookSecret: Boolean(process.env.MERCADOPAGO_WEBHOOK_SECRET),
+        mercadoPagoWebhookSecretMasked: process.env.MERCADOPAGO_WEBHOOK_SECRET
+          ? 'wh****env'
+          : '',
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    return db.globalPaymentConfig;
+  }
+
+  updateGlobalPaymentConfig(
+    authHeader: string | undefined,
+    input: UpdateGlobalPaymentGatewayInput,
+  ): GlobalPaymentGatewayConfig {
+    const admin = this.assertPlatformAdmin(authHeader);
+    const db = this.store.getRawDatabase();
+    const cfg = this.getGlobalPaymentConfigInternal();
+    db.encryptedPaymentSecrets = db.encryptedPaymentSecrets ?? {};
+
+    const encryptGlobal = (plain: string) => {
+      const key = crypto
+        .createHash('sha256')
+        .update(process.env.PAYMENT_CFDI_ENCRYPTION_KEY || 'restia-global-pay-key')
+        .digest();
+      const iv = crypto.randomBytes(12);
+      const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+      const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+      const tag = cipher.getAuthTag();
+      return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+    };
+
+    if (typeof input.stripeEnabled === 'boolean') cfg.stripeEnabled = input.stripeEnabled;
+    if (input.stripeMode === 'test' || input.stripeMode === 'live') {
+      cfg.stripeMode = input.stripeMode;
+    }
+    if (typeof input.stripePublishableKey === 'string') {
+      cfg.stripePublishableKey = input.stripePublishableKey.trim();
+    }
+    if (input.stripeSecretKey?.trim()) {
+      const clean = input.stripeSecretKey.trim();
+      db.encryptedPaymentSecrets['global:stripe:secret'] = encryptGlobal(clean);
+      cfg.hasStripeSecretKey = true;
+      cfg.stripeSecretKeyMasked = `${clean.slice(0, 7)}****${clean.slice(-4)}`;
+    }
+    if (input.stripeWebhookSecret?.trim()) {
+      const clean = input.stripeWebhookSecret.trim();
+      db.encryptedPaymentSecrets['global:stripe:webhook'] = encryptGlobal(clean);
+      cfg.hasStripeWebhookSecret = true;
+      cfg.stripeWebhookSecretMasked = `${clean.slice(0, 6)}****${clean.slice(-4)}`;
+    }
+
+    if (typeof input.mercadoPagoEnabled === 'boolean') {
+      cfg.mercadoPagoEnabled = input.mercadoPagoEnabled;
+    }
+    if (input.mercadoPagoMode === 'sandbox' || input.mercadoPagoMode === 'live') {
+      cfg.mercadoPagoMode = input.mercadoPagoMode;
+    }
+    if (typeof input.mercadoPagoPublicKey === 'string') {
+      cfg.mercadoPagoPublicKey = input.mercadoPagoPublicKey.trim();
+    }
+    if (input.mercadoPagoAccessToken?.trim()) {
+      const clean = input.mercadoPagoAccessToken.trim();
+      db.encryptedPaymentSecrets['global:mp:access'] = encryptGlobal(clean);
+      cfg.hasMercadoPagoAccessToken = true;
+      cfg.mercadoPagoAccessTokenMasked = `${clean.slice(0, 5)}****${clean.slice(-4)}`;
+    }
+    if (input.mercadoPagoWebhookSecret?.trim()) {
+      const clean = input.mercadoPagoWebhookSecret.trim();
+      db.encryptedPaymentSecrets['global:mp:webhook'] = encryptGlobal(clean);
+      cfg.hasMercadoPagoWebhookSecret = true;
+      cfg.mercadoPagoWebhookSecretMasked = `${clean.slice(0, 6)}****${clean.slice(-4)}`;
+    }
+
+    cfg.updatedAt = new Date().toISOString();
+    this.store.persistAndAudit({
+      organizationId: db.organizations[0]?.id ?? 'org-platform',
+      branchId: null,
+      actorUserId: admin.email,
+      actorName: admin.fullName,
+      action: 'platform.payment_gateways.updated',
+      targetType: 'global_payment_config',
+      targetId: 'global',
+      reason: `Pasarelas globales actualizadas (Stripe: ${cfg.stripeEnabled ? 'activo' : 'inactivo'}, Mercado Pago: ${cfg.mercadoPagoEnabled ? 'activo' : 'inactivo'}).`,
+    });
+    return cfg;
   }
 
   updatePlanVersion(
