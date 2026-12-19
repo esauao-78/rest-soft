@@ -10,9 +10,11 @@ import {
   Boxes,
   CheckCircle2,
   ChefHat,
+  ChevronDown,
   ClipboardList,
   Plus,
   RefreshCw,
+  Search,
   ShoppingBag,
   Truck,
 } from 'lucide-react';
@@ -110,6 +112,10 @@ export default function InventarioRecetasPage() {
 
   // Creador / Editor de subrecetas
   const [editingSubRecipeId, setEditingSubRecipeId] = useState<string | null>(null);
+  const [recipeSearch, setRecipeSearch] = useState('');
+  const [expandedRecipeIds, setExpandedRecipeIds] = useState<string[]>([]);
+  const [subRecipeSearch, setSubRecipeSearch] = useState('');
+  const [expandedSubRecipeIds, setExpandedSubRecipeIds] = useState<string[]>([]);
   const [subName, setSubName] = useState('');
   const [subYieldQty, setSubYieldQty] = useState('1');
   const [subYieldUnit, setSubYieldUnit] = useState<InventoryInputUnit>('kg');
@@ -1592,72 +1598,163 @@ export default function InventarioRecetasPage() {
               </form>
 
               <div className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-white p-4">
-                <h2 className="text-sm font-extrabold text-[#162A32]">
-                  Fichas técnicas activas ({recipes.length})
-                </h2>
-                {recipes.map((rec) => {
-                  const prod = products.find((p) => p.id === rec.productId);
-                  return (
-                    <div
-                      key={rec.productId}
-                      className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 text-xs"
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-extrabold text-[#162A32]">
+                    Fichas técnicas activas ({recipes.length})
+                  </h2>
+                  {recipes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedRecipeIds((prev) =>
+                          prev.length > 0 ? [] : recipes.map((r) => r.productId),
+                        )
+                      }
+                      className="text-[11px] font-bold text-[#103D40] hover:underline"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <strong className="text-sm text-[#162A32]">
-                          {prod?.name ?? rec.recipeName ?? rec.productId}
-                        </strong>
-                        <span className="rounded-full bg-[#EAF2FF] px-2.5 py-0.5 text-[10px] font-bold text-[#134B9A]">
-                          {rec.requiresPreparation
-                            ? 'Reserva al confirmar → Consume al preparar'
-                            : 'Sin preparación → Consume al entregar'}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 text-[#48606A]">
-                        Rendimiento: {rec.yieldPercent}% · Costo receta:{' '}
-                        <strong className="text-[#103D40]">
-                          {formatMxn(rec.computedCostCents)}
-                        </strong>
-                      </div>
-                      <ul className="mt-1.5 list-disc pl-4 text-[11px] text-[#162A32]">
-                        {rec.lines.map((l, idx) => {
-                          if (l.kind === 'subrecipe') {
-                            const sr = subRecipes.find((s) => s.id === l.refId);
-                            return (
-                              <li key={idx}>
-                                [Subreceta] {sr?.name ?? l.refId}: {l.quantityBase}{' '}
-                                {sr?.yieldUnit ?? ''}
-                              </li>
-                            );
-                          }
-                          const ing = ingredients.find((i) => i.id === l.refId);
-                          return (
-                            <li key={idx}>
-                              {ing?.name ?? l.refId}: {l.quantityBase} {ing?.baseUnit ?? ''}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                      <div className="mt-2.5 flex flex-wrap gap-2 border-t border-[#DFE5E8] pt-2">
-                        <button
-                          type="button"
-                          onClick={() => handleStartEditRecipe(rec)}
-                          disabled={busy}
-                          className="h-8 rounded-lg border border-[#103D40] bg-white px-3 text-[11px] font-bold text-[#103D40] hover:bg-[#F0F7F7]"
+                      {expandedRecipeIds.length > 0 ? 'Contraer todas' : 'Expandir todas'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#48606A]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={recipeSearch}
+                    onChange={(e) => setRecipeSearch(e.target.value)}
+                    placeholder="Buscar receta por nombre de platillo o insumo..."
+                    aria-label="Buscar receta"
+                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] pl-8 pr-3 text-xs"
+                  />
+                </div>
+
+                <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
+                  {(() => {
+                    const q = recipeSearch.trim().toLowerCase();
+                    const filteredRecipes = recipes.filter((rec) => {
+                      if (!q) return true;
+                      const prod = products.find((p) => p.id === rec.productId);
+                      const title = (prod?.name ?? rec.recipeName ?? rec.productId).toLowerCase();
+                      if (title.includes(q)) return true;
+                      return rec.lines.some((l) => {
+                        const refName =
+                          l.kind === 'subrecipe'
+                            ? (subRecipes.find((s) => s.id === l.refId)?.name ?? '')
+                            : (ingredients.find((i) => i.id === l.refId)?.name ?? '');
+                        return refName.toLowerCase().includes(q);
+                      });
+                    });
+
+                    if (filteredRecipes.length === 0) {
+                      return (
+                        <div className="rounded-lg border border-dashed border-[#DFE5E8] p-4 text-center text-xs text-[#48606A]">
+                          No se encontraron recetas que coincidan con &ldquo;{recipeSearch}&rdquo;.
+                        </div>
+                      );
+                    }
+
+                    return filteredRecipes.map((rec) => {
+                      const prod = products.find((p) => p.id === rec.productId);
+                      const title = prod?.name ?? rec.recipeName ?? rec.productId;
+                      const isOpen = expandedRecipeIds.includes(rec.productId);
+                      return (
+                        <div
+                          key={rec.productId}
+                          className="overflow-hidden rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] text-xs"
                         >
-                          Editar receta
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteRecipe(rec)}
-                          disabled={busy}
-                          className="h-8 rounded-lg border border-red-300 bg-white px-3 text-[11px] font-bold text-red-700 hover:bg-red-50"
-                        >
-                          Eliminar
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() =>
+                              setExpandedRecipeIds((prev) =>
+                                prev.includes(rec.productId)
+                                  ? prev.filter((id) => id !== rec.productId)
+                                  : [...prev, rec.productId],
+                              )
+                            }
+                            className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-[#EDF2F4]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-xs font-extrabold text-[#162A32]">
+                                {title}
+                              </div>
+                              <div className="text-[11px] text-[#48606A]">
+                                {rec.lines.length} insumo(s) · Rend. {rec.yieldPercent}%
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className="rounded-md bg-white px-2 py-0.5 font-mono text-xs font-extrabold text-[#103D40] shadow-2xs">
+                                {formatMxn(rec.computedCostCents)}
+                              </span>
+                              <ChevronDown
+                                className={`h-4 w-4 text-[#48606A] transition-transform ${
+                                  isOpen ? 'rotate-180' : ''
+                                }`}
+                                aria-hidden="true"
+                              />
+                            </div>
+                          </button>
+
+                          {isOpen && (
+                            <div className="space-y-2 border-t border-[#DFE5E8] bg-white p-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="rounded-full bg-[#EAF2FF] px-2.5 py-0.5 text-[10px] font-bold text-[#134B9A]">
+                                  {rec.requiresPreparation
+                                    ? 'Reserva al confirmar → Consume al preparar'
+                                    : 'Sin preparación → Consume al entregar'}
+                                </span>
+                                <span className="text-[11px] text-[#48606A]">
+                                  Rendimiento: {rec.yieldPercent}%
+                                </span>
+                              </div>
+                              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[#162A32]">
+                                {rec.lines.map((l, idx) => {
+                                  if (l.kind === 'subrecipe') {
+                                    const sr = subRecipes.find((s) => s.id === l.refId);
+                                    return (
+                                      <li key={idx}>
+                                        [Subreceta] {sr?.name ?? l.refId}: {l.quantityBase}{' '}
+                                        {sr?.yieldUnit ?? ''}
+                                      </li>
+                                    );
+                                  }
+                                  const ing = ingredients.find((i) => i.id === l.refId);
+                                  return (
+                                    <li key={idx}>
+                                      {ing?.name ?? l.refId}: {l.quantityBase} {ing?.baseUnit ?? ''}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                              <div className="flex flex-wrap gap-2 border-t border-[#DFE5E8] pt-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEditRecipe(rec)}
+                                  disabled={busy}
+                                  className="h-8 rounded-lg border border-[#103D40] bg-white px-3 text-[11px] font-bold text-[#103D40] hover:bg-[#F0F7F7]"
+                                >
+                                  Editar receta
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteRecipe(rec)}
+                                  disabled={busy}
+                                  className="h-8 rounded-lg border border-red-300 bg-white px-3 text-[11px] font-bold text-red-700 hover:bg-red-50"
+                                >
+                                  Eliminar
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
               </div>
 
               <div className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4">
@@ -1826,41 +1923,103 @@ export default function InventarioRecetasPage() {
                   </div>
                 </form>
 
-                {subRecipes.map((s) => (
-                  <div
-                    key={s.id}
-                    className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-2.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <strong>{s.name}</strong>
-                      <span className="font-mono font-bold text-[#103D40]">
-                        {formatMxn(computeSubRecipeTotalCostCents(s))}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-[#48606A]">
-                      Rinde {formatBaseQuantity(s.yieldBaseQty, s.yieldUnit)} ({s.yieldPercent}
-                      %) · {s.lines.length} insumo(s)
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-2 border-t border-[#DFE5E8] pt-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleStartEditSubRecipe(s)}
-                        disabled={busy}
-                        className="h-7 rounded-lg border border-[#103D40] bg-white px-2.5 text-[11px] font-bold text-[#103D40] hover:bg-[#F0F7F7]"
-                      >
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteSubRecipe(s)}
-                        disabled={busy}
-                        className="h-7 rounded-lg border border-red-300 bg-white px-2.5 text-[11px] font-bold text-red-700 hover:bg-red-50"
-                      >
-                        Eliminar
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#48606A]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={subRecipeSearch}
+                    onChange={(e) => setSubRecipeSearch(e.target.value)}
+                    placeholder="Buscar subreceta por nombre..."
+                    aria-label="Buscar subreceta"
+                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] pl-8 pr-3 text-xs"
+                  />
+                </div>
+
+                <div className="max-h-[320px] space-y-1.5 overflow-y-auto pr-1">
+                  {subRecipes
+                    .filter((s) =>
+                      subRecipeSearch.trim()
+                        ? s.name.toLowerCase().includes(subRecipeSearch.trim().toLowerCase())
+                        : true,
+                    )
+                    .map((s) => {
+                      const isOpen = expandedSubRecipeIds.includes(s.id);
+                      return (
+                        <div
+                          key={s.id}
+                          className="overflow-hidden rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] text-xs"
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() =>
+                              setExpandedSubRecipeIds((prev) =>
+                                prev.includes(s.id)
+                                  ? prev.filter((id) => id !== s.id)
+                                  : [...prev, s.id],
+                              )
+                            }
+                            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-[#EDF2F4]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate font-extrabold text-[#162A32]">{s.name}</div>
+                              <div className="text-[11px] text-[#48606A]">
+                                Rinde {formatBaseQuantity(s.yieldBaseQty, s.yieldUnit)} ({s.yieldPercent}
+                                %) · {s.lines.length} insumo(s)
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className="rounded-md bg-white px-2 py-0.5 font-mono text-xs font-bold text-[#103D40]">
+                                {formatMxn(computeSubRecipeTotalCostCents(s))}
+                              </span>
+                              <ChevronDown
+                                className={`h-4 w-4 text-[#48606A] transition-transform ${
+                                  isOpen ? 'rotate-180' : ''
+                                }`}
+                                aria-hidden="true"
+                              />
+                            </div>
+                          </button>
+
+                          {isOpen && (
+                            <div className="space-y-2 border-t border-[#DFE5E8] bg-white p-2.5">
+                              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[#162A32]">
+                                {s.lines.map((l, idx) => {
+                                  const ing = ingredients.find((i) => i.id === l.refId);
+                                  return (
+                                    <li key={idx}>
+                                      {ing?.name ?? l.refId}: {l.quantityBase} {ing?.baseUnit ?? ''}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                              <div className="flex flex-wrap gap-2 border-t border-[#DFE5E8] pt-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEditSubRecipe(s)}
+                                  disabled={busy}
+                                  className="h-7 rounded-lg border border-[#103D40] bg-white px-2.5 text-[11px] font-bold text-[#103D40] hover:bg-[#F0F7F7]"
+                                >
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteSubRecipe(s)}
+                                  disabled={busy}
+                                  className="h-7 rounded-lg border border-red-300 bg-white px-2.5 text-[11px] font-bold text-red-700 hover:bg-red-50"
+                                >
+                                  Eliminar
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
               </div>
             </section>
 
