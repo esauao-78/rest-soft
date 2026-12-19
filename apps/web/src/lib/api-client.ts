@@ -258,6 +258,20 @@ export const apiClient = {
     }, null);
   },
 
+  exchangeClerkToken(clerkJwt: string) {
+    return apiFetch<{
+      requestId: string;
+      token: string;
+      session: SessionContext;
+    }>(
+      '/auth/clerk-exchange',
+      {
+        method: 'POST',
+      },
+      clerkJwt,
+    );
+  },
+
   getMe() {
     return apiFetch<{ requestId: string; session: SessionContext }>('/auth/me');
   },

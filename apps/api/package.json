@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@clerk/backend": "^3.41.0",
     "@mesa-norte/contracts": "workspace:*",
     "@nestjs/common": "11.1.1",
     "@nestjs/core": "11.1.1",

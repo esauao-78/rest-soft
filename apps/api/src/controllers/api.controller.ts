@@ -202,6 +202,18 @@ export class ApiController {
     };
   }
 
+  @Post('auth/clerk-exchange')
+  async clerkExchange(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const result = await this.auth.exchangeClerkToken(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-clerk-exchange',
+      ...result,
+    };
+  }
+
   @Get('auth/me')
   me(@Headers('authorization') authHeader: string | undefined, @Req() req: RequestWithId) {
     const session = this.requireSession(authHeader);

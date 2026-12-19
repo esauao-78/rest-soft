@@ -11,7 +11,9 @@ RUN pnpm install --frozen-lockfile --filter @mesa-norte/web...
 
 FROM deps AS builder
 ARG NEXT_PUBLIC_API_URL=https://api.pruebas.mesanorte.mx/api/v1
+ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=""
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
 COPY packages/contracts packages/contracts
 COPY apps/web apps/web
 RUN pnpm --filter @mesa-norte/web build

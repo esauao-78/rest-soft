@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
+import { ClerkAuthWrapper } from '@/components/auth/ClerkWrapper';
 import './globals.css';
 
 const inter = Inter({
@@ -35,7 +36,7 @@ export default function RootLayout({
         >
           Ir al contenido principal
         </a>
-        {children}
+        <ClerkAuthWrapper>{children}</ClerkAuthWrapper>
       </body>
     </html>
   );

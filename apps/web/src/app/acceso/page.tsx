@@ -18,6 +18,7 @@ import {
   setStoredBranchId,
   setStoredToken,
 } from '@/lib/api-client';
+import { ClerkLoginPanel } from '@/components/auth/ClerkLoginPanel';
 
 export default function AccesoPage() {
   const router = useRouter();
@@ -108,6 +109,9 @@ export default function AccesoPage() {
             <span>Ir a demostración aislada</span>
           </Link>
         </div>
+
+        {/* Acceso real con Clerk (visible cuando NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY está configurada) */}
+        <ClerkLoginPanel />
 
         {/* Nota de adaptador local Clerk */}
         <div className="flex items-start gap-2.5 rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-4 text-sm text-[#134B9A]">

@@ -165,6 +165,44 @@ export class TenantStoreService {
     return this.db.memberships.find((m) => m.email.toLowerCase() === clean) ?? null;
   }
 
+  ensureClerkMembership(email: string, fullName: string) {
+    const existing = this.findMembershipByEmail(email);
+    if (existing) return existing;
+
+    const cleanEmail = email.trim().toLowerCase();
+    const org = this.db.organizations[0];
+    if (!org) return null;
+    const orgBranchIds = this.db.branches
+      .filter((b) => b.organizationId === org.id)
+      .map((b) => b.id);
+
+    const created = {
+      membershipId: `mem-clerk-${Date.now().toString(36)}`,
+      userId: `usr-clerk-${Date.now().toString(36)}`,
+      organizationId: org.id,
+      email: cleanEmail,
+      fullName: fullName.trim() || cleanEmail.split('@')[0] || 'Administrador',
+      role: 'owner' as MembershipRole,
+      branchIds: orgBranchIds,
+      status: 'active' as const,
+      pinCode: null,
+      revokedAt: null,
+    };
+
+    this.db.memberships.push(created);
+    this.persistAndAudit({
+      organizationId: org.id,
+      branchId: null,
+      actorUserId: created.userId,
+      actorName: created.fullName,
+      action: 'auth.clerk_user_provisioned',
+      targetType: 'membership',
+      targetId: created.membershipId,
+      reason: `Usuario autenticado vía Clerk (${cleanEmail}) vinculado automáticamente a ${org.name}`,
+    });
+    return created;
+  }
+
   findMembershipById(membershipId: string) {
     return this.db.memberships.find((m) => m.membershipId === membershipId) ?? null;
   }

@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
+import { createClerkClient, verifyToken as verifyClerkJwt } from '@clerk/backend';
 import type { SessionContext } from '@mesa-norte/contracts';
 import { TenantStoreService } from '../store/tenant-store.service';
 
@@ -69,6 +70,67 @@ export class AuthService {
     const membership = this.store.findMembershipByEmail(email);
     if (!membership) {
       throw new UnauthorizedException('No existe una cuenta de prueba con ese correo.');
+    }
+    if (membership.status !== 'active') {
+      throw new ForbiddenException(
+        'Tu acceso a esta empresa fue revocado por un administrador.',
+      );
+    }
+
+    const session = this.buildLiveSession(membership.membershipId);
+    const token = this.signPayload({
+      membershipId: membership.membershipId,
+      userId: membership.userId,
+      organizationId: membership.organizationId,
+      iat: Date.now(),
+    });
+
+    return { token, session };
+  }
+
+  async exchangeClerkToken(
+    authHeader?: string,
+  ): Promise<{ token: string; session: SessionContext }> {
+    const secretKey = process.env.CLERK_SECRET_KEY;
+    if (!secretKey) {
+      throw new UnauthorizedException(
+        'CLERK_SECRET_KEY no está configurada en el servidor API.',
+      );
+    }
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      throw new UnauthorizedException('Falta el token de sesión de Clerk.');
+    }
+
+    const clerkJwt = authHeader.slice('Bearer '.length).trim();
+    let sub: string;
+    try {
+      const verified = await verifyClerkJwt(clerkJwt, { secretKey });
+      sub = verified.sub;
+    } catch {
+      throw new UnauthorizedException('Token de Clerk inválido o expirado.');
+    }
+
+    const clerk = createClerkClient({ secretKey });
+    const clerkUser = await clerk.users.getUser(sub);
+    const primaryEmail =
+      clerkUser.emailAddresses.find((e) => e.id === clerkUser.primaryEmailAddressId)
+        ?.emailAddress ?? clerkUser.emailAddresses[0]?.emailAddress;
+
+    if (!primaryEmail) {
+      throw new UnauthorizedException(
+        'La cuenta de Clerk no tiene un correo electrónico verificado.',
+      );
+    }
+
+    const fullName =
+      [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ').trim() ||
+      clerkUser.username ||
+      primaryEmail.split('@')[0] ||
+      'Usuario';
+
+    const membership = this.store.ensureClerkMembership(primaryEmail, fullName);
+    if (!membership) {
+      throw new UnauthorizedException('No se pudo vincular el usuario a una organización.');
     }
     if (membership.status !== 'active') {
       throw new ForbiddenException(
