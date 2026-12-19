@@ -143,7 +143,12 @@ export default function InventarioRecetasPage() {
   // Proveedor y Compra
   const [editingSupplierId, setEditingSupplierId] = useState<string | null>(null);
   const [supName, setSupName] = useState('');
-  const [supCategory, setSupCategory] = useState('Mariscos y Proteínas');
+  const [supCategory, setSupCategory] = useState('Proteína');
+  const [extraSupplierCategories, setExtraSupplierCategories] = useState<string[]>([
+    'Servicios',
+    'Papelería y Tinta',
+  ]);
+  const [newSupCategoryName, setNewSupCategoryName] = useState('');
   const [supCategoryFilter, setSupCategoryFilter] = useState('Todas');
   const [supRfc, setSupRfc] = useState('');
   const [supPhone, setSupPhone] = useState('');
@@ -318,7 +323,20 @@ export default function InventarioRecetasPage() {
     setIngCategories((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
     setIngCategory(clean);
     setNewCategoryName('');
-    setNotice(`Categoría de insumos "${clean}" agregada.`);
+    setNotice(`Categoría de insumos "${clean}" agregada (disponible también en Proveedores).`);
+  };
+
+  const handleAddSupplierCategory = () => {
+    const clean = newSupCategoryName.trim();
+    if (!clean) return;
+    if (!ingCategories.includes(clean)) {
+      setExtraSupplierCategories((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+    }
+    setSupCategory(clean);
+    setNewSupCategoryName('');
+    setNotice(
+      `Categoría exclusiva de proveedores "${clean}" agregada (no aparece en Insumos).`,
+    );
   };
 
   // Agrupar ingredientes por categoría para los menús desplegables
@@ -751,7 +769,7 @@ export default function InventarioRecetasPage() {
         setNotice('Proveedor registrado.');
       }
       setSupName('');
-      setSupCategory('Mariscos y Proteínas');
+      setSupCategory(ingCategories[0] ?? 'Proteína');
       setSupRfc('');
       setSupPhone('');
       await loadAll(branchId);
@@ -763,9 +781,13 @@ export default function InventarioRecetasPage() {
   };
 
   const handleStartEditSupplier = (s: SupplierRecord) => {
+    const cat = s.category?.trim() || ingCategories[0] || 'Proteína';
+    if (!ingCategories.includes(cat)) {
+      setExtraSupplierCategories((prev) => (prev.includes(cat) ? prev : [...prev, cat]));
+    }
     setEditingSupplierId(s.id);
     setSupName(s.name);
-    setSupCategory(s.category || 'General');
+    setSupCategory(cat);
     setSupRfc(s.rfc || '');
     setSupPhone(s.phone || '');
     setError(null);
@@ -775,7 +797,7 @@ export default function InventarioRecetasPage() {
   const handleCancelEditSupplier = () => {
     setEditingSupplierId(null);
     setSupName('');
-    setSupCategory('Mariscos y Proteínas');
+    setSupCategory(ingCategories[0] ?? 'Proteína');
     setSupRfc('');
     setSupPhone('');
   };
@@ -2241,14 +2263,48 @@ export default function InventarioRecetasPage() {
                     aria-label="Categoría del proveedor"
                     className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold text-[#162A32]"
                   >
-                    <option value="Mariscos y Proteínas">Mariscos y Proteínas</option>
-                    <option value="Vegetales y Frutas">Vegetales y Frutas</option>
-                    <option value="Abarrotes">Abarrotes</option>
-                    <option value="Bebidas y Licores">Bebidas y Licores</option>
-                    <option value="Empaques y Desechables">Empaques y Desechables</option>
-                    <option value="Servicios">Servicios</option>
-                    <option value="General">General</option>
+                    <optgroup label="Categorías de Insumos">
+                      {ingCategories.map((cat) => (
+                        <option key={`ing-${cat}`} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Solo Proveedores">
+                      {Array.from(
+                        new Set([
+                          ...extraSupplierCategories,
+                          ...suppliers
+                            .map((s) => s.category?.trim() || '')
+                            .filter((c) => c && !ingCategories.includes(c)),
+                        ]),
+                      )
+                        .filter((cat) => !ingCategories.includes(cat))
+                        .map((cat) => (
+                          <option key={`sup-${cat}`} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                    </optgroup>
                   </select>
+                  <div className="flex gap-1.5 sm:col-span-3">
+                    <input
+                      type="text"
+                      value={newSupCategoryName}
+                      onChange={(e) => setNewSupCategoryName(e.target.value)}
+                      placeholder="Nueva categoría exclusiva de proveedor (ej. Tinta y Tóner, Mantenimiento)..."
+                      aria-label="Nueva categoría exclusiva de proveedor"
+                      className="h-9 flex-1 rounded-lg border border-dashed border-[#103D40]/40 bg-white px-3 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddSupplierCategory}
+                      disabled={!newSupCategoryName.trim()}
+                      className="h-9 rounded-lg border border-[#103D40] bg-[#EBF4F4] px-3 text-[11px] font-bold text-[#103D40] hover:bg-[#DCEBEB] disabled:opacity-50"
+                    >
+                      + Categoría proveedor
+                    </button>
+                  </div>
                   <input
                     type="tel"
                     value={supPhone}
