@@ -210,6 +210,17 @@ export default function WhatsappIaPage() {
     return () => window.clearInterval(timer);
   }, [qrSession?.expiresAt, qrSession?.status]);
 
+  // Sondeo automático cada 5s cuando Evolution API real está esperando escaneo
+  useEffect(() => {
+    if (!branchId || qrSession?.status !== 'qr_ready' || qrSession.mode !== 'evolution_live') {
+      return;
+    }
+    const poller = window.setInterval(() => {
+      void loadAll(branchId);
+    }, 5000);
+    return () => window.clearInterval(poller);
+  }, [branchId, qrSession?.status, qrSession?.mode, loadAll]);
+
   const handleGenerateQr = async () => {
     if (!branchId) return;
     setError(null);
@@ -590,19 +601,32 @@ export default function WhatsappIaPage() {
               ) : (
                 <div className="flex flex-col items-center gap-4 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-5 text-center">
                   {qrSession?.status === 'qr_ready' &&
-                  qrSession.qrPayload &&
+                  (qrSession.qrImageBase64 || qrSession.qrPayload) &&
                   qrSecondsLeft > 0 ? (
                     <>
-                      <QrCodeMatrixSvg payload={qrSession.qrPayload} />
+                      {qrSession.qrImageBase64 ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={qrSession.qrImageBase64}
+                          alt="Código QR de WhatsApp (Evolution API)"
+                          className="h-56 w-56 rounded-xl border border-[#DFE5E8] bg-white p-2 shadow-xs"
+                        />
+                      ) : qrSession.qrPayload ? (
+                        <QrCodeMatrixSvg payload={qrSession.qrPayload} />
+                      ) : null}
                       <div className="space-y-1">
-                        <p className="text-xs font-bold text-[#162A32]">
-                          Código de vinculación alternativo:{' '}
-                          <code className="rounded bg-white px-2 py-0.5 font-mono text-sm text-[#BD400D]">
-                            {qrSession.pairingCode}
-                          </code>
-                        </p>
+                        {qrSession.pairingCode && (
+                          <p className="text-xs font-bold text-[#162A32]">
+                            Código de vinculación alternativo:{' '}
+                            <code className="rounded bg-white px-2 py-0.5 font-mono text-sm text-[#BD400D]">
+                              {qrSession.pairingCode}
+                            </code>
+                          </p>
+                        )}
                         <p className="text-[11px] text-[#48606A]">
-                          El QR expira automáticamente en <strong>{qrSecondsLeft}s</strong> por seguridad.
+                          {qrSession.mode === 'evolution_live'
+                            ? `Evolution API en vivo · Escanea con tu WhatsApp (${qrSecondsLeft}s)`
+                            : `El QR expira automáticamente en ${qrSecondsLeft}s por seguridad.`}
                         </p>
                       </div>
                     </>

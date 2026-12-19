@@ -2176,7 +2176,7 @@ export class ApiController {
   // ---------- Fase 12 · WhatsApp y agentes de IA ----------
 
   @Get('branches/:branchId/ai-whatsapp')
-  getBranchAiWhatsapp(
+  async getBranchAiWhatsapp(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Req() req: RequestWithId,
@@ -2186,7 +2186,7 @@ export class ApiController {
     this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
     return {
       requestId: req.requestId ?? 'req-ai-state',
-      ...this.aiWhatsapp.getBranchAiState(session.organization.id, branchId),
+      ...(await this.aiWhatsapp.getBranchAiState(session.organization.id, branchId)),
     };
   }
 
@@ -2292,7 +2292,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/ai-whatsapp/qr/generate')
-  generateWhatsAppQr(
+  async generateWhatsAppQr(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Req() req: RequestWithId,
@@ -2302,11 +2302,11 @@ export class ApiController {
     this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
     return {
       requestId: req.requestId ?? 'req-wa-qr-gen',
-      ...this.aiWhatsapp.generateWhatsAppQr(
+      ...(await this.aiWhatsapp.generateWhatsAppQr(
         session.organization.id,
         branchId,
         this.toActor(session),
-      ),
+      )),
     };
   }
 
@@ -2332,7 +2332,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/ai-whatsapp/qr/disconnect')
-  disconnectWhatsAppQr(
+  async disconnectWhatsAppQr(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Req() req: RequestWithId,
@@ -2342,11 +2342,11 @@ export class ApiController {
     this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
     return {
       requestId: req.requestId ?? 'req-wa-qr-disc',
-      ...this.aiWhatsapp.disconnectWhatsAppQr(
+      ...(await this.aiWhatsapp.disconnectWhatsAppQr(
         session.organization.id,
         branchId,
         this.toActor(session),
-      ),
+      )),
     };
   }
 

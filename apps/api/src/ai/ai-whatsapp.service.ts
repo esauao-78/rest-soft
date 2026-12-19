@@ -117,13 +117,68 @@ export class AiWhatsappService {
     ];
   }
 
-  getBranchAiState(organizationId: string, branchId: string) {
+  private getEvolutionCredentials(): { baseUrl: string; apiKey: string } | null {
+    const baseUrl = (process.env.EVOLUTION_API_URL ?? '').trim().replace(/\/+$/, '');
+    const apiKey = (process.env.EVOLUTION_API_KEY ?? '').trim();
+    if (!baseUrl || !apiKey) return null;
+    return { baseUrl, apiKey };
+  }
+
+  async getBranchAiState(organizationId: string, branchId: string) {
     const branch = this.store.findBranchScoped(organizationId, branchId);
     if (!branch) throw new NotFoundException('Sucursal no encontrada.');
     const db = this.store.getRawDatabase();
+    const cfg = this.getOrInitConfig(organizationId, branchId);
+    const evo = this.getEvolutionCredentials();
+    const qr = cfg.qrSession;
+
+    // Si Evolution API está activa y esperando escaneo, consultamos el estado real
+    if (evo && qr && qr.mode === 'evolution_live' && qr.status === 'qr_ready') {
+      try {
+        const res = await fetch(
+          `${evo.baseUrl}/instance/connectionState/${encodeURIComponent(qr.instanceName)}`,
+          {
+            method: 'GET',
+            headers: { apikey: evo.apiKey },
+          },
+        );
+        if (res.ok) {
+          const data = (await res.json()) as {
+            instance?: { state?: string };
+            state?: string;
+          };
+          const state = (data.instance?.state ?? data.state ?? '').toLowerCase();
+          if (state === 'open' || state === 'connected') {
+            const nowIso = new Date().toISOString();
+            qr.status = 'connected';
+            qr.qrPayload = null;
+            qr.qrImageBase64 = null;
+            qr.pairingCode = null;
+            qr.expiresAt = null;
+            qr.connectedDeviceLabel = 'WhatsApp conectado vía Evolution API';
+            qr.connectedAt = nowIso;
+            qr.updatedAt = nowIso;
+            cfg.updatedAt = nowIso;
+            this.store.persistAndAudit({
+              organizationId,
+              branchId,
+              actorUserId: 'evolution-api',
+              actorName: 'Evolution API',
+              action: 'whatsapp.qr.connected_live',
+              targetType: 'whatsapp_qr_session',
+              targetId: qr.instanceName,
+              reason: `WhatsApp vinculado en vivo vía Evolution API (${qr.instanceName}).`,
+            });
+          }
+        }
+      } catch {
+        // Ignorar fallo transitorio de red al consultar estado
+      }
+    }
+
     return {
       branchId,
-      config: this.getOrInitConfig(organizationId, branchId),
+      config: cfg,
       conversations: (db.whatsappConversationsByBranch[branchId] ?? []).filter(
         (c) => c.organizationId === organizationId,
       ),
@@ -824,11 +879,11 @@ export class AiWhatsappService {
     return cfg.qrSession;
   }
 
-  generateWhatsAppQr(
+  async generateWhatsAppQr(
     organizationId: string,
     branchId: string,
     actor: { userId: string; fullName: string },
-  ): { config: WhatsAppBotConfig; qrSession: WhatsAppQrSession } {
+  ): Promise<{ config: WhatsAppBotConfig; qrSession: WhatsAppQrSession }> {
     const branch = this.store.findBranchScoped(organizationId, branchId);
     if (!branch) throw new NotFoundException('Sucursal no encontrada.');
     const cfg = this.getOrInitConfig(organizationId, branchId);
@@ -837,11 +892,87 @@ export class AiWhatsappService {
     const now = new Date();
     const nowIso = now.toISOString();
     const expiresAt = new Date(now.getTime() + 60 * 1000).toISOString();
+    const evo = this.getEvolutionCredentials();
+
+    cfg.whatsappProvider = 'evolution_api';
+
+    if (evo) {
+      // Integración real Evolution API v2: crea instancia por sucursal si no existe y obtiene QR real
+      try {
+        await fetch(`${evo.baseUrl}/instance/create`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: evo.apiKey,
+          },
+          body: JSON.stringify({
+            instanceName: qr.instanceName,
+            qrcode: true,
+            integration: 'WHATSAPP-BAILEYS',
+          }),
+        });
+
+        const connectRes = await fetch(
+          `${evo.baseUrl}/instance/connect/${encodeURIComponent(qr.instanceName)}`,
+          {
+            method: 'GET',
+            headers: { apikey: evo.apiKey },
+          },
+        );
+        if (!connectRes.ok) {
+          throw new BadRequestException(
+            `Evolution API respondió con estado ${connectRes.status} al generar el QR.`,
+          );
+        }
+        const connectData = (await connectRes.json()) as {
+          base64?: string;
+          code?: string;
+          pairingCode?: string | null;
+          qrcode?: { base64?: string; code?: string };
+        };
+        const rawBase64 = connectData.base64 ?? connectData.qrcode?.base64 ?? null;
+        const normalizedBase64 = rawBase64
+          ? rawBase64.startsWith('data:image')
+            ? rawBase64
+            : `data:image/png;base64,${rawBase64}`
+          : null;
+
+        qr.mode = 'evolution_live';
+        qr.status = 'qr_ready';
+        qr.qrImageBase64 = normalizedBase64;
+        qr.qrPayload = connectData.code ?? connectData.qrcode?.code ?? qr.instanceName;
+        qr.pairingCode = connectData.pairingCode ?? null;
+        qr.expiresAt = expiresAt;
+        qr.updatedAt = nowIso;
+        cfg.updatedAt = nowIso;
+
+        this.store.persistAndAudit({
+          organizationId,
+          branchId,
+          actorUserId: actor.userId,
+          actorName: actor.fullName,
+          action: 'whatsapp.qr.generated_live',
+          targetType: 'whatsapp_qr_session',
+          targetId: qr.instanceName,
+          reason: `QR real generado desde Evolution API para instancia ${qr.instanceName}.`,
+        });
+
+        return { config: cfg, qrSession: qr };
+      } catch (err) {
+        if (err instanceof BadRequestException) throw err;
+        throw new BadRequestException(
+          'No se pudo conectar con Evolution API. Verifica EVOLUTION_API_URL y EVOLUTION_API_KEY en EasyPanel.',
+        );
+      }
+    }
+
+    // Modo sandbox cuando EVOLUTION_API_URL no está configurada todavía
     const randomToken = crypto.randomBytes(24).toString('base64url');
     const codeRaw = crypto.randomBytes(4).toString('hex').toUpperCase();
 
-    cfg.whatsappProvider = 'evolution_api';
+    qr.mode = 'sandbox';
     qr.status = 'qr_ready';
+    qr.qrImageBase64 = null;
     qr.qrPayload = `2@${randomToken},${qr.instanceName},mesa-norte,${now.getTime()}`;
     qr.pairingCode = `${codeRaw.slice(0, 4)}-${codeRaw.slice(4, 8)}`;
     qr.expiresAt = expiresAt;
@@ -915,19 +1046,32 @@ export class AiWhatsappService {
     return { config: cfg, qrSession: qr };
   }
 
-  disconnectWhatsAppQr(
+  async disconnectWhatsAppQr(
     organizationId: string,
     branchId: string,
     actor: { userId: string; fullName: string },
-  ): { config: WhatsAppBotConfig; qrSession: WhatsAppQrSession } {
+  ): Promise<{ config: WhatsAppBotConfig; qrSession: WhatsAppQrSession }> {
     const branch = this.store.findBranchScoped(organizationId, branchId);
     if (!branch) throw new NotFoundException('Sucursal no encontrada.');
     const cfg = this.getOrInitConfig(organizationId, branchId);
     const qr = this.ensureQrSession(cfg);
 
+    const evo = this.getEvolutionCredentials();
+    if (evo) {
+      try {
+        await fetch(`${evo.baseUrl}/instance/logout/${encodeURIComponent(qr.instanceName)}`, {
+          method: 'DELETE',
+          headers: { apikey: evo.apiKey },
+        });
+      } catch {
+        // Ignorar error de red al cerrar sesión remota
+      }
+    }
+
     const nowIso = new Date().toISOString();
     qr.status = 'disconnected';
     qr.qrPayload = null;
+    qr.qrImageBase64 = null;
     qr.pairingCode = null;
     qr.expiresAt = null;
     qr.connectedPhone = null;

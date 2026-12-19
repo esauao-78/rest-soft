@@ -15,7 +15,6 @@ import {
   ChevronRight,
   ClipboardCheck,
   Cloud,
-  FlaskConical,
   HardDrive,
   HelpCircle,
   LayoutGrid,
@@ -779,7 +778,19 @@ export function FloorWorkspace({
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
-              <strong>Caja sin abrir (Demo):</strong> Puedes operar mesas y pedidos en borrador; la apertura de caja y cobros se habilitarán en Fase 06.
+              {isAuthenticated ? (
+                <>
+                  <strong>Caja sin abrir:</strong> Puedes operar mesas y pedidos; abre tu turno en{' '}
+                  <Link href="/operacion/caja" className="font-bold underline">
+                    Caja y ventas
+                  </Link>{' '}
+                  para registrar cobros.
+                </>
+              ) : (
+                <>
+                  <strong>Caja sin abrir (Demo):</strong> Puedes operar mesas y pedidos en borrador.
+                </>
+              )}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -1038,32 +1049,6 @@ export function FloorWorkspace({
                       {!sidebarCollapsed && <span>Suscripción y plan</span>}
                     </Link>
                     <Link
-                      href="/plataforma/operaciones"
-                      title="Seguridad, respaldos y monitoreo"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <ShieldCheck
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Seguridad y Ops</span>}
-                    </Link>
-                    <Link
-                      href="/plataforma/piloto"
-                      title="Piloto Mazatlán y salida comercial"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <ShieldCheck
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Piloto y Salida</span>}
-                    </Link>
-                    <Link
                       href="/configuracion/equipo"
                       title="Equipo y accesos"
                       className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
@@ -1098,30 +1083,17 @@ export function FloorWorkspace({
           <div className="space-y-1.5 border-t border-[#DFE5E8] p-2.5">
             {isAuthenticated ? (
               <>
-                <Link
-                  href="/demo"
-                  title="Demostración aislada"
-                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                    sidebarCollapsed ? 'justify-center px-0' : ''
-                  }`}
-                >
-                  <FlaskConical
-                    className="h-5 w-5 shrink-0 text-[#48606A]"
-                    aria-hidden="true"
-                  />
-                  {!sidebarCollapsed && <span>Demo aislada</span>}
-                </Link>
                 {onLogout && (
                   <button
                     type="button"
                     onClick={onLogout}
-                    title="Cambiar cuenta o salir"
+                    title="Cerrar sesión"
                     className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#BD400D] hover:bg-[#FFF5F0] ${
                       sidebarCollapsed ? 'justify-center px-0' : ''
                     }`}
                   >
                     <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
-                    {!sidebarCollapsed && <span>Cambiar cuenta</span>}
+                    {!sidebarCollapsed && <span>Cerrar sesión</span>}
                   </button>
                 )}
               </>

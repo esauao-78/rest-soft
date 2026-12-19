@@ -27,6 +27,10 @@ export interface WhatsAppQrSession {
   instanceName: string;
   status: WhatsAppQrConnectionStatus;
   qrPayload: string | null;
+  /** Imagen QR real en base64 devuelta por Evolution API (data:image/png;base64,...) */
+  qrImageBase64?: string | null;
+  /** Modo de conexión: 'evolution_live' si EVOLUTION_API_URL está configurada, o 'sandbox' */
+  mode?: 'evolution_live' | 'sandbox';
   pairingCode: string | null;
   connectedPhone: string | null;
   connectedDeviceLabel: string | null;
