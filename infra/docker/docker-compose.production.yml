@@ -1,0 +1,169 @@
+# Mesa Norte · Stack de PRODUCCIÓN para EasyPanel / VPS
+# Todos los secretos y llaves reales se configuran únicamente en las variables de entorno de EasyPanel.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Definir POSTGRES_USER en EasyPanel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definir POSTGRES_PASSWORD en EasyPanel}
+      POSTGRES_DB: ${POSTGRES_DB:-mesanorte_prod}
+      TZ: America/Mazatlan
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "archive_mode=on"
+      - "-c"
+      - "archive_command=test ! -f /var/lib/postgresql/wal_archive/%f && cp %p /var/lib/postgresql/wal_archive/%f"
+    volumes:
+      - mesanorte_prod_pgdata:/var/lib/postgresql/data
+      - mesanorte_prod_wal_archive:/var/lib/postgresql/wal_archive
+    networks:
+      - mesanorte_private
+    deploy:
+      resources:
+        limits:
+          cpus: "2.00"
+          memory: 2048M
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB:-mesanorte_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Definir REDIS_PASSWORD en EasyPanel}"]
+    volumes:
+      - mesanorte_prod_redis:/data
+    networks:
+      - mesanorte_private
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 512M
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      APP_ENV: production
+      API_PORT: 4000
+      DATABASE_URL: ${DATABASE_URL:?Definir DATABASE_URL en EasyPanel}
+      REDIS_URL: ${REDIS_URL:?Definir REDIS_URL en EasyPanel}
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-clerk}
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:?Definir AUTH_TOKEN_SECRET en EasyPanel}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      MERCADOPAGO_ACCESS_TOKEN: ${MERCADOPAGO_ACCESS_TOKEN:-}
+      PAC_CFDI_API_KEY: ${PAC_CFDI_API_KEY:-}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?Definir BACKUP_ENCRYPTION_KEY en EasyPanel}
+      OFFSITE_S3_BUCKET: ${OFFSITE_S3_BUCKET:-}
+      RELEASE_VERSION: ${RELEASE_VERSION:-v1.0.0}
+      TZ: America/Mazatlan
+    networks:
+      - mesanorte_private
+      - mesanorte_edge
+    deploy:
+      resources:
+        limits:
+          cpus: "1.50"
+          memory: 1024M
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/api/v1/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      APP_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Definir DATABASE_URL en EasyPanel}
+      REDIS_URL: ${REDIS_URL:?Definir REDIS_URL en EasyPanel}
+      TZ: America/Mazatlan
+    networks:
+      - mesanorte_private
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 512M
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Definir NEXT_PUBLIC_API_URL en EasyPanel}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      APP_ENV: production
+      PORT: 3000
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Definir NEXT_PUBLIC_API_URL en EasyPanel}
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+      TZ: America/Mazatlan
+    networks:
+      - mesanorte_edge
+    deploy:
+      resources:
+        limits:
+          cpus: "1.50"
+          memory: 1024M
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/planes || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+networks:
+  mesanorte_private:
+    internal: true
+  mesanorte_edge:
+    driver: bridge
+
+volumes:
+  mesanorte_prod_pgdata:
+  mesanorte_prod_wal_archive:
+  mesanorte_prod_redis:

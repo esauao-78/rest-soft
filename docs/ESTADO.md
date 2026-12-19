@@ -5,10 +5,10 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
 
 ## Resumen de avance
 
-- **Fase activa:** Fase 16 · Piloto y salida comercial
-- **Estado de la fase activa:** **Lista para revisión (detenida antes de publicar en producción)**
-- **Última instrucción de aprobación registrada:** `Aprobado inicia siguiente fase` (2026-12-18 — Fase 15 aprobada)
-- **Próximo paso autorizado:** Revisión del usuario sobre Fase 16, revisión legal/fiscal de borradores y autorización expresa antes de cualquier activación real o publicación en producción.
+- **Fase activa:** Fase 16 · Piloto y salida comercial (todas las fases completadas)
+- **Estado de la fase activa:** **Aprobada · Publicada en GitHub para despliegue en EasyPanel**
+- **Última instrucción de aprobación registrada:** `ya quedo quiero que este todo en produccion y poder ya subir a mi vps para tenerlo en produccion` / `haz git push ... https://github.com/esauao-78/rest-soft` (2026-12-19)
+- **Próximo paso autorizado:** Configurar secretos reales y dominios HTTPS directamente en EasyPanel para el despliegue en VPS.
 
 ## Matriz de las 16 fases
 
@@ -29,7 +29,7 @@ Documento maestro de referencia: [MAESTRO_RESTAURANTES.md](../MAESTRO_RESTAURANT
 | 13 | Pagos del restaurante y CFDI | Fase 06 aprobada | **Aprobada** | [docs/fases/13.md](./fases/13.md) |
 | 14 | Suscripciones y panel del propietario SaaS | Fases 02 y 13 aprobadas | **Aprobada** | [docs/fases/14.md](./fases/14.md) |
 | 15 | Seguridad, despliegue de prueba y recuperación | Fases 01–14 aprobadas | **Aprobada** | [docs/fases/15.md](./fases/15.md) |
-| 16 | Piloto y salida comercial | Fase 15 aprobada | **Lista para revisión** | [docs/fases/16.md](./fases/16.md) |
+| 16 | Piloto y salida comercial | Fase 15 aprobada | **Aprobada** | [docs/fases/16.md](./fases/16.md) |
 
 ## Decisiones técnicas registradas
 
