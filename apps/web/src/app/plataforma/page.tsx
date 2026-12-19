@@ -27,11 +27,11 @@ export default function PlataformaOwnerPage() {
     return window.sessionStorage.getItem(PLATFORM_TOKEN_KEY);
   });
 
-  // MFA login state
-  const [email, setEmail] = useState('admin@mesanorte.mx');
-  const [password, setPassword] = useState('MesaNorteAdmin2026!');
+  // MFA login state (campos vacíos por seguridad en producción)
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [challengeId, setChallengeId] = useState<string | null>(null);
-  const [mfaCode, setMfaCode] = useState('654321');
+  const [mfaCode, setMfaCode] = useState('');
   const [mfaHint, setMfaHint] = useState<string | null>(null);
 
   const [overview, setOverview] = useState<PlatformOverviewResponse | null>(null);

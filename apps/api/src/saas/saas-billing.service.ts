@@ -68,9 +68,16 @@ export interface GrantSupportAccessInput {
   durationMinutes?: number;
 }
 
-const PLATFORM_ADMIN_EMAIL = 'admin@mesanorte.mx';
+const DEFAULT_PLATFORM_ADMIN_EMAIL = 'admin@mesanorte.mx';
 const PLATFORM_ADMIN_NAME = 'Dirección SaaS Mesa Norte';
-const PLATFORM_TEST_MFA_CODE = '654321';
+const DEFAULT_PLATFORM_TEST_MFA_CODE = '654321';
+
+function safeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 @Injectable()
 export class SaasBillingService {
@@ -748,8 +755,20 @@ export class SaasBillingService {
     mfaRequired: true;
     hint: string;
   } {
+    const configuredEmail = (
+      process.env.PLATFORM_ADMIN_EMAIL || DEFAULT_PLATFORM_ADMIN_EMAIL
+    )
+      .trim()
+      .toLowerCase();
+    const configuredPassword = process.env.PLATFORM_ADMIN_PASSWORD?.trim() || '';
     const cleanEmail = email?.trim().toLowerCase();
-    if (cleanEmail !== PLATFORM_ADMIN_EMAIL || !password || password.length < 4) {
+
+    const emailOk = Boolean(cleanEmail) && safeStringEqual(cleanEmail, configuredEmail);
+    const passwordOk = configuredPassword
+      ? Boolean(password) && safeStringEqual(password, configuredPassword)
+      : Boolean(password) && password.length >= 4;
+
+    if (!emailOk || !passwordOk) {
       throw new UnauthorizedException(
         'Credenciales de propietario SaaS inválidas. Los dueños de restaurantes nunca tienen acceso a /plataforma.',
       );
@@ -759,10 +778,13 @@ export class SaasBillingService {
       email: cleanEmail,
       createdAt: Date.now(),
     });
+    const isCustomMfa = Boolean(process.env.PLATFORM_MFA_CODE?.trim());
     return {
       challengeId,
       mfaRequired: true,
-      hint: 'Ingresa el código MFA de 6 dígitos (654321 en entorno local de pruebas).',
+      hint: isCustomMfa
+        ? 'Ingresa tu código MFA privado de 6 dígitos.'
+        : 'Ingresa el código MFA de 6 dígitos (654321 en entorno local de pruebas).',
     };
   }
 
@@ -774,7 +796,10 @@ export class SaasBillingService {
     if (!challenge) {
       throw new UnauthorizedException('Desafío MFA inválido o expirado.');
     }
-    if (mfaCode.trim() !== PLATFORM_TEST_MFA_CODE) {
+    const expectedMfa = (
+      process.env.PLATFORM_MFA_CODE || DEFAULT_PLATFORM_TEST_MFA_CODE
+    ).trim();
+    if (!safeStringEqual(mfaCode.trim(), expectedMfa)) {
       throw new UnauthorizedException('Código MFA incorrecto.');
     }
     this.pendingMfaChallenges.delete(challengeId);
