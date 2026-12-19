@@ -122,3 +122,12 @@ export function reservationIntervalsOverlap(
   const b1 = b0 + Math.max(15, durationB);
   return a0 < b1 && b0 < a1;
 }
+
+/**
+ * Genera el código determinista escaneable en QR para la tarjeta virtual de lealtad del cliente.
+ */
+export function buildLoyaltyCardCode(customerId: string): string {
+  const clean = customerId.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  const suffix = clean.slice(-8).padStart(6, '0');
+  return `MN-CLUB-${suffix}`;
+}

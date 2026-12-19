@@ -1,11 +1,10 @@
 {
-  "name": "Mesa Norte · Plataforma SaaS para Restaurantes",
-  "short_name": "Mesa Norte",
-  "description": "Operación de salón, pedidos, KDS, caja e impresión ESC/POS con modo contingencia offline.",
-  "start_url": "/operacion/mesas",
+  "name": "Mesa Norte · Mi Club",
+  "short_name": "Mi Club",
+  "description": "Tarjeta virtual de lealtad con QR, promociones exclusivas y pedidos en línea.",
+  "start_url": "/mi-club",
   "display": "standalone",
   "background_color": "#F6F7F9",
   "theme_color": "#103D40",
-  "lang": "es-MX",
-  "icons": []
+  "orientation": "portrait"
 }

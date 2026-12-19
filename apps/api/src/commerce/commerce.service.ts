@@ -72,6 +72,137 @@ export class CommerceService {
     };
   }
 
+  getPublicClub(slug: string, query?: { phone?: string; code?: string }) {
+    const config = this.findStorefrontBySlug(slug);
+    const db = this.store.getRawDatabase();
+    const categories = db.categoriesByOrg[config.organizationId] ?? [];
+    const products = (db.productsByOrg[config.organizationId] ?? []).filter(
+      (p) => p.available,
+    );
+    const floor = db.floorsByBranch[config.branchId];
+    const coupons = floor?.coupons ?? [];
+    const promotions = floor?.promotions ?? [];
+    const loyaltyConfig = db.loyaltyConfigByOrg[config.organizationId] ?? {
+      enabled: true,
+      pesosPerPoint: 10,
+      rewards: [],
+    };
+    const customers = db.customersByOrg[config.organizationId] ?? [];
+
+    const cleanPhone = (query?.phone ?? '').replace(/\D/g, '');
+    const cleanCode = (query?.code ?? '').trim().toUpperCase();
+
+    const matched =
+      cleanPhone || cleanCode
+        ? customers.find((c) => {
+            const cardCode = `MN-CLUB-${c.id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(-8).padStart(6, '0')}`;
+            if (cleanCode && (cardCode === cleanCode || c.id.toUpperCase() === cleanCode)) {
+              return true;
+            }
+            if (cleanPhone && c.phone.replace(/\D/g, '').endsWith(cleanPhone.slice(-8))) {
+              return true;
+            }
+            return false;
+          }) ?? null
+        : null;
+
+    const branchOrders = db.ordersByBranch[config.branchId] ?? [];
+    const lastOrder = matched
+      ? branchOrders.find(
+          (o) =>
+            o.customer &&
+            ((matched.phone &&
+              o.customer.phone?.replace(/\D/g, '') === matched.phone.replace(/\D/g, '')) ||
+              o.customer.name.toLowerCase() === matched.name.toLowerCase()),
+        ) ?? null
+      : null;
+
+    return {
+      config,
+      categories,
+      products,
+      coupons,
+      promotions,
+      loyaltyConfig,
+      member: matched
+        ? {
+            id: matched.id,
+            name: matched.name,
+            phone: matched.phone,
+            email: matched.email,
+            group: matched.group,
+            pointsBalance: matched.pointsBalance,
+            visitsCount: matched.visitsCount,
+            autoDiscountPercent: matched.autoDiscountPercent ?? 0,
+            loyaltyCardCode: `MN-CLUB-${matched.id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(-8).padStart(6, '0')}`,
+          }
+        : null,
+      lastOrder,
+      demoHintPhone: customers[0]?.phone ?? '669-100-2030',
+    };
+  }
+
+  registerClubMember(
+    slug: string,
+    input: { name: string; phone: string; email?: string },
+  ) {
+    const config = this.findStorefrontBySlug(slug);
+    const db = this.store.getRawDatabase();
+    const name = (input.name ?? '').trim();
+    const phone = (input.phone ?? '').trim();
+    const cleanDigits = phone.replace(/\D/g, '');
+    if (name.length < 2 || cleanDigits.length < 7) {
+      throw new BadRequestException(
+        'Ingresa tu nombre y un teléfono/WhatsApp válido (mínimo 7 dígitos).',
+      );
+    }
+
+    const list = db.customersByOrg[config.organizationId] ?? [];
+    const existing = list.find(
+      (c) => c.phone.replace(/\D/g, '').endsWith(cleanDigits.slice(-8)),
+    );
+    if (existing) {
+      return this.getPublicClub(slug, { phone: existing.phone });
+    }
+
+    const now = new Date().toISOString();
+    const created = {
+      id: `cust-${Date.now().toString(36)}`,
+      organizationId: config.organizationId,
+      name,
+      phone,
+      email: (input.email ?? '').trim(),
+      group: 'nuevo' as const,
+      visitsCount: 0,
+      lastPurchaseAt: null,
+      preferences: 'Registro desde App Mi Club QR',
+      creditLimitCents: 0,
+      creditBalanceCents: 0,
+      pointsBalance: 20, // Bono de bienvenida
+      autoDiscountPercent: 0,
+      assignedCoupons: [] as string[],
+      consentEmail: Boolean(input.email?.trim()),
+      consentWhatsapp: true,
+      consentSms: false,
+      unsubscribed: false,
+      unsubscribedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.customersByOrg[config.organizationId] = [created, ...list];
+    this.store.persistAndAudit({
+      organizationId: config.organizationId,
+      branchId: config.branchId,
+      actorUserId: 'public-club',
+      actorName: name,
+      action: 'club.member_registered',
+      targetType: 'customer',
+      targetId: created.id,
+      reason: `Alta de tarjeta virtual QR Mi Club para ${name} (+20 pts de bienvenida)`,
+    });
+    return this.getPublicClub(slug, { phone: created.phone });
+  }
+
   quoteStorefront(slug: string, input: StorefrontQuoteInput): StorefrontQuoteResponse {
     const config = this.findStorefrontBySlug(slug);
     const db = this.store.getRawDatabase();

@@ -1394,6 +1394,69 @@ export const apiClient = {
     }>(`/public/storefront/${encodeURIComponent(slug)}`);
   },
 
+  getPublicClub(slug: string, params?: { phone?: string; code?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.phone) qs.set('phone', params.phone);
+    if (params?.code) qs.set('code', params.code);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      requestId: string;
+      config: StorefrontConfig;
+      categories: CatalogCategory[];
+      products: CatalogProduct[];
+      coupons: Array<{
+        code: string;
+        label: string;
+        type: 'descuento_porcentaje' | 'descuento_fijo';
+        value: number;
+      }>;
+      promotions: Array<{
+        id: string;
+        label: string;
+        description: string;
+        type: 'descuento_porcentaje' | 'descuento_fijo';
+        value: number;
+      }>;
+      loyaltyConfig: LoyaltyProgramConfig;
+      member: {
+        id: string;
+        name: string;
+        phone: string;
+        email: string;
+        group: CustomerGroup;
+        pointsBalance: number;
+        visitsCount: number;
+        autoDiscountPercent: number;
+        loyaltyCardCode: string;
+      } | null;
+      lastOrder: PersistedOrder | null;
+      demoHintPhone: string;
+    }>(`/public/club/${encodeURIComponent(slug)}${suffix}`);
+  },
+
+  registerPublicClubMember(
+    slug: string,
+    payload: { name: string; phone: string; email?: string },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      member: {
+        id: string;
+        name: string;
+        phone: string;
+        email: string;
+        group: CustomerGroup;
+        pointsBalance: number;
+        visitsCount: number;
+        autoDiscountPercent: number;
+        loyaltyCardCode: string;
+      } | null;
+    }>(`/public/club/${encodeURIComponent(slug)}/register`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   quotePublicStorefront(
     slug: string,
     payload: {

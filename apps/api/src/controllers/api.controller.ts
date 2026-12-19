@@ -1971,6 +1971,35 @@ export class ApiController {
     };
   }
 
+  @Get('public/club/:slug')
+  getPublicClub(
+    @Param('slug') slug: string,
+    @Query('phone') phone: string | undefined,
+    @Query('code') code: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-club-pub',
+      ...this.commerce.getPublicClub(slug, { phone, code }),
+    };
+  }
+
+  @Post('public/club/:slug/register')
+  registerPublicClubMember(
+    @Param('slug') slug: string,
+    @Body() body: { name?: string; phone?: string; email?: string },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-club-reg',
+      ...this.commerce.registerClubMember(slug, {
+        name: body?.name ?? '',
+        phone: body?.phone ?? '',
+        email: body?.email,
+      }),
+    };
+  }
+
   @Post('public/storefront/:slug/quote')
   quotePublicStorefront(
     @Param('slug') slug: string,

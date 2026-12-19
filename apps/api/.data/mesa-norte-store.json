@@ -2356,6 +2356,54 @@
         "createdAt": "2026-12-16T23:30:00.000Z",
         "updatedAt": "2026-12-16T23:30:00.000Z"
       }
+    ],
+    "org-faro": [
+      {
+        "id": "cust-mxtxmyzq",
+        "organizationId": "org-faro",
+        "name": "Jorge Tirado",
+        "phone": "669-400-3344",
+        "email": "jorge@ejemplo.mx",
+        "group": "frecuente",
+        "visitsCount": 0,
+        "lastPurchaseAt": null,
+        "preferences": "",
+        "creditLimitCents": 0,
+        "creditBalanceCents": 0,
+        "pointsBalance": 0,
+        "autoDiscountPercent": 0,
+        "assignedCoupons": [],
+        "consentEmail": true,
+        "consentWhatsapp": true,
+        "consentSms": false,
+        "unsubscribed": false,
+        "unsubscribedAt": null,
+        "createdAt": "2026-12-19T04:44:05.414Z",
+        "updatedAt": "2026-12-19T04:44:05.414Z"
+      },
+      {
+        "id": "cust-mxtxmyzo",
+        "organizationId": "org-faro",
+        "name": "Lucía Beltrán",
+        "phone": "669-300-1122",
+        "email": "lucia@ejemplo.mx",
+        "group": "vip",
+        "visitsCount": 0,
+        "lastPurchaseAt": null,
+        "preferences": "",
+        "creditLimitCents": 0,
+        "creditBalanceCents": 0,
+        "pointsBalance": 0,
+        "autoDiscountPercent": 0,
+        "assignedCoupons": [],
+        "consentEmail": true,
+        "consentWhatsapp": true,
+        "consentSms": false,
+        "unsubscribed": false,
+        "unsubscribedAt": null,
+        "createdAt": "2026-12-19T04:44:05.412Z",
+        "updatedAt": "2026-12-19T04:44:05.412Z"
+      }
     ]
   },
   "loyaltyConfigByOrg": {
@@ -2364,15 +2412,6 @@
       "enabled": true,
       "pesosPerPoint": 10,
       "rewards": [
-        {
-          "id": "rew-california-100",
-          "name": "1 Sushi California gratis",
-          "pointsCost": 100,
-          "rewardType": "producto_gratis",
-          "productId": "prod-california",
-          "discountCents": 0,
-          "active": true
-        },
         {
           "id": "rew-refresco-30",
           "name": "1 Refresco gratis",
@@ -2392,7 +2431,7 @@
           "active": true
         }
       ],
-      "updatedAt": "2026-12-16T23:30:00.000Z"
+      "updatedAt": "2026-12-19T04:46:32.227Z"
     }
   },
   "loyaltyLedgerByOrg": {},
@@ -2472,7 +2511,36 @@
       "updatedAt": "2026-12-16T23:30:00.000Z"
     }
   },
-  "qrSessionsByBranch": {},
+  "qrSessionsByBranch": {
+    "branch-faro-malecon": [
+      {
+        "id": "qr-mxtxl2g9",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "tableId": "faro-mesa-1",
+        "tableNumber": 1,
+        "token": "qr-1-ef40e04fe92d",
+        "expiresAt": "2026-12-19T06:42:36.585Z",
+        "active": true,
+        "validatedByStaff": true,
+        "billRequested": false,
+        "createdAt": "2026-12-19T04:42:36.585Z"
+      },
+      {
+        "id": "qr-mxtxl0rr",
+        "organizationId": "org-faro",
+        "branchId": "branch-faro-malecon",
+        "tableId": "faro-mesa-1",
+        "tableNumber": 1,
+        "token": "qr-1-13273ad35543",
+        "expiresAt": "2026-12-19T04:37:34.406Z",
+        "active": false,
+        "validatedByStaff": true,
+        "billRequested": false,
+        "createdAt": "2026-12-19T04:42:34.406Z"
+      }
+    ]
+  },
   "driversByBranch": {
     "branch-brisa-centro": [
       {
@@ -2775,23 +2843,23 @@
       "id": "sub-org-faro",
       "organizationId": "org-faro",
       "organizationName": "Mariscos El Faro",
-      "planCode": "basico",
-      "planVersionId": "plan-basico-v1",
+      "planCode": "profesional",
+      "planVersionId": "plan-profesional-v1",
       "branchCount": 1,
-      "status": "active",
-      "trialEndsAt": null,
-      "currentPeriodStart": "2026-12-01T00:00:00.000Z",
-      "currentPeriodEnd": "2027-01-01T00:00:00.000Z",
+      "status": "expired",
+      "trialEndsAt": "2026-12-19T04:42:22.732Z",
+      "currentPeriodStart": "2026-12-19T04:42:16.990Z",
+      "currentPeriodEnd": "2027-01-18T04:42:16.990Z",
       "gracePeriodEndsAt": null,
       "couponCode": null,
-      "subtotalBeforeIvaCents": 39900,
+      "subtotalBeforeIvaCents": 79900,
       "discountCents": 0,
-      "netBeforeIvaCents": 39900,
-      "ivaCents": 6384,
-      "totalWithIvaCents": 46284,
-      "prorationCreditCents": 0,
-      "prorationChargeCents": 0,
-      "lastProrationSummary": null,
+      "netBeforeIvaCents": 79900,
+      "ivaCents": 12784,
+      "totalWithIvaCents": 92684,
+      "prorationCreditCents": 19950,
+      "prorationChargeCents": 39950,
+      "lastProrationSummary": "Cambio a Profesional (1 sucursal(es), 15/30 días restantes): crédito $199.50 vs cargo $399.50 → ajuste neto $200.00 antes de IVA.",
       "paymentRetryCount": 0,
       "maxRetries": 3,
       "stripeCustomerId": "cus_test_faro_01",
@@ -2801,7 +2869,7 @@
       "canceledAt": null,
       "dataRetentionUntil": null,
       "branchModuleOverrides": {},
-      "updatedAt": "2026-12-16T23:30:00.000Z"
+      "updatedAt": "2026-12-19T04:44:28.594Z"
     }
   },
   "saasBillingEvents": [
@@ -2858,6 +2926,60 @@
       "amountCents": 70000,
       "detail": "Cambio a Premium IA (2 sucursal(es), 15/30 días restantes): crédito $799.00 vs cargo $1,499.00 → ajuste neto $700.00 antes de IVA.",
       "createdAt": "2026-12-18T16:28:10.024Z"
+    },
+    {
+      "id": "sbe-1797655329425-7",
+      "eventId": "evt_sim_invoice.paid_1797655329398",
+      "organizationId": "org-faro",
+      "type": "invoice.paid",
+      "amountCents": 46284,
+      "detail": "Pago Stripe modo prueba confirmado ($462.84). Suscripción activa/renovada.",
+      "createdAt": "2026-12-19T04:42:09.422Z"
+    },
+    {
+      "id": "sbe-1797655332110-8",
+      "eventId": "evt_sim_invoice.payment_failed_1797655332106",
+      "organizationId": "org-faro",
+      "type": "invoice.payment_failed",
+      "amountCents": 46284,
+      "detail": "Intento de cobro #1/3 fallido. Periodo de gracia activo hasta 2026-12-26; los turnos y cierres de caja activos NO se interrumpen.",
+      "createdAt": "2026-12-19T04:42:12.110Z"
+    },
+    {
+      "id": "sbe-1797655334321-9",
+      "eventId": "evt_sim_invoice.payment_failed_1797655334318",
+      "organizationId": "org-faro",
+      "type": "invoice.payment_failed",
+      "amountCents": 46284,
+      "detail": "Intento de cobro #2/3 fallido. Periodo de gracia activo hasta 2026-12-26; los turnos y cierres de caja activos NO se interrumpen.",
+      "createdAt": "2026-12-19T04:42:14.321Z"
+    },
+    {
+      "id": "sbe-1797655336990-10",
+      "eventId": "evt_sim_invoice.paid_1797655336987",
+      "organizationId": "org-faro",
+      "type": "invoice.paid",
+      "amountCents": 46284,
+      "detail": "Pago Stripe modo prueba confirmado ($462.84). Suscripción activa/renovada.",
+      "createdAt": "2026-12-19T04:42:16.990Z"
+    },
+    {
+      "id": "sbe-1797655342733-11",
+      "eventId": "evt_sim_subscription.trial_expired_1797655342730",
+      "organizationId": "org-faro",
+      "type": "subscription.trial_expired",
+      "amountCents": 46284,
+      "detail": "Periodo de prueba de 14 días expirado. Pendiente de suscripción activa.",
+      "createdAt": "2026-12-19T04:42:22.732Z"
+    },
+    {
+      "id": "sbe-1797655468594",
+      "eventId": "evt_plan_change_org-faro_1797655468594",
+      "organizationId": "org-faro",
+      "type": "subscription.plan_changed",
+      "amountCents": 20000,
+      "detail": "Cambio a Profesional (1 sucursal(es), 15/30 días restantes): crédito $199.50 vs cargo $399.50 → ajuste neto $200.00 antes de IVA.",
+      "createdAt": "2026-12-19T04:44:28.594Z"
     }
   ],
   "processedStripeEventIds": {
@@ -2876,11 +2998,103 @@
     "evt_sim_invoice.paid_1797611285328": {
       "type": "invoice.paid",
       "receivedAt": "2026-12-18T16:28:05.324Z"
+    },
+    "evt_sim_invoice.paid_1797655329398": {
+      "type": "invoice.paid",
+      "receivedAt": "2026-12-19T04:42:09.422Z"
+    },
+    "evt_sim_invoice.payment_failed_1797655332106": {
+      "type": "invoice.payment_failed",
+      "receivedAt": "2026-12-19T04:42:12.110Z"
+    },
+    "evt_sim_invoice.payment_failed_1797655334318": {
+      "type": "invoice.payment_failed",
+      "receivedAt": "2026-12-19T04:42:14.321Z"
+    },
+    "evt_sim_invoice.paid_1797655336987": {
+      "type": "invoice.paid",
+      "receivedAt": "2026-12-19T04:42:16.990Z"
+    },
+    "evt_sim_subscription.trial_expired_1797655342730": {
+      "type": "subscription.trial_expired",
+      "receivedAt": "2026-12-19T04:42:22.732Z"
     }
   },
   "platformSupportGrants": [],
   "outboxEvents": [],
   "auditLogs": [
+    {
+      "organizationId": "org-brisa",
+      "branchId": null,
+      "actorUserId": "user-ana",
+      "actorName": "Ana Beltrán",
+      "action": "crm.loyalty_config_updated",
+      "targetType": "loyalty_config",
+      "targetId": "org-brisa",
+      "reason": "Programa de puntos actualizado: $10 MXN = 1 pt (2 premio(s))",
+      "id": "audit-mxtxq49v-dty6",
+      "createdAt": "2026-12-19T04:46:32.227Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": null,
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "saas.plan.changed",
+      "targetType": "saas_subscription",
+      "targetId": "sub-org-faro",
+      "reason": "Cambio a Profesional (1 sucursal(es), 15/30 días restantes): crédito $199.50 vs cargo $399.50 → ajuste neto $200.00 antes de IVA.",
+      "id": "audit-mxtxngvm-54b5",
+      "createdAt": "2026-12-19T04:44:28.594Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": null,
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "crm.customer_saved",
+      "targetType": "customer",
+      "targetId": "cust-mxtxmyzq",
+      "reason": "Cliente guardado: Jorge Tirado (frecuente)",
+      "id": "audit-mxtxmyzq-bgjr",
+      "createdAt": "2026-12-19T04:44:05.414Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": null,
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "crm.customer_saved",
+      "targetType": "customer",
+      "targetId": "cust-mxtxmyzo",
+      "reason": "Cliente guardado: Lucía Beltrán (vip)",
+      "id": "audit-mxtxmyzo-d7du",
+      "createdAt": "2026-12-19T04:44:05.412Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "commerce.qr_rotated",
+      "targetType": "table_qr",
+      "targetId": "qr-mxtxl2g9",
+      "reason": "QR rotado para Mesa 1 (vigencia 120 min)",
+      "id": "audit-mxtxl2g9-x126",
+      "createdAt": "2026-12-19T04:42:36.585Z"
+    },
+    {
+      "organizationId": "org-faro",
+      "branchId": "branch-faro-malecon",
+      "actorUserId": "user-luis",
+      "actorName": "Luis Osuna",
+      "action": "commerce.qr_rotated",
+      "targetType": "table_qr",
+      "targetId": "qr-mxtxl0rr",
+      "reason": "QR rotado para Mesa 1 (vigencia -5 min)",
+      "id": "audit-mxtxl0rr-bwdu",
+      "createdAt": "2026-12-19T04:42:34.407Z"
+    },
     {
       "organizationId": "org-brisa",
       "branchId": null,

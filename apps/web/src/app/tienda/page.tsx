@@ -162,12 +162,20 @@ export default function TiendaPublicaPage() {
             </h1>
             {config && <p className="text-xs text-white/80">{config.scheduleLabel}</p>}
           </div>
-          <Link
-            href="/reservar"
-            className="rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
-          >
-            Reservar mesa
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/mi-club"
+              className="rounded-xl bg-[#BD400D] px-3 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+            >
+              Mi Club / QR Puntos
+            </Link>
+            <Link
+              href="/reservar"
+              className="rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
+            >
+              Reservar mesa
+            </Link>
+          </div>
         </div>
       </header>
 

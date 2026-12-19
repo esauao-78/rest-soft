@@ -13,6 +13,7 @@ import {
   History,
   Lock,
   Plus,
+  QrCode,
   Receipt,
   RefreshCw,
   RotateCcw,
@@ -24,6 +25,7 @@ import {
   ORDER_CHANNEL_LABELS,
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
+  buildLoyaltyCardCode,
   calculatePersistedOrderTotalCents,
   formatMxn,
   type CashMovementType,
@@ -76,6 +78,7 @@ export default function CajaVentasPage() {
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [loyaltyConfig, setLoyaltyConfig] = useState<LoyaltyProgramConfig | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [qrScanInput, setQrScanInput] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -824,6 +827,78 @@ export default function CajaVentasPage() {
                             </option>
                           ))}
                         </select>
+
+                        {/* Escáner / lector rápido de QR de tarjeta virtual Mi Club */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <div className="relative flex-1">
+                            <QrCode
+                              className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-[#134B9A]"
+                              aria-hidden="true"
+                            />
+                            <input
+                              type="text"
+                              value={qrScanInput}
+                              onChange={(e) => setQrScanInput(e.target.value)}
+                              placeholder="Escanear QR Mi Club (MN-CLUB-...) o teléfono"
+                              aria-label="Escanear código QR de tarjeta de lealtad"
+                              className="h-8 w-full rounded-lg border border-[#B5D1FB] bg-white pl-8 pr-2.5 font-mono text-[11px]"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const raw = qrScanInput.trim().toUpperCase();
+                              const digits = qrScanInput.replace(/\D/g, '');
+                              const match = customers.find((c) => {
+                                const code = buildLoyaltyCardCode(c.id).toUpperCase();
+                                if (raw && (code === raw || c.id.toUpperCase() === raw)) {
+                                  return true;
+                                }
+                                if (
+                                  digits.length >= 7 &&
+                                  c.phone.replace(/\D/g, '').endsWith(digits.slice(-8))
+                                ) {
+                                  return true;
+                                }
+                                return false;
+                              });
+                              if (!match) {
+                                setError(
+                                  `No se encontró tarjeta de lealtad para "${qrScanInput.trim()}".`,
+                                );
+                                return;
+                              }
+                              setError(null);
+                              setSelectedCustomerId(match.id);
+                              setQrScanInput('');
+                              const baseBal = getOrderBalanceCents(selectedOrder);
+                              if (match.autoDiscountPercent && match.autoDiscountPercent > 0) {
+                                const discCents = Math.round(
+                                  (baseBal * match.autoDiscountPercent) / 100,
+                                );
+                                const netCents = Math.max(0, baseBal - discCents);
+                                setExtraDiscountMxn(centsToInput(discCents));
+                                setPaymentLines([
+                                  {
+                                    id: `line-${Date.now()}`,
+                                    method: paymentLines[0]?.method ?? 'efectivo',
+                                    amountMxn: centsToInput(netCents),
+                                    tenderedMxn: centsToInput(netCents),
+                                    tipMxn: paymentLines[0]?.tipMxn ?? '0.00',
+                                    externalReference: paymentLines[0]?.externalReference ?? '',
+                                  },
+                                ]);
+                              }
+                              setNotice(
+                                `Tarjeta QR escaneada: ${match.name} (${buildLoyaltyCardCode(match.id)} · ${match.pointsBalance} pts).`,
+                              );
+                            }}
+                            disabled={!qrScanInput.trim()}
+                            className="h-8 rounded-lg bg-[#134B9A] px-2.5 text-[11px] font-bold text-white disabled:opacity-50"
+                          >
+                            Leer QR
+                          </button>
+                        </div>
                       </div>
 
                       {/* Cierre parcial por productos específicos */}
