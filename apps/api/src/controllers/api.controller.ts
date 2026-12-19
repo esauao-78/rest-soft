@@ -32,6 +32,7 @@ import type {
   OrderChannel,
   SalesChannel,
   SessionContext,
+  UserViewKey,
 } from '@mesa-norte/contracts';
 import {
   AiWhatsappService,
@@ -836,7 +837,14 @@ export class ApiController {
   @Post('team/invitations')
   createInvitation(
     @Headers('authorization') authHeader: string | undefined,
-    @Body() body: { email?: string; role?: MembershipRole; branchIds?: string[] },
+    @Body()
+    body: {
+      email?: string;
+      fullName?: string;
+      role?: MembershipRole;
+      branchIds?: string[];
+      allowedViews?: UserViewKey[];
+    },
     @Req() req: RequestWithId,
   ) {
     const session = this.requireSession(authHeader);
@@ -854,14 +862,41 @@ export class ApiController {
     const invitation = this.store.createInvitation({
       organizationId: session.organization.id,
       email: body.email,
+      fullName: body.fullName,
       role,
       branchIds,
+      allowedViews: body.allowedViews,
       actor: this.toActor(session),
     });
 
     return {
       requestId: req.requestId ?? 'req-invite',
       invitation,
+    };
+  }
+
+  @Delete('team/members/:membershipId')
+  deleteMember(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('membershipId') membershipId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+
+    const res = this.store.deleteMember({
+      organizationId: session.organization.id,
+      membershipId,
+      actor: this.toActor(session),
+    });
+
+    if (!res.ok) {
+      throw new ForbiddenException(res.error ?? 'No se pudo eliminar el usuario.');
+    }
+
+    return {
+      requestId: req.requestId ?? 'req-delete-member',
+      deleted: true,
     };
   }
 

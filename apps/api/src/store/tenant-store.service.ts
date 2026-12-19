@@ -1139,8 +1139,10 @@ export class TenantStoreService {
   createInvitation(params: {
     organizationId: string;
     email: string;
+    fullName?: string;
     role: MembershipRole;
     branchIds: string[];
+    allowedViews?: UserViewKey[];
     actor: { userId: string; fullName: string };
   }): InvitationRecord {
     const validBranchIds = this.db.branches
@@ -1150,6 +1152,20 @@ export class TenantStoreService {
           params.branchIds.includes(b.id),
       )
       .map((b) => b.id);
+
+    const sanitizedViews = Array.isArray(params.allowedViews)
+      ? Array.from(
+          new Set(
+            params.allowedViews.filter((v): v is UserViewKey =>
+              (ALL_USER_VIEWS as readonly string[]).includes(v),
+            ),
+          ),
+        )
+      : [];
+    const resolvedViews =
+      sanitizedViews.length > 0
+        ? sanitizedViews
+        : resolveMemberAllowedViews(params.role);
 
     const invitation: InvitationRecord = {
       id: `inv-${Date.now().toString(36)}`,
@@ -1164,7 +1180,9 @@ export class TenantStoreService {
 
     this.db.invitations.unshift(invitation);
 
-    // Crear de inmediato la membresía del colaborador para configurar PIN y permisos de pantallas al instante
+    // Crear o actualizar de inmediato la membresía del colaborador para configurar PIN y permisos de pantallas al instante
+    const displayName =
+      params.fullName?.trim() || invitation.email.split('@')[0] || 'Colaborador';
     const existingMember = this.db.memberships.find(
       (m) =>
         m.organizationId === params.organizationId &&
@@ -1173,12 +1191,11 @@ export class TenantStoreService {
     if (!existingMember) {
       const stamp = Date.now().toString(36);
       const userId = `usr-inv-${stamp}`;
-      const fallbackName = invitation.email.split('@')[0] || 'Colaborador';
       if (!this.db.users.some((u) => u.email.toLowerCase() === invitation.email)) {
         this.db.users.push({
           id: userId,
           email: invitation.email,
-          fullName: fallbackName,
+          fullName: displayName,
         });
       }
       this.db.memberships.push({
@@ -1186,14 +1203,23 @@ export class TenantStoreService {
         userId,
         organizationId: params.organizationId,
         email: invitation.email,
-        fullName: fallbackName,
+        fullName: displayName,
         role: params.role,
         branchIds: validBranchIds,
         status: 'active',
         pinCode: null,
-        allowedViews: resolveMemberAllowedViews(params.role),
+        allowedViews: resolvedViews,
         revokedAt: null,
       });
+    } else if (existingMember.role !== 'owner') {
+      existingMember.role = params.role;
+      existingMember.branchIds = validBranchIds;
+      existingMember.allowedViews = resolvedViews;
+      existingMember.status = 'active';
+      existingMember.revokedAt = null;
+      if (params.fullName?.trim()) {
+        existingMember.fullName = params.fullName.trim();
+      }
     }
 
     this.appendAudit({
@@ -1204,10 +1230,52 @@ export class TenantStoreService {
       action: 'invitation.created',
       targetType: 'invitation',
       targetId: invitation.id,
-      reason: `Invitación a ${invitation.email} con rol ${invitation.role}`,
+      reason: `Invitación a ${invitation.email} con rol ${invitation.role} (${resolvedViews.length} pantalla(s))`,
     });
     this.saveToDisk(this.db);
     return invitation;
+  }
+
+  deleteMember(params: {
+    organizationId: string;
+    membershipId: string;
+    actor: { userId: string; fullName: string };
+  }): { ok: boolean; error?: string } {
+    const idx = this.db.memberships.findIndex(
+      (m) =>
+        m.organizationId === params.organizationId &&
+        m.membershipId === params.membershipId,
+    );
+    if (idx === -1) {
+      return { ok: false, error: 'Miembro no encontrado en tu empresa.' };
+    }
+    const target = this.db.memberships[idx]!;
+    if (target.role === 'owner') {
+      return { ok: false, error: 'No se puede eliminar al dueño de la empresa.' };
+    }
+
+    this.db.memberships.splice(idx, 1);
+    const normalizedEmail = target.email.toLowerCase();
+    this.db.invitations = this.db.invitations.filter(
+      (inv) =>
+        !(
+          inv.organizationId === params.organizationId &&
+          inv.email.toLowerCase() === normalizedEmail
+        ),
+    );
+
+    this.appendAudit({
+      organizationId: params.organizationId,
+      branchId: target.branchIds[0] ?? null,
+      actorUserId: params.actor.userId,
+      actorName: params.actor.fullName,
+      action: 'membership.deleted',
+      targetType: 'membership',
+      targetId: target.membershipId,
+      reason: `Usuario eliminado permanentemente: ${target.fullName} (${target.email})`,
+    });
+    this.saveToDisk(this.db);
+    return { ok: true };
   }
 
   setMembershipStatus(params: {

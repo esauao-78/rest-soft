@@ -301,14 +301,25 @@ export const apiClient = {
 
   createInvitation(payload: {
     email: string;
+    fullName?: string;
     role: MembershipRole;
     branchIds: string[];
+    allowedViews?: UserViewKey[];
   }) {
     return apiFetch<{ requestId: string; invitation: InvitationRecord }>(
       '/team/invitations',
       {
         method: 'POST',
         body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  deleteMember(membershipId: string) {
+    return apiFetch<{ requestId: string; deleted: boolean }>(
+      `/team/members/${encodeURIComponent(membershipId)}`,
+      {
+        method: 'DELETE',
       },
     );
   },

@@ -9,6 +9,7 @@ import {
   MailPlus,
   RotateCcw,
   ShieldCheck,
+  Trash2,
   UserX,
 } from 'lucide-react';
 import {
@@ -38,14 +39,19 @@ export default function EquipoAccesosPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   // Formulario de invitación
+  const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<MembershipRole>('waiter');
+  const [inviteViews, setInviteViews] = useState<UserViewKey[]>([
+    ...DEFAULT_VIEWS_BY_ROLE.waiter,
+  ]);
   const [inviteBranchIds, setInviteBranchIds] = useState<string[]>([]);
   const [pinDrafts, setPinDrafts] = useState<Record<string, string>>({});
   const [savingPinId, setSavingPinId] = useState<string | null>(null);
   const [viewsDrafts, setViewsDrafts] = useState<Record<string, UserViewKey[]>>({});
   const [editingViewsId, setEditingViewsId] = useState<string | null>(null);
   const [savingViewsId, setSavingViewsId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -95,17 +101,45 @@ export default function EquipoAccesosPage() {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    if (inviteViews.length === 0) {
+      setError('Selecciona al menos una pantalla visible para el colaborador.');
+      return;
+    }
     try {
       await apiClient.createInvitation({
         email: inviteEmail,
+        fullName: inviteName.trim() || undefined,
         role: inviteRole,
         branchIds: inviteBranchIds,
+        allowedViews: inviteViews,
       });
+      setInviteName('');
       setInviteEmail('');
-      setNotice('Invitación registrada y auditada correctamente.');
+      setNotice(
+        `Colaborador agregado con ${inviteViews.length} pantalla(s) autorizadas. Ya aparece en "Miembros de la empresa".`,
+      );
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo enviar invitación.');
+    }
+  };
+
+  const handleDeleteMember = async (member: MemberRecord) => {
+    const confirmed = window.confirm(
+      `¿Eliminar permanentemente a ${member.fullName} (${member.email})? Perderá todo acceso a la empresa.`,
+    );
+    if (!confirmed) return;
+    setError(null);
+    setNotice(null);
+    setDeletingId(member.membershipId);
+    try {
+      await apiClient.deleteMember(member.membershipId);
+      setNotice(`Usuario ${member.fullName} eliminado correctamente.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar el usuario.');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -335,6 +369,20 @@ export default function EquipoAccesosPage() {
                             )}
                           </button>
                         )}
+
+                        {member.role !== 'owner' && (
+                          <button
+                            type="button"
+                            disabled={deletingId === member.membershipId}
+                            onClick={() => void handleDeleteMember(member)}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#F5B5B5] bg-white px-3 py-2 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF2F2] disabled:opacity-50"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            <span>
+                              {deletingId === member.membershipId ? 'Eliminando...' : 'Eliminar'}
+                            </span>
+                          </button>
+                        )}
                       </div>
 
                       {editingViewsId === member.membershipId && member.role !== 'owner' && (
@@ -442,37 +490,114 @@ export default function EquipoAccesosPage() {
 
               <form
                 onSubmit={(e) => void handleInvite(e)}
-                className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3"
+                className="mt-4 space-y-4"
               >
-                <input
-                  type="email"
-                  required
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="correo@restaurante.mx"
-                  aria-label="Correo del colaborador a invitar"
-                  className="h-11 rounded-xl border border-[#DFE5E8] px-3 text-sm"
-                />
-                <select
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as MembershipRole)}
-                  aria-label="Rol del colaborador"
-                  className="h-11 rounded-xl border border-[#DFE5E8] px-3 text-sm"
-                >
-                  <option value="waiter">Mesero</option>
-                  <option value="cashier">Cajero</option>
-                  <option value="kitchen">Chef / Cocina / Barra</option>
-                  <option value="inventory">Almacén</option>
-                  <option value="accounting">Contabilidad</option>
-                  <option value="delivery">Repartidor</option>
-                  <option value="manager">Gerente</option>
-                </select>
-                <button
-                  type="submit"
-                  className="min-h-[44px] rounded-xl bg-[#BD400D] px-4 py-2 text-sm font-bold text-white hover:bg-[#9F350A]"
-                >
-                  Enviar invitación
-                </button>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                  <input
+                    type="text"
+                    value={inviteName}
+                    onChange={(e) => setInviteName(e.target.value)}
+                    placeholder="Nombre (ej. Juan Pérez)"
+                    aria-label="Nombre del colaborador"
+                    className="h-11 rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                  />
+                  <input
+                    type="email"
+                    required
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    placeholder="correo@restaurante.mx"
+                    aria-label="Correo del colaborador a invitar"
+                    className="h-11 rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                  />
+                  <select
+                    value={inviteRole}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as MembershipRole;
+                      setInviteRole(nextRole);
+                      setInviteViews([...DEFAULT_VIEWS_BY_ROLE[nextRole]]);
+                    }}
+                    aria-label="Rol del colaborador"
+                    className="h-11 rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                  >
+                    <option value="waiter">Mesero</option>
+                    <option value="cashier">Cajero</option>
+                    <option value="kitchen">Chef / Cocina / Barra</option>
+                    <option value="inventory">Almacén</option>
+                    <option value="accounting">Contabilidad</option>
+                    <option value="delivery">Repartidor</option>
+                    <option value="manager">Gerente</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="min-h-[44px] rounded-xl bg-[#BD400D] px-4 py-2 text-sm font-bold text-white hover:bg-[#9F350A]"
+                  >
+                    Agregar colaborador
+                  </button>
+                </div>
+
+                {/* Permisos de pantallas visibles configurables por rol antes de guardar */}
+                <div className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5">
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#162A32]">
+                      Pantallas visibles para el rol «{ROLE_LABELS[inviteRole]}» ({inviteViews.length} seleccionadas):
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInviteViews([...DEFAULT_VIEWS_BY_ROLE[inviteRole]])
+                        }
+                        className="rounded-md border border-[#DFE5E8] bg-white px-2 py-1 text-[11px] font-bold text-[#103D40] hover:bg-[#EBF4F4]"
+                      >
+                        Restablecer rol
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInviteViews([...ALL_USER_VIEWS])}
+                        className="rounded-md border border-[#DFE5E8] bg-white px-2 py-1 text-[11px] font-bold text-[#103D40] hover:bg-[#EBF4F4]"
+                      >
+                        Marcar todas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInviteViews([])}
+                        className="rounded-md border border-[#DFE5E8] bg-white px-2 py-1 text-[11px] font-bold text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                      >
+                        Limpiar
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4">
+                    {ALL_USER_VIEWS.map((viewKey) => {
+                      const checked = inviteViews.includes(viewKey);
+                      return (
+                        <label
+                          key={viewKey}
+                          className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold ${
+                            checked
+                              ? 'border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                              : 'border-[#DFE5E8] bg-white text-[#48606A]'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setInviteViews((prev) =>
+                                prev.includes(viewKey)
+                                  ? prev.filter((k) => k !== viewKey)
+                                  : [...prev, viewKey],
+                              )
+                            }
+                            className="accent-[#103D40]"
+                          />
+                          <span>{USER_VIEW_LABELS[viewKey]}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
               </form>
 
               {invitations.length > 0 && (
