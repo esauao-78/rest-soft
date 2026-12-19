@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import {
   ALL_USER_VIEWS,
   evaluateProductSelection,
+  resolveMemberAllowedViews,
   resolveProductBasePriceCents,
   type AuditLogEntry,
   type BranchOperationalConfig,
@@ -168,11 +169,53 @@ export class TenantStoreService {
   }
 
   ensureClerkMembership(email: string, fullName: string) {
-    const existing = this.findMembershipByEmail(email);
-    if (existing) return existing;
-
     const cleanEmail = email.trim().toLowerCase();
     const displayName = fullName.trim() || cleanEmail.split('@')[0] || 'Administrador';
+    const existing = this.findMembershipByEmail(cleanEmail);
+    if (existing) {
+      if (existing.fullName === cleanEmail.split('@')[0] && fullName.trim()) {
+        existing.fullName = fullName.trim();
+        this.saveToDisk(this.db);
+      }
+      return existing;
+    }
+
+    // Si el usuario tiene una invitación pendiente a un restaurante, unirlo a esa empresa
+    const pendingInv = this.db.invitations.find(
+      (i) => i.email.toLowerCase() === cleanEmail && i.status === 'pending',
+    );
+    if (pendingInv) {
+      const stamp = Date.now().toString(36);
+      const userId = `usr-clerk-${stamp}`;
+      this.db.users.push({ id: userId, email: cleanEmail, fullName: displayName });
+      const invitedMember = {
+        membershipId: `mem-inv-${stamp}`,
+        userId,
+        organizationId: pendingInv.organizationId,
+        email: cleanEmail,
+        fullName: displayName,
+        role: pendingInv.role,
+        branchIds: pendingInv.branchIds,
+        status: 'active' as const,
+        pinCode: null,
+        allowedViews: resolveMemberAllowedViews(pendingInv.role),
+        revokedAt: null,
+      };
+      this.db.memberships.push(invitedMember);
+      pendingInv.status = 'accepted';
+      this.persistAndAudit({
+        organizationId: pendingInv.organizationId,
+        branchId: pendingInv.branchIds[0] ?? null,
+        actorUserId: userId,
+        actorName: displayName,
+        action: 'invitation.accepted_via_clerk',
+        targetType: 'membership',
+        targetId: invitedMember.membershipId,
+        reason: `Colaborador ${cleanEmail} aceptó invitación vía Clerk con rol ${pendingInv.role}`,
+      });
+      return invitedMember;
+    }
+
     const stamp = Date.now().toString(36);
     const slugBase =
       displayName
@@ -1120,6 +1163,39 @@ export class TenantStoreService {
     };
 
     this.db.invitations.unshift(invitation);
+
+    // Crear de inmediato la membresía del colaborador para configurar PIN y permisos de pantallas al instante
+    const existingMember = this.db.memberships.find(
+      (m) =>
+        m.organizationId === params.organizationId &&
+        m.email.toLowerCase() === invitation.email,
+    );
+    if (!existingMember) {
+      const stamp = Date.now().toString(36);
+      const userId = `usr-inv-${stamp}`;
+      const fallbackName = invitation.email.split('@')[0] || 'Colaborador';
+      if (!this.db.users.some((u) => u.email.toLowerCase() === invitation.email)) {
+        this.db.users.push({
+          id: userId,
+          email: invitation.email,
+          fullName: fallbackName,
+        });
+      }
+      this.db.memberships.push({
+        membershipId: `mem-inv-${stamp}`,
+        userId,
+        organizationId: params.organizationId,
+        email: invitation.email,
+        fullName: fallbackName,
+        role: params.role,
+        branchIds: validBranchIds,
+        status: 'active',
+        pinCode: null,
+        allowedViews: resolveMemberAllowedViews(params.role),
+        revokedAt: null,
+      });
+    }
+
     this.appendAudit({
       organizationId: params.organizationId,
       branchId: validBranchIds[0] ?? null,
