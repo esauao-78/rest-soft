@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, QrCode, Receipt } from 'lucide-react';
+import { AlertCircle, CheckCircle2, QrCode, Receipt, UtensilsCrossed } from 'lucide-react';
 import { formatMxn, type CatalogProduct, type TableQrSession } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
 
@@ -128,10 +128,26 @@ export default function CartaQrMesaPage() {
                   key={p.id}
                   className="flex items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-white p-3.5"
                 >
-                  <div>
-                    <div className="text-sm font-bold">{p.name}</div>
-                    <div className="font-mono text-xs text-[#103D40]">
-                      {formatMxn(p.basePriceCents)}
+                  <div className="flex items-center gap-3">
+                    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#EEF4F4]">
+                      {p.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={p.imageUrl}
+                          alt={p.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-[#48606A]/70">
+                          <UtensilsCrossed className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold">{p.name}</div>
+                      <div className="font-mono text-xs text-[#103D40]">
+                        {formatMxn(p.basePriceCents)}
+                      </div>
                     </div>
                   </div>
                   <button

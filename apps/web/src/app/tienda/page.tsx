@@ -5,11 +5,13 @@ import Link from 'next/link';
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   MapPin,
   Search,
   ShoppingBag,
   Store,
   Truck,
+  UtensilsCrossed,
 } from 'lucide-react';
 import {
   ELABORATION_LABELS,
@@ -237,45 +239,67 @@ export default function TiendaPublicaPage() {
                   return (
                     <div
                       key={p.id}
-                      className="flex flex-col justify-between rounded-xl border border-[#DFE5E8] bg-white p-4"
+                      className="flex flex-col justify-between overflow-hidden rounded-xl border border-[#DFE5E8] bg-white shadow-2xs"
                     >
-                      <div>
-                        <h3 className="text-sm font-extrabold text-[#162A32]">{p.name}</h3>
-                        <p className="mt-1 text-xs text-[#48606A]">{p.description}</p>
+                      <div className="relative h-36 w-full bg-gradient-to-br from-[#EEF4F4] to-[#DCE8E8]">
+                        {p.imageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={p.imageUrl}
+                            alt={p.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[#48606A]/70">
+                            <UtensilsCrossed className="h-7 w-7" aria-hidden="true" />
+                            <span className="text-[11px] font-semibold">Sin imagen</span>
+                          </div>
+                        )}
+                        {p.prepTimeMinutes && p.prepTimeMinutes > 0 ? (
+                          <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[#103D40] shadow-xs backdrop-blur-xs">
+                            <Clock className="h-3 w-3" aria-hidden="true" />~{p.prepTimeMinutes} min
+                          </span>
+                        ) : null}
                       </div>
-                      <div className="mt-3 flex items-center justify-between">
-                        <span className="font-mono text-sm font-extrabold text-[#103D40]">
-                          {formatMxn(p.basePriceCents)}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {qty > 0 && (
+                      <div className="flex flex-1 flex-col justify-between p-4">
+                        <div>
+                          <h3 className="text-sm font-extrabold text-[#162A32]">{p.name}</h3>
+                          <p className="mt-1 text-xs text-[#48606A]">{p.description}</p>
+                        </div>
+                        <div className="mt-3 flex items-center justify-between">
+                          <span className="font-mono text-sm font-extrabold text-[#103D40]">
+                            {formatMxn(p.basePriceCents)}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {qty > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCart((prev) => ({
+                                    ...prev,
+                                    [p.id]: Math.max(0, (prev[p.id] ?? 0) - 1),
+                                  }))
+                                }
+                                className="h-8 w-8 rounded-lg border border-[#DFE5E8] font-bold"
+                              >
+                                -
+                              </button>
+                            )}
+                            {qty > 0 && (
+                              <span className="w-6 text-center font-mono text-xs font-bold">
+                                {qty}
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() =>
-                                setCart((prev) => ({
-                                  ...prev,
-                                  [p.id]: Math.max(0, (prev[p.id] ?? 0) - 1),
-                                }))
+                                setCart((prev) => ({ ...prev, [p.id]: (prev[p.id] ?? 0) + 1 }))
                               }
-                              className="h-8 w-8 rounded-lg border border-[#DFE5E8] font-bold"
+                              className="h-8 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white"
                             >
-                              -
+                              + Agregar
                             </button>
-                          )}
-                          {qty > 0 && (
-                            <span className="w-6 text-center font-mono text-xs font-bold">
-                              {qty}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCart((prev) => ({ ...prev, [p.id]: (prev[p.id] ?? 0) + 1 }))
-                            }
-                            className="h-8 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white"
-                          >
-                            + Agregar
-                          </button>
+                          </div>
                         </div>
                       </div>
                     </div>
