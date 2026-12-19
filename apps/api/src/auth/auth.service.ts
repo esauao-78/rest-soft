@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import { createClerkClient, verifyToken as verifyClerkJwt } from '@clerk/backend';
-import type { SessionContext } from '@mesa-norte/contracts';
+import { resolveMemberAllowedViews, type SessionContext } from '@mesa-norte/contracts';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 interface TokenPayload {
@@ -194,6 +194,7 @@ export class AuthService {
       organization: org,
       role: membership.role,
       allowedBranches,
+      allowedViews: resolveMemberAllowedViews(membership.role, membership.allowedViews),
       onboardingCompleted: Boolean(onboarding.completedAt),
     };
   }

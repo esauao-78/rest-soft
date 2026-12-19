@@ -4,7 +4,28 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, Building2, FlaskConical, ShieldAlert } from 'lucide-react';
-import type { FloorState, SessionContext } from '@mesa-norte/contracts';
+import {
+  resolveMemberAllowedViews,
+  type FloorState,
+  type SessionContext,
+  type UserViewKey,
+} from '@mesa-norte/contracts';
+
+const VIEW_TO_ROUTE: Record<UserViewKey, string> = {
+  mesas: '/operacion/mesas',
+  pedidos: '/operacion/pedidos',
+  cocina: '/operacion/cocina',
+  caja: '/operacion/caja',
+  impresion: '/operacion/impresion',
+  clientes: '/operacion/clientes',
+  tienda: '/operacion/reparto',
+  whatsapp: '/operacion/whatsapp-ia',
+  productos: '/administracion/productos',
+  inventario: '/administracion/inventario',
+  finanzas: '/administracion/finanzas',
+  pagos_cfdi: '/administracion/pagos-cfdi',
+  configuracion: '/configuracion/equipo',
+};
 import {
   apiClient,
   ApiClientError,
@@ -70,6 +91,11 @@ export function AuthenticatedFloorShell() {
       .then(async (res) => {
         if (!active) return;
         setSession(res.session);
+        const views = resolveMemberAllowedViews(res.session.role, res.session.allowedViews);
+        if (!views.includes('mesas') && views[0]) {
+          router.replace(VIEW_TO_ROUTE[views[0]] ?? '/operacion/cocina');
+          return;
+        }
         const storedBranch = getStoredBranchId();
         const validStored = res.session.allowedBranches.find(
           (b) => b.id === storedBranch,

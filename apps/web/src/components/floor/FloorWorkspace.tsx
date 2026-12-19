@@ -42,7 +42,9 @@ import {
   ROLE_LABELS,
   calculateOrderTotalCents,
   formatMxn,
+  resolveMemberAllowedViews,
   type AppliedBenefit,
+  type UserViewKey,
   type AreaId,
   type DiningTable,
   type FloorDataSource,
@@ -111,6 +113,22 @@ export function FloorWorkspace({
   const isAuthenticated = Boolean(authSession);
   const canManageAdmin =
     authSession?.role === 'owner' || authSession?.role === 'manager';
+  const allowedViews = useMemo(
+    () =>
+      authSession
+        ? resolveMemberAllowedViews(authSession.role, authSession.allowedViews)
+        : [],
+    [authSession],
+  );
+  const canView = useCallback(
+    (key: UserViewKey) => !isAuthenticated || allowedViews.includes(key),
+    [isAuthenticated, allowedViews],
+  );
+  const hasAnyAdminView =
+    canView('productos') ||
+    canView('inventario') ||
+    canView('finanzas') ||
+    canView('pagos_cfdi');
 
   const [floorState, setFloorState] = useState<FloorState | null>(
     initialFloorState ?? null,
@@ -855,111 +873,125 @@ export function FloorWorkspace({
                 </button>
                 {isAuthenticated && (
                   <>
-                    <Link
-                      href="/operacion/pedidos"
-                      title="Pedidos y comandas (Mostrador, Express, Domicilio)"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <ReceiptText
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Pedidos y comandas</span>}
-                    </Link>
-                    <Link
-                      href="/operacion/cocina"
-                      title="Monitor de cocina KDS"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <ChefHat
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Cocina KDS</span>}
-                    </Link>
-                    <Link
-                      href="/operacion/caja"
-                      title="Caja y control de ventas"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <Wallet
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Caja y ventas</span>}
-                    </Link>
-                    <Link
-                      href="/operacion/impresion"
-                      title="Impresión ESC/POS y contingencia offline"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <Printer
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Impresión y contingencia</span>}
-                    </Link>
-                    <Link
-                      href="/operacion/clientes"
-                      title="Clientes, fidelización y reservas"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <Users
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Clientes y reservas</span>}
-                    </Link>
-                    <Link
-                      href="/operacion/reparto"
-                      title="Tienda en línea, carta QR y reparto"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <QrCode
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Tienda, QR y reparto</span>}
-                    </Link>
-                    <Link
-                      href="/operacion/whatsapp-ia"
-                      title="WhatsApp y agentes de IA"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <MessageSquare
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>WhatsApp e IA</span>}
-                    </Link>
+                    {canView('pedidos') && (
+                      <Link
+                        href="/operacion/pedidos"
+                        title="Pedidos y comandas (Mostrador, Express, Domicilio)"
+                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                          sidebarCollapsed ? 'justify-center px-0' : ''
+                        }`}
+                      >
+                        <ReceiptText
+                          className="h-5 w-5 shrink-0 text-[#48606A]"
+                          aria-hidden="true"
+                        />
+                        {!sidebarCollapsed && <span>Pedidos y comandas</span>}
+                      </Link>
+                    )}
+                    {canView('cocina') && (
+                      <Link
+                        href="/operacion/cocina"
+                        title="Monitor de cocina KDS"
+                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                          sidebarCollapsed ? 'justify-center px-0' : ''
+                        }`}
+                      >
+                        <ChefHat
+                          className="h-5 w-5 shrink-0 text-[#48606A]"
+                          aria-hidden="true"
+                        />
+                        {!sidebarCollapsed && <span>Cocina KDS</span>}
+                      </Link>
+                    )}
+                    {canView('caja') && (
+                      <Link
+                        href="/operacion/caja"
+                        title="Caja y control de ventas"
+                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                          sidebarCollapsed ? 'justify-center px-0' : ''
+                        }`}
+                      >
+                        <Wallet
+                          className="h-5 w-5 shrink-0 text-[#48606A]"
+                          aria-hidden="true"
+                        />
+                        {!sidebarCollapsed && <span>Caja y ventas</span>}
+                      </Link>
+                    )}
+                    {canView('impresion') && (
+                      <Link
+                        href="/operacion/impresion"
+                        title="Impresión ESC/POS y contingencia offline"
+                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                          sidebarCollapsed ? 'justify-center px-0' : ''
+                        }`}
+                      >
+                        <Printer
+                          className="h-5 w-5 shrink-0 text-[#48606A]"
+                          aria-hidden="true"
+                        />
+                        {!sidebarCollapsed && <span>Impresión y contingencia</span>}
+                      </Link>
+                    )}
+                    {canView('clientes') && (
+                      <Link
+                        href="/operacion/clientes"
+                        title="Clientes, fidelización y reservas"
+                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                          sidebarCollapsed ? 'justify-center px-0' : ''
+                        }`}
+                      >
+                        <Users
+                          className="h-5 w-5 shrink-0 text-[#48606A]"
+                          aria-hidden="true"
+                        />
+                        {!sidebarCollapsed && <span>Clientes y reservas</span>}
+                      </Link>
+                    )}
+                    {canView('tienda') && (
+                      <Link
+                        href="/operacion/reparto"
+                        title="Tienda en línea, carta QR y reparto"
+                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                          sidebarCollapsed ? 'justify-center px-0' : ''
+                        }`}
+                      >
+                        <QrCode
+                          className="h-5 w-5 shrink-0 text-[#48606A]"
+                          aria-hidden="true"
+                        />
+                        {!sidebarCollapsed && <span>Tienda, QR y reparto</span>}
+                      </Link>
+                    )}
+                    {canView('whatsapp') && (
+                      <Link
+                        href="/operacion/whatsapp-ia"
+                        title="WhatsApp y agentes de IA"
+                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                          sidebarCollapsed ? 'justify-center px-0' : ''
+                        }`}
+                      >
+                        <MessageSquare
+                          className="h-5 w-5 shrink-0 text-[#48606A]"
+                          aria-hidden="true"
+                        />
+                        {!sidebarCollapsed && <span>WhatsApp e IA</span>}
+                      </Link>
+                    )}
                   </>
                 )}
               </nav>
             </div>
 
-            {isAuthenticated && canManageAdmin && (
-              <>
-                <div>
-                  {!sidebarCollapsed && (
-                    <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
-                      Administración
-                    </div>
-                  )}
-                  <nav aria-label="Administración habilitada" className="space-y-1">
+            {isAuthenticated && hasAnyAdminView && (
+              <div>
+                {!sidebarCollapsed && (
+                  <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
+                    Administración
+                  </div>
+                )}
+                <nav aria-label="Administración habilitada" className="space-y-1">
+                  {canView('productos') && (
                     <Link
                       href="/administracion/productos"
                       title="Productos y catálogo"
@@ -973,6 +1005,8 @@ export function FloorWorkspace({
                       />
                       {!sidebarCollapsed && <span>Productos</span>}
                     </Link>
+                  )}
+                  {canView('inventario') && (
                     <Link
                       href="/administracion/inventario"
                       title="Recetas, proveedores e inventario"
@@ -986,6 +1020,8 @@ export function FloorWorkspace({
                       />
                       {!sidebarCollapsed && <span>Inventario y recetas</span>}
                     </Link>
+                  )}
+                  {canView('finanzas') && (
                     <Link
                       href="/administracion/finanzas"
                       title="Gastos, finanzas y reportes"
@@ -999,6 +1035,8 @@ export function FloorWorkspace({
                       />
                       {!sidebarCollapsed && <span>Finanzas y reportes</span>}
                     </Link>
+                  )}
+                  {canView('pagos_cfdi') && (
                     <Link
                       href="/administracion/pagos-cfdi"
                       title="Pagos Mercado Pago y CFDI 4.0"
@@ -1012,9 +1050,13 @@ export function FloorWorkspace({
                       />
                       {!sidebarCollapsed && <span>Pagos y CFDI</span>}
                     </Link>
-                  </nav>
-                </div>
+                  )}
+                </nav>
+              </div>
+            )}
 
+            {isAuthenticated && canView('configuracion') && (
+              <>
                 <div>
                   {!sidebarCollapsed && (
                     <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">

@@ -97,6 +97,7 @@ import type {
   SupplierRecord,
   TableQrSession,
   TestAccountSummary,
+  UserViewKey,
   WaiterNotification,
   WhatsAppBotConfig,
   WhatsAppConversation,
@@ -499,6 +500,16 @@ export const apiClient = {
       {
         method: 'PATCH',
         body: JSON.stringify({ pinCode }),
+      },
+    );
+  },
+
+  updateMemberViews(membershipId: string, allowedViews: UserViewKey[]) {
+    return apiFetch<{ requestId: string; member: MemberRecord }>(
+      `/team/members/${encodeURIComponent(membershipId)}/views`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ allowedViews }),
       },
     );
   },

@@ -12,13 +12,18 @@ import {
   UserX,
 } from 'lucide-react';
 import {
+  ALL_USER_VIEWS,
+  DEFAULT_VIEWS_BY_ROLE,
   ROLE_LABELS,
+  USER_VIEW_LABELS,
+  resolveMemberAllowedViews,
   type AuditLogEntry,
   type BranchSummary,
   type InvitationRecord,
   type MemberRecord,
   type MembershipRole,
   type OrganizationSummary,
+  type UserViewKey,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 
@@ -38,6 +43,9 @@ export default function EquipoAccesosPage() {
   const [inviteBranchIds, setInviteBranchIds] = useState<string[]>([]);
   const [pinDrafts, setPinDrafts] = useState<Record<string, string>>({});
   const [savingPinId, setSavingPinId] = useState<string | null>(null);
+  const [viewsDrafts, setViewsDrafts] = useState<Record<string, UserViewKey[]>>({});
+  const [editingViewsId, setEditingViewsId] = useState<string | null>(null);
+  const [savingViewsId, setSavingViewsId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -53,6 +61,14 @@ export default function EquipoAccesosPage() {
       setPinDrafts(
         Object.fromEntries(
           teamRes.members.map((m) => [m.membershipId, m.pinCode ?? '']),
+        ),
+      );
+      setViewsDrafts(
+        Object.fromEntries(
+          teamRes.members.map((m) => [
+            m.membershipId,
+            resolveMemberAllowedViews(m.role, m.allowedViews),
+          ]),
         ),
       );
       setInvitations(teamRes.invitations);
@@ -110,6 +126,25 @@ export default function EquipoAccesosPage() {
       setError(err instanceof Error ? err.message : 'No se pudo guardar el PIN.');
     } finally {
       setSavingPinId(null);
+    }
+  };
+
+  const handleSaveViews = async (member: MemberRecord) => {
+    setError(null);
+    setNotice(null);
+    setSavingViewsId(member.membershipId);
+    try {
+      const selected = viewsDrafts[member.membershipId] ?? [];
+      await apiClient.updateMemberViews(member.membershipId, selected);
+      setEditingViewsId(null);
+      setNotice(
+        `Permisos de pantallas actualizados para ${member.fullName} (${selected.length} pantalla(s) visibles).`,
+      );
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron guardar los permisos.');
+    } finally {
+      setSavingViewsId(null);
     }
   };
 
@@ -262,6 +297,24 @@ export default function EquipoAccesosPage() {
                         {member.role !== 'owner' && (
                           <button
                             type="button"
+                            onClick={() =>
+                              setEditingViewsId((prev) =>
+                                prev === member.membershipId ? null : member.membershipId,
+                              )
+                            }
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#103D40] bg-white px-3 py-2 text-xs font-bold text-[#103D40] hover:bg-[#EBF4F4]"
+                          >
+                            <span>
+                              {editingViewsId === member.membershipId
+                                ? 'Cerrar permisos'
+                                : `Permisos (${(viewsDrafts[member.membershipId] ?? []).length})`}
+                            </span>
+                          </button>
+                        )}
+
+                        {member.role !== 'owner' && (
+                          <button
+                            type="button"
                             onClick={() => void handleToggleRevoke(member)}
                             className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold ${
                               member.status === 'active'
@@ -283,6 +336,97 @@ export default function EquipoAccesosPage() {
                           </button>
                         )}
                       </div>
+
+                      {editingViewsId === member.membershipId && member.role !== 'owner' && (
+                        <div className="mt-2 w-full space-y-2.5 rounded-xl border border-[#DFE5E8] bg-white p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-[#162A32]">
+                              Pantallas visibles para {member.fullName}:
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {(
+                                [
+                                  { label: 'Preset Mesero', views: DEFAULT_VIEWS_BY_ROLE.waiter },
+                                  { label: 'Preset Chef/Cocina', views: DEFAULT_VIEWS_BY_ROLE.kitchen },
+                                  { label: 'Preset Cajero', views: DEFAULT_VIEWS_BY_ROLE.cashier },
+                                  { label: 'Preset Almacén', views: DEFAULT_VIEWS_BY_ROLE.inventory },
+                                  { label: 'Todas', views: [...ALL_USER_VIEWS] },
+                                ] as const
+                              ).map((preset) => (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  onClick={() =>
+                                    setViewsDrafts((prev) => ({
+                                      ...prev,
+                                      [member.membershipId]: [...preset.views],
+                                    }))
+                                  }
+                                  className="rounded-md border border-[#DFE5E8] bg-[#F6F7F9] px-2 py-1 text-[10px] font-bold text-[#103D40] hover:bg-[#EBF4F4]"
+                                >
+                                  {preset.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4">
+                            {ALL_USER_VIEWS.map((viewKey) => {
+                              const selectedList = viewsDrafts[member.membershipId] ?? [];
+                              const checked = selectedList.includes(viewKey);
+                              return (
+                                <label
+                                  key={viewKey}
+                                  className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
+                                    checked
+                                      ? 'border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                                      : 'border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A]'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setViewsDrafts((prev) => {
+                                        const cur = prev[member.membershipId] ?? [];
+                                        const next = cur.includes(viewKey)
+                                          ? cur.filter((k) => k !== viewKey)
+                                          : [...cur, viewKey];
+                                        return { ...prev, [member.membershipId]: next };
+                                      })
+                                    }
+                                    className="accent-[#103D40]"
+                                  />
+                                  <span>{USER_VIEW_LABELS[viewKey]}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingViewsId(null)}
+                              className="h-8 rounded-lg border border-[#DFE5E8] px-3 text-xs font-semibold text-[#48606A]"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                savingViewsId === member.membershipId ||
+                                (viewsDrafts[member.membershipId] ?? []).length === 0
+                              }
+                              onClick={() => void handleSaveViews(member)}
+                              className="h-8 rounded-lg bg-[#BD400D] px-4 text-xs font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
+                            >
+                              {savingViewsId === member.membershipId
+                                ? 'Guardando...'
+                                : 'Guardar permisos'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </li>
                   );
                 })}
@@ -317,8 +461,11 @@ export default function EquipoAccesosPage() {
                 >
                   <option value="waiter">Mesero</option>
                   <option value="cashier">Cajero</option>
+                  <option value="kitchen">Chef / Cocina / Barra</option>
+                  <option value="inventory">Almacén</option>
+                  <option value="accounting">Contabilidad</option>
+                  <option value="delivery">Repartidor</option>
                   <option value="manager">Gerente</option>
-                  <option value="kitchen">Cocina</option>
                 </select>
                 <button
                   type="submit"

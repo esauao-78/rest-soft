@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  ALL_USER_VIEWS,
   evaluateProductSelection,
   resolveProductBasePriceCents,
   type AuditLogEntry,
@@ -21,6 +22,7 @@ import {
   type PersistedOrder,
   type SalesChannel,
   type TestAccountSummary,
+  type UserViewKey,
 } from '@mesa-norte/contracts';
 import { createSeedDatabase, type PersistedTenantDatabase } from './seed-data';
 import {
@@ -1321,6 +1323,46 @@ export class TenantStoreService {
       reason: cleanPin
         ? `PIN de autorización asignado a ${target.fullName}`
         : `PIN de autorización removido de ${target.fullName}`,
+    });
+    this.saveToDisk(this.db);
+    return target;
+  }
+
+  updateMemberViews(
+    organizationId: string,
+    membershipId: string,
+    allowedViews: UserViewKey[],
+    actor: { userId: string; fullName: string },
+  ): MemberRecord {
+    const target = this.db.memberships.find(
+      (m) => m.organizationId === organizationId && m.membershipId === membershipId,
+    );
+    if (!target) {
+      throw new Error('Miembro no encontrado en la organización.');
+    }
+    if (target.role === 'owner') {
+      throw new Error('El Dueño siempre mantiene acceso a todas las pantallas.');
+    }
+    const valid = Array.from(
+      new Set(
+        allowedViews.filter((v): v is UserViewKey =>
+          (ALL_USER_VIEWS as readonly string[]).includes(v),
+        ),
+      ),
+    );
+    if (valid.length === 0) {
+      throw new Error('Selecciona al menos una pantalla visible para el colaborador.');
+    }
+    target.allowedViews = valid;
+    this.appendAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'team.member_views_updated',
+      targetType: 'membership',
+      targetId: membershipId,
+      reason: `Permisos de pantallas actualizados para ${target.fullName}: ${valid.join(', ')}`,
     });
     this.saveToDisk(this.db);
     return target;

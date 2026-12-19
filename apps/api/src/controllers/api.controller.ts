@@ -980,6 +980,38 @@ export class ApiController {
     }
   }
 
+  @Patch('team/members/:membershipId/views')
+  updateMemberViews(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('membershipId') membershipId: string,
+    @Body() body: { allowedViews?: string[] },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+
+    if (!Array.isArray(body?.allowedViews)) {
+      throw new BadRequestException('Envía la lista de pantallas permitidas.');
+    }
+
+    try {
+      const member = this.store.updateMemberViews(
+        session.organization.id,
+        membershipId,
+        body.allowedViews as never[],
+        this.toActor(session),
+      );
+      return {
+        requestId: req.requestId ?? 'req-member-views',
+        member,
+      };
+    } catch (err) {
+      throw new BadRequestException(
+        err instanceof Error ? err.message : 'No se pudieron actualizar los permisos.',
+      );
+    }
+  }
+
   @Get('onboarding')
   getOnboarding(
     @Headers('authorization') authHeader: string | undefined,
