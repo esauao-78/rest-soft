@@ -1117,6 +1117,15 @@ export const apiClient = {
     });
   },
 
+  deletePurchase(branchId: string, purchaseId: string) {
+    return apiFetch<{ requestId: string; deleted: boolean }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/purchases/${encodeURIComponent(purchaseId)}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+
   recordStockCount(
     branchId: string,
     payload: {

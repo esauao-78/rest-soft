@@ -2492,18 +2492,61 @@ export default function InventarioRecetasPage() {
               </form>
 
               {purchases.length > 0 && (
-                <div className="space-y-1.5 rounded-xl border border-[#DFE5E8] bg-white p-4 text-xs">
+                <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-white p-4 text-xs">
                   <h3 className="font-extrabold text-[#162A32]">
                     Compras y devoluciones recientes ({purchases.length})
                   </h3>
-                  {purchases.slice(0, 6).map((p) => (
-                    <div key={p.id} className="flex justify-between gap-2 text-[#48606A]">
-                      <span>
-                        [{p.type.toUpperCase()}] {p.invoiceRef} · {p.supplierName}
-                      </span>
-                      <strong className="font-mono text-[#162A32]">
-                        {formatMxn(p.totalCents)}
-                      </strong>
+                  {purchases.slice(0, 10).map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F7F9] px-2.5 py-2 text-[#48606A]"
+                    >
+                      <div>
+                        <span className="font-bold text-[#162A32]">
+                          [{p.type.toUpperCase()}] {p.invoiceRef}
+                        </span>{' '}
+                        · {p.supplierName}
+                        <span className="ml-1.5 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#103D40]">
+                          {p.paidCents >= p.totalCents ? 'Contado' : 'Crédito'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <strong className="font-mono text-[#162A32]">
+                          {formatMxn(p.totalCents)}
+                        </strong>
+                        <button
+                          type="button"
+                          disabled={busy || !branchId}
+                          onClick={async () => {
+                            if (!branchId) return;
+                            const ok = window.confirm(
+                              `¿Eliminar ${p.type} ${p.invoiceRef} (${formatMxn(p.totalCents)}) de ${p.supplierName}? Se revertirán automáticamente las existencias, el saldo del proveedor, CxP y banco.`,
+                            );
+                            if (!ok) return;
+                            setBusy(true);
+                            setError(null);
+                            setNotice(null);
+                            try {
+                              await apiClient.deletePurchase(branchId, p.id);
+                              await loadAll(branchId);
+                              setNotice(
+                                `${p.type === 'compra' ? 'Compra' : 'Devolución'} ${p.invoiceRef} eliminada y revertida correctamente.`,
+                              );
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'No se pudo eliminar el movimiento.',
+                              );
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          className="rounded-md border border-[#F5B5B5] bg-white px-2 py-1 text-[11px] font-bold text-[#9B1C1C] hover:bg-[#FFF2F2] disabled:opacity-50"
+                        >
+                          Eliminar
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

@@ -1654,6 +1654,27 @@ export class ApiController {
     };
   }
 
+  @Delete('branches/:branchId/inventory/purchases/:purchaseId')
+  deletePurchase(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('purchaseId') purchaseId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-inv-pur-del',
+      ...this.inventory.deletePurchaseOrReturn(
+        session.organization.id,
+        branchId,
+        purchaseId,
+        this.toActor(session),
+      ),
+    };
+  }
+
   @Post('branches/:branchId/inventory/counts')
   recordStockCount(
     @Headers('authorization') authHeader: string | undefined,

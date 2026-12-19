@@ -885,6 +885,108 @@ export class InventoryService {
     );
   }
 
+  deletePurchaseOrReturn(
+    organizationId: string,
+    branchId: string,
+    purchaseId: string,
+    actor: { userId: string; fullName: string },
+  ): { deleted: boolean } {
+    const branch = this.store.findBranchScoped(organizationId, branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada.');
+
+    const db = this.store.getRawDatabase();
+    const list = db.purchasesByBranch[branchId] ?? [];
+    const idx = list.findIndex(
+      (p) => p.id === purchaseId && p.organizationId === organizationId,
+    );
+    if (idx === -1) {
+      throw new NotFoundException('Compra o devolución no encontrada.');
+    }
+
+    const purchase = list[idx]!;
+    const nowIso = new Date().toISOString();
+    const ingredients = db.ingredientsByBranch[branchId] ?? [];
+
+    // 1. Revertir existencias en inventario y registrar asiento en Kardex
+    for (const line of purchase.items) {
+      const ing = ingredients.find((i) => i.id === line.ingredientId);
+      if (!ing) continue;
+      const delta = purchase.type === 'compra' ? -line.quantityBase : line.quantityBase;
+      ing.onHandBaseQty = Math.max(0, ing.onHandBaseQty + delta);
+      ing.updatedAt = nowIso;
+
+      this.pushMovement(organizationId, branchId, {
+        ingredientId: ing.id,
+        ingredientName: ing.name,
+        type: 'conteo_ajuste',
+        deltaOnHandBase: delta,
+        deltaReservedBase: 0,
+        unitCostPerMajorCents: line.unitCostPerMajorCents,
+        reference: purchase.invoiceRef,
+        reason: `Eliminación de ${purchase.type} ${purchase.invoiceRef} (${purchase.supplierName})`,
+        createdBy: actor.fullName,
+      });
+    }
+
+    // 2. Revertir saldo del proveedor
+    const supplier = (db.suppliersByOrg[organizationId] ?? []).find(
+      (s) => s.id === purchase.supplierId,
+    );
+    if (supplier) {
+      if (purchase.type === 'compra') {
+        const unpaidCents = Math.max(0, purchase.totalCents - purchase.paidCents);
+        supplier.balanceCents = Math.max(0, supplier.balanceCents - unpaidCents);
+      } else {
+        supplier.balanceCents += purchase.totalCents;
+      }
+      supplier.updatedAt = nowIso;
+    }
+
+    // 3. Eliminar Cuenta por Pagar asociada (si existe)
+    db.arApByBranch[branchId] = (db.arApByBranch[branchId] ?? []).filter(
+      (r) => r.purchaseId !== purchase.id,
+    );
+
+    // 4. Revertir movimiento bancario si se pagó de contado
+    if (purchase.type === 'compra' && purchase.paidCents > 0) {
+      const movs = db.bankMovementsByOrg[organizationId] ?? [];
+      const movIdx = movs.findIndex(
+        (m) =>
+          m.branchId === branchId &&
+          m.reference === purchase.invoiceRef &&
+          m.amountCents === -purchase.paidCents &&
+          m.description.includes(purchase.supplierName),
+      );
+      if (movIdx !== -1) {
+        const mov = movs[movIdx]!;
+        const bank = (db.bankAccountsByOrg[organizationId] ?? []).find(
+          (b) => b.id === mov.bankAccountId,
+        );
+        if (bank) {
+          bank.balanceCents += purchase.paidCents;
+          bank.updatedAt = nowIso;
+        }
+        movs.splice(movIdx, 1);
+      }
+    }
+
+    // 5. Eliminar el registro de compra/devolución
+    list.splice(idx, 1);
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: `inventory.${purchase.type}_deleted`,
+      targetType: 'purchase',
+      targetId: purchase.id,
+      reason: `Eliminada ${purchase.type} ${purchase.invoiceRef} de ${purchase.supplierName} por $${(purchase.totalCents / 100).toFixed(2)} (existencias, saldo y CxP revertidos).`,
+    });
+
+    return { deleted: true };
+  }
+
   recordStockCount(
     organizationId: string,
     branchId: string,
