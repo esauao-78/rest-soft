@@ -880,13 +880,58 @@ export default function FinanzasReportesPage() {
                   {arAp.map((r) => (
                     <div
                       key={r.id}
-                      className="flex justify-between gap-2 rounded-lg bg-[#F6F7F9] p-2.5 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F7F9] p-2.5 text-xs"
                     >
-                      <span>
-                        <strong>{r.kind === 'por_cobrar' ? 'CxC' : 'CxP'}</strong> ·{' '}
-                        {r.counterparty} ({r.description})
-                      </span>
-                      <strong className="font-mono">{formatMxn(r.amountCents)}</strong>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <strong className="text-[#103D40]">
+                            {r.kind === 'por_cobrar' ? 'CxC' : 'CxP'}
+                          </strong>
+                          <span>· {r.counterparty}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              r.status === 'liquidado'
+                                ? 'bg-[#E8F7F0] text-[#0B6640]'
+                                : 'bg-[#FFF5E0] text-[#8C4300]'
+                            }`}
+                          >
+                            {r.status === 'liquidado' ? 'Liquidada' : `Vence ${r.dueDate}`}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#48606A]">{r.description}</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <strong className="font-mono">{formatMxn(r.amountCents)}</strong>
+                        {r.status !== 'liquidado' && branchId && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              setError(null);
+                              setNotice(null);
+                              try {
+                                await apiClient.settleArAp(branchId, r.id);
+                                await loadAll(branchId);
+                                setNotice(
+                                  `${r.kind === 'por_cobrar' ? 'Cobro' : 'Pago'} liquidado con ${r.counterparty} (${formatMxn(r.amountCents)}). Saldo del proveedor y flujo actualizados.`,
+                                );
+                              } catch (err) {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'No se pudo liquidar la cuenta.',
+                                );
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            className="rounded-lg bg-[#103D40] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0B2D30] disabled:opacity-50"
+                          >
+                            {r.kind === 'por_cobrar' ? 'Marcar cobrada' : 'Liquidar pago'}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>

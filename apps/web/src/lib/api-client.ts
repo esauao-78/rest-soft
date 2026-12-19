@@ -1094,6 +1094,8 @@ export const apiClient = {
       type: 'compra' | 'devolucion';
       supplierId: string;
       invoiceRef: string;
+      paymentMode?: 'contado' | 'credito';
+      dueDate?: string;
       paidCents?: number;
       items: Array<{
         ingredientId: string;
@@ -1255,6 +1257,15 @@ export const apiClient = {
       {
         method: 'POST',
         body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  settleArAp(branchId: string, recordId: string) {
+    return apiFetch<{ requestId: string; record: ReceivablePayableRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/finance/ar-ap/${encodeURIComponent(recordId)}/settle`,
+      {
+        method: 'POST',
       },
     );
   },

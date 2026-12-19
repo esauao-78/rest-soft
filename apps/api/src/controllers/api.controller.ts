@@ -1806,6 +1806,27 @@ export class ApiController {
     };
   }
 
+  @Post('branches/:branchId/finance/ar-ap/:recordId/settle')
+  settleArAp(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('recordId') recordId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-fin-arap-settle',
+      ...this.finance.settleArAp(
+        session.organization.id,
+        branchId,
+        recordId,
+        this.toActor(session),
+      ),
+    };
+  }
+
   @Post('branches/:branchId/finance/transfers')
   transferInternal(
     @Headers('authorization') authHeader: string | undefined,

@@ -52,6 +52,8 @@ export interface ReceivablePayableRecord {
   amountCents: number;
   settledCents: number;
   status: 'pendiente' | 'parcial' | 'liquidado';
+  supplierId?: string;
+  purchaseId?: string;
   createdAt: string;
 }
 

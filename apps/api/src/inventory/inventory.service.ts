@@ -66,6 +66,8 @@ export interface RecordPurchaseInput {
   type: 'compra' | 'devolucion';
   supplierId: string;
   invoiceRef: string;
+  paymentMode?: 'contado' | 'credito';
+  dueDate?: string;
   paidCents?: number;
   items: Array<{
     ingredientId: string;
@@ -773,9 +775,15 @@ export class InventoryService {
           });
         }
 
-        const paidCents = Math.max(0, Math.round(Number(input.paidCents ?? 0)));
+        const paidCents =
+          input.type === 'compra' && input.paymentMode === 'contado'
+            ? totalCents
+            : Math.max(0, Math.min(totalCents, Math.round(Number(input.paidCents ?? 0))));
+        const pendingCents =
+          input.type === 'compra' ? Math.max(0, totalCents - paidCents) : 0;
+
         if (input.type === 'compra') {
-          supplier.balanceCents += Math.max(0, totalCents - paidCents);
+          supplier.balanceCents += pendingCents;
         } else {
           supplier.balanceCents = Math.max(0, supplier.balanceCents - totalCents);
         }
@@ -786,6 +794,7 @@ export class InventoryService {
           this.recomputeProductRecipeCost(organizationId, branchId, recipe);
         }
 
+        const nowIso = new Date().toISOString();
         const purchase: PurchaseRecord = {
           id: `pur-${Date.now().toString(36)}`,
           organizationId,
@@ -798,13 +807,67 @@ export class InventoryService {
           totalCents,
           paidCents,
           createdBy: actor.fullName,
-          createdAt: new Date().toISOString(),
+          createdAt: nowIso,
         };
 
         db.purchasesByBranch[branchId] = [
           purchase,
           ...(db.purchasesByBranch[branchId] ?? []),
         ];
+
+        // Sincronizar automáticamente con Finanzas sin duplicar COGS en Estado de Resultados:
+        // - Si queda saldo a crédito -> crear Cuenta por Pagar (CxP) vinculada al proveedor
+        if (input.type === 'compra' && pendingCents > 0) {
+          const itemsSummary = lines
+            .map((l) => `${l.quantityInput} ${l.unit} ${l.ingredientName}`)
+            .join(', ');
+          db.arApByBranch[branchId] = [
+            {
+              id: `arap-pur-${Date.now().toString(36)}`,
+              organizationId,
+              branchId,
+              kind: 'por_pagar',
+              counterparty: supplier.name,
+              description: `Compra ${purchase.invoiceRef}: ${itemsSummary}`.slice(0, 140),
+              dueDate: input.dueDate || nowIso.slice(0, 10),
+              amountCents: pendingCents,
+              settledCents: 0,
+              status: 'pendiente',
+              supplierId: supplier.id,
+              purchaseId: purchase.id,
+              createdAt: nowIso,
+            },
+            ...(db.arApByBranch[branchId] ?? []),
+          ];
+        }
+
+        // - Si se pagó de contado (o parcial hoy) -> registrar salida en cuenta bancaria principal si existe
+        if (input.type === 'compra' && paidCents > 0) {
+          const defaultBank = (db.bankAccountsByOrg[organizationId] ?? [])[0];
+          if (defaultBank) {
+            defaultBank.balanceCents -= paidCents;
+            defaultBank.updatedAt = nowIso;
+            db.bankMovementsByOrg[organizationId] = [
+              {
+                id: `bmov-pur-${Date.now().toString(36)}`,
+                organizationId,
+                branchId,
+                bankAccountId: defaultBank.id,
+                bankAccountName: defaultBank.name,
+                type: 'gasto',
+                amountCents: -paidCents,
+                date: nowIso.slice(0, 10),
+                reference: purchase.invoiceRef,
+                description: `Compra de insumos a ${supplier.name} (${purchase.invoiceRef})`,
+                reconciled: true,
+                externalHash: null,
+                createdBy: actor.fullName,
+                createdAt: nowIso,
+              },
+              ...(db.bankMovementsByOrg[organizationId] ?? []),
+            ];
+          }
+        }
 
         this.store.persistAndAudit({
           organizationId,

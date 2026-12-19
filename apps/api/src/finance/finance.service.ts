@@ -526,6 +526,92 @@ export class FinanceService {
     return { record };
   }
 
+  settleArAp(
+    organizationId: string,
+    branchId: string,
+    recordId: string,
+    actor: { userId: string; fullName: string },
+  ): { record: ReceivablePayableRecord } {
+    const db = this.store.getRawDatabase();
+    const list = db.arApByBranch[branchId] ?? [];
+    const record = list.find(
+      (r) => r.id === recordId && r.organizationId === organizationId,
+    );
+    if (!record) {
+      throw new NotFoundException('Cuenta por cobrar/pagar no encontrada.');
+    }
+    if (record.status === 'liquidado') {
+      return { record };
+    }
+
+    const remainingCents = Math.max(0, record.amountCents - record.settledCents);
+    record.settledCents = record.amountCents;
+    record.status = 'liquidado';
+
+    const now = new Date().toISOString();
+
+    // Si es CxP vinculada a proveedor, bajar automáticamente su saldo por pagar
+    if (record.kind === 'por_pagar' && remainingCents > 0) {
+      const supplier = (db.suppliersByOrg[organizationId] ?? []).find(
+        (s) =>
+          (record.supplierId && s.id === record.supplierId) ||
+          s.name.toLowerCase() === record.counterparty.toLowerCase(),
+      );
+      if (supplier) {
+        supplier.balanceCents = Math.max(0, supplier.balanceCents - remainingCents);
+        supplier.updatedAt = now;
+      }
+      if (record.purchaseId) {
+        const pur = (db.purchasesByBranch[branchId] ?? []).find(
+          (p) => p.id === record.purchaseId,
+        );
+        if (pur) {
+          pur.paidCents = Math.min(pur.totalCents, pur.paidCents + remainingCents);
+        }
+      }
+    }
+
+    // Reflejar movimiento en la cuenta bancaria principal si existe
+    const defaultBank = (db.bankAccountsByOrg[organizationId] ?? [])[0];
+    if (defaultBank && remainingCents > 0) {
+      const signed = record.kind === 'por_cobrar' ? remainingCents : -remainingCents;
+      defaultBank.balanceCents += signed;
+      defaultBank.updatedAt = now;
+      db.bankMovementsByOrg[organizationId] = [
+        {
+          id: `bmov-arap-${Date.now().toString(36)}`,
+          organizationId,
+          branchId,
+          bankAccountId: defaultBank.id,
+          bankAccountName: defaultBank.name,
+          type: record.kind === 'por_cobrar' ? 'venta_liquidacion' : 'gasto',
+          amountCents: signed,
+          date: now.slice(0, 10),
+          reference: record.id,
+          description: `Liquidación ${record.kind === 'por_cobrar' ? 'CxC' : 'CxP'} · ${record.counterparty} (${record.description})`,
+          reconciled: true,
+          externalHash: null,
+          createdBy: actor.fullName,
+          createdAt: now,
+        },
+        ...(db.bankMovementsByOrg[organizationId] ?? []),
+      ];
+    }
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: `finance.${record.kind}_settled`,
+      targetType: 'ar_ap',
+      targetId: record.id,
+      reason: `Liquidado ${record.kind} con ${record.counterparty}: $${(remainingCents / 100).toFixed(2)}`,
+    });
+
+    return { record };
+  }
+
   transferInternal(
     organizationId: string,
     branchId: string,

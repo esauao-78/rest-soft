@@ -153,6 +153,12 @@ export default function InventarioRecetasPage() {
   const [supRfc, setSupRfc] = useState('');
   const [supPhone, setSupPhone] = useState('');
   const [purType, setPurType] = useState<'compra' | 'devolucion'>('compra');
+  const [purPaymentMode, setPurPaymentMode] = useState<'contado' | 'credito'>('contado');
+  const [purDueDate, setPurDueDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 15);
+    return d.toISOString().slice(0, 10);
+  });
   const [purSupplierId, setPurSupplierId] = useState('');
   const [purInvoice, setPurInvoice] = useState('FAC-2026-01');
   const [purIngId, setPurIngId] = useState('');
@@ -849,7 +855,11 @@ export default function InventarioRecetasPage() {
           type: purType,
           supplierId: purSupplierId,
           invoiceRef: purInvoice.trim() || 'S/F',
-          paidCents: 0,
+          paymentMode: purType === 'compra' ? purPaymentMode : undefined,
+          dueDate:
+            purType === 'compra' && purPaymentMode === 'credito'
+              ? purDueDate
+              : undefined,
           items: [
             {
               ingredientId: purIngId,
@@ -863,7 +873,13 @@ export default function InventarioRecetasPage() {
       );
       await loadAll(branchId);
       setNotice(
-        `${purType === 'compra' ? 'Compra' : 'Devolución'} ${res.purchase.invoiceRef} registrada (${formatMxn(res.purchase.totalCents)}). Existencias y costo promedio (CPP) actualizados automáticamente.`,
+        purType === 'compra'
+          ? `Compra ${res.purchase.invoiceRef} registrada (${formatMxn(res.purchase.totalCents)}). ${
+              purPaymentMode === 'contado'
+                ? 'Pagada de contado: reflejada en Flujo de Efectivo / Bancos (sin duplicar COGS).'
+                : 'A crédito: agregada automáticamente a Cuentas por Pagar en Finanzas y saldo del proveedor.'
+            }`
+          : `Devolución ${res.purchase.invoiceRef} registrada (${formatMxn(res.purchase.totalCents)}). Existencias y saldo del proveedor actualizados.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar la operación.');
@@ -2430,6 +2446,42 @@ export default function InventarioRecetasPage() {
                     className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
                   />
                 </div>
+                {purType === 'compra' && (
+                  <div className="grid grid-cols-1 gap-2 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-[#48606A]">
+                        Forma de pago
+                      </label>
+                      <select
+                        value={purPaymentMode}
+                        onChange={(e) =>
+                          setPurPaymentMode(e.target.value as 'contado' | 'credito')
+                        }
+                        className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-bold"
+                      >
+                        <option value="contado">De contado (pagada hoy)</option>
+                        <option value="credito">A crédito (Cuenta por Pagar)</option>
+                      </select>
+                    </div>
+                    {purPaymentMode === 'credito' ? (
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-[#48606A]">
+                          Fecha de vencimiento
+                        </label>
+                        <input
+                          type="date"
+                          value={purDueDate}
+                          onChange={(e) => setPurDueDate(e.target.value)}
+                          className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex items-end text-[11px] text-[#0B6640]">
+                        Se refleja directo en Flujo realizado y Bancos sin duplicar el Costo de Ventas (COGS).
+                      </div>
+                    )}
+                  </div>
+                )}
                 <button
                   type="submit"
                   disabled={busy}
