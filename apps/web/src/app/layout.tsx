@@ -10,7 +10,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'Mesa Norte · Plataforma SaaS para Restaurantes',
+  title: 'Restia · Plataforma SaaS para Restaurantes',
   description:
     'Plataforma SaaS profesional de administración para restaurantes en México.',
   manifest: '/manifest.webmanifest',

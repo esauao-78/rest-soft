@@ -85,6 +85,7 @@ import type {
   RecurrencePeriod,
   ReservationRecord,
   ReservationStatus,
+  SaasModuleKey,
   SaleTicketView,
   SalesChannel,
   SessionContext,
@@ -2128,6 +2129,10 @@ export const apiClient = {
       trialDays?: number;
       published?: boolean;
       autoOverageEnabled?: boolean;
+      aiRunsMonthly?: number;
+      whatsappMessagesMonthly?: number;
+      cfdiStampsMonthly?: number;
+      modules?: SaasModuleKey[];
     },
   ) {
     return apiFetch<{ requestId: string; plan: SaasPlanVersion }>(

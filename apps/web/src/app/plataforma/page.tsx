@@ -15,8 +15,24 @@ import {
 import {
   formatMxn,
   type PlatformOverviewResponse,
+  type SaasModuleKey,
   type SaasPlanCode,
+  type SaasPlanVersion,
 } from '@mesa-norte/contracts';
+
+const ALL_SAAS_MODULES: Array<{ key: SaasModuleKey; label: string }> = [
+  { key: 'pos_mesas', label: 'Mesas / POS' },
+  { key: 'caja', label: 'Caja y ventas' },
+  { key: 'carta_qr', label: 'Carta QR' },
+  { key: 'inventario_simple', label: 'Inventario básico' },
+  { key: 'kds', label: 'Cocina KDS' },
+  { key: 'recetas', label: 'Recetas y proveedores' },
+  { key: 'finanzas', label: 'Finanzas y bancos' },
+  { key: 'tienda', label: 'Tienda y reparto' },
+  { key: 'reservas', label: 'Reservas' },
+  { key: 'crm', label: 'Clientes y puntos' },
+  { key: 'whatsapp_ia', label: 'WhatsApp y Agentes IA' },
+];
 import { apiClient, ApiClientError } from '@/lib/api-client';
 
 const PLATFORM_TOKEN_KEY = 'mesa-norte:platform:mfa-token:v1';
@@ -43,6 +59,17 @@ export default function PlataformaOwnerPage() {
   const [supportOrgId, setSupportOrgId] = useState('org-brisa');
   const [supportReason, setSupportReason] = useState('');
   const [supportMinutes, setSupportMinutes] = useState(30);
+
+  // Plan editor state
+  const [editingPlanCode, setEditingPlanCode] = useState<SaasPlanCode | null>(null);
+  const [editPriceMxn, setEditPriceMxn] = useState('399');
+  const [editTrialDays, setEditTrialDays] = useState('14');
+  const [editAiRuns, setEditAiRuns] = useState('0');
+  const [editWaMsgs, setEditWaMsgs] = useState('0');
+  const [editCfdiStamps, setEditCfdiStamps] = useState('50');
+  const [editPublished, setEditPublished] = useState(false);
+  const [editAutoOverage, setEditAutoOverage] = useState(false);
+  const [editModules, setEditModules] = useState<SaasModuleKey[]>([]);
 
   const loadOverview = useCallback(async (token: string) => {
     const res = await apiClient.getPlatformOverview(token);
@@ -96,20 +123,41 @@ export default function PlataformaOwnerPage() {
     }
   };
 
-  const handleBumpPlanPrice = async (
-    planCode: SaasPlanCode,
-    nextCents: number,
-  ) => {
-    if (!platformToken) return;
+  const handleStartEditPlan = (p: SaasPlanVersion) => {
+    setEditingPlanCode(p.code);
+    setEditPriceMxn(String(Math.round(p.monthlyPricePerBranchCents / 100)));
+    setEditTrialDays(String(p.trialDays));
+    setEditAiRuns(String(p.quotas.aiRunsMonthly));
+    setEditWaMsgs(String(p.quotas.whatsappMessagesMonthly));
+    setEditCfdiStamps(String(p.quotas.cfdiStampsMonthly));
+    setEditPublished(p.published);
+    setEditAutoOverage(p.autoOverageEnabled);
+    setEditModules([...p.modules]);
+    setError(null);
+    setNotice(null);
+  };
+
+  const handleSavePlanChanges = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!platformToken || !editingPlanCode) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const res = await apiClient.updatePlatformPlan(platformToken, planCode, {
-        monthlyPricePerBranchCents: nextCents,
+      const priceCents = Math.max(0, Math.round((Number.parseFloat(editPriceMxn) || 0) * 100));
+      const res = await apiClient.updatePlatformPlan(platformToken, editingPlanCode, {
+        monthlyPricePerBranchCents: priceCents,
+        trialDays: Math.max(0, Number.parseInt(editTrialDays, 10) || 0),
+        aiRunsMonthly: Math.max(0, Number.parseInt(editAiRuns, 10) || 0),
+        whatsappMessagesMonthly: Math.max(0, Number.parseInt(editWaMsgs, 10) || 0),
+        cfdiStampsMonthly: Math.max(0, Number.parseInt(editCfdiStamps, 10) || 0),
+        published: editPublished,
+        autoOverageEnabled: editAutoOverage,
+        modules: editModules,
       });
+      setEditingPlanCode(null);
       setNotice(
-        `Plan ${res.plan.name} actualizado a versión v${res.plan.version} (${formatMxn(res.plan.monthlyPricePerBranchCents)}/sucursal).`,
+        `Plan ${res.plan.name} guardado como v${res.plan.version} (${formatMxn(res.plan.monthlyPricePerBranchCents)}/sucursal · ${res.plan.modules.length} módulos).`,
       );
       await loadOverview(platformToken);
     } catch (err) {
@@ -275,7 +323,7 @@ export default function PlataformaOwnerPage() {
             <ShieldCheck className="h-5 w-5 text-emerald-400" aria-hidden="true" />
             <div>
               <h1 className="text-base font-bold">
-                Mesa Norte · Panel Global /plataforma (MFA verificado)
+                Restia · Panel Global /plataforma (MFA verificado)
               </h1>
               <p className="text-xs text-white/75">
                 Propietario del SaaS · Restaurantes, ingresos recurrentes, consumo y soporte auditado
@@ -418,35 +466,176 @@ export default function PlataformaOwnerPage() {
               Precios no publicados ni excedentes automáticos activos sin aprobación expresa.
             </p>
             <div className="mt-3 space-y-2.5">
-              {overview.plans.map((p) => (
-                <div
-                  key={p.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F6F7F9] p-3 text-xs"
-                >
-                  <div>
-                    <div className="font-bold">
-                      {p.name} (v{p.version}) · {formatMxn(p.monthlyPricePerBranchCents)}/sucursal
-                    </div>
-                    <div className="text-[#48606A]">
-                      Publicado: {p.published ? 'Sí' : 'No'} · Excedentes auto:{' '}
-                      {p.autoOverageEnabled ? 'Sí' : 'No'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void handleBumpPlanPrice(
-                        p.code,
-                        p.monthlyPricePerBranchCents + 5000,
-                      )
-                    }
-                    className="min-h-[38px] rounded-lg border border-[#103D40] bg-white px-3 py-1 text-xs font-semibold text-[#103D40]"
+              {overview.plans.map((p) => {
+                const isEditing = editingPlanCode === p.code;
+                return (
+                  <div
+                    key={p.id}
+                    className="space-y-3 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 text-xs"
                   >
-                    + $50 (nueva versión)
-                  </button>
-                </div>
-              ))}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-[#162A32]">
+                          {p.name} (v{p.version}) · {formatMxn(p.monthlyPricePerBranchCents)}/sucursal
+                        </div>
+                        <div className="text-[#48606A]">
+                          Prueba: {p.trialDays} días · Cuotas: {p.quotas.aiRunsMonthly} IA ·{' '}
+                          {p.quotas.whatsappMessagesMonthly} WA · {p.quotas.cfdiStampsMonthly} CFDI
+                        </div>
+                        <div className="text-[#48606A]">
+                          Módulos: {p.modules.length} · Publicado: {p.published ? 'Sí' : 'No'} ·
+                          Excedentes auto: {p.autoOverageEnabled ? 'Sí' : 'No'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          isEditing ? setEditingPlanCode(null) : handleStartEditPlan(p)
+                        }
+                        className="min-h-[38px] rounded-lg border border-[#103D40] bg-white px-3 py-1 text-xs font-bold text-[#103D40] hover:bg-[#EBF4F4]"
+                      >
+                        {isEditing ? 'Cerrar editor' : 'Editar plan y límites'}
+                      </button>
+                    </div>
+
+                    {isEditing && (
+                      <form
+                        onSubmit={(e) => void handleSavePlanChanges(e)}
+                        className="space-y-3 border-t border-[#DFE5E8] bg-white p-3 rounded-xl"
+                      >
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          <label className="text-[11px] font-bold text-[#48606A]">
+                            Precio/sucursal ($ MXN)
+                            <input
+                              type="number"
+                              min={0}
+                              step="1"
+                              value={editPriceMxn}
+                              onChange={(e) => setEditPriceMxn(e.target.value)}
+                              className="mt-1 h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 font-mono text-xs text-[#162A32]"
+                            />
+                          </label>
+                          <label className="text-[11px] font-bold text-[#48606A]">
+                            Días de prueba
+                            <input
+                              type="number"
+                              min={0}
+                              max={90}
+                              value={editTrialDays}
+                              onChange={(e) => setEditTrialDays(e.target.value)}
+                              className="mt-1 h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 font-mono text-xs text-[#162A32]"
+                            />
+                          </label>
+                          <label className="text-[11px] font-bold text-[#48606A]">
+                            Ejecuciones IA / mes
+                            <input
+                              type="number"
+                              min={0}
+                              value={editAiRuns}
+                              onChange={(e) => setEditAiRuns(e.target.value)}
+                              className="mt-1 h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 font-mono text-xs text-[#162A32]"
+                            />
+                          </label>
+                          <label className="text-[11px] font-bold text-[#48606A]">
+                            Mensajes WhatsApp / mes
+                            <input
+                              type="number"
+                              min={0}
+                              value={editWaMsgs}
+                              onChange={(e) => setEditWaMsgs(e.target.value)}
+                              className="mt-1 h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 font-mono text-xs text-[#162A32]"
+                            />
+                          </label>
+                          <label className="text-[11px] font-bold text-[#48606A]">
+                            Timbres CFDI / mes
+                            <input
+                              type="number"
+                              min={0}
+                              value={editCfdiStamps}
+                              onChange={(e) => setEditCfdiStamps(e.target.value)}
+                              className="mt-1 h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 font-mono text-xs text-[#162A32]"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-bold text-[#48606A]">
+                            Módulos habilitados en este plan:
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                            {ALL_SAAS_MODULES.map((mod) => {
+                              const checked = editModules.includes(mod.key);
+                              return (
+                                <label
+                                  key={mod.key}
+                                  className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
+                                    checked
+                                      ? 'border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                                      : 'border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A]'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setEditModules((prev) =>
+                                        prev.includes(mod.key)
+                                          ? prev.filter((k) => k !== mod.key)
+                                          : [...prev, mod.key],
+                                      )
+                                    }
+                                    className="accent-[#103D40]"
+                                  />
+                                  <span>{mod.label}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-4 pt-1 text-[11px] font-bold text-[#162A32]">
+                          <label className="flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={editPublished}
+                              onChange={(e) => setEditPublished(e.target.checked)}
+                              className="accent-[#103D40]"
+                            />
+                            <span>Plan publicado en /planes</span>
+                          </label>
+                          <label className="flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={editAutoOverage}
+                              onChange={(e) => setEditAutoOverage(e.target.checked)}
+                              className="accent-[#BD400D]"
+                            />
+                            <span>Permitir cobro de excedentes automáticos</span>
+                          </label>
+                        </div>
+
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingPlanCode(null)}
+                            className="h-9 rounded-lg border border-[#DFE5E8] px-3 text-xs font-semibold text-[#48606A]"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={busy || editModules.length === 0}
+                            className="h-9 rounded-lg bg-[#BD400D] px-4 text-xs font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
+                          >
+                            Guardar cambios (nueva versión)
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
 

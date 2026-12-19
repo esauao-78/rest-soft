@@ -66,7 +66,7 @@ function ClerkInnerPanel() {
               Acceso Seguro con Clerk (Google / Correo y Contraseña)
             </h2>
             <p className="text-xs text-[#48606A]">
-              Inicia sesión o crea tu cuenta real vinculada a Mesa Norte.
+              Inicia sesión o crea tu cuenta real vinculada a Restia.
             </p>
           </div>
         </div>

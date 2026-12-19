@@ -96,7 +96,7 @@ export default function AccesoPage() {
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-bold">Mesa Norte · Acceso</h1>
+                <h1 className="text-xl font-bold">Restia · Acceso</h1>
                 {!clerkEnabled && (
                   <span className="rounded-md bg-[#FFF5E0] px-2 py-0.5 text-xs font-bold text-[#8C4300]">
                     Fase 02 · Adaptador local de pruebas

@@ -94,7 +94,7 @@ export default function PlanesLandingPage() {
           <div className="flex items-center gap-2.5">
             <Store className="h-6 w-6 text-[#FF9966]" aria-hidden="true" />
             <div>
-              <div className="text-base font-bold">Mesa Norte · Plataforma SaaS</div>
+              <div className="text-base font-bold">Restia · Plataforma SaaS</div>
               <div className="text-xs text-white/80">
                 Administración integral para restaurantes en México
               </div>

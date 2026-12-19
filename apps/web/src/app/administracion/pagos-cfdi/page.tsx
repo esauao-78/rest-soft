@@ -210,7 +210,7 @@ export default function PagosCfdiPage() {
         channel: mpChannel,
       });
       setNotice(
-        `Enlace/QR sandbox creado (${res.intent.externalReference}) por ${formatMxn(res.intent.expectedAmountCents)}. Ningún dato de tarjeta se guarda en Mesa Norte.`,
+        `Enlace/QR sandbox creado (${res.intent.externalReference}) por ${formatMxn(res.intent.expectedAmountCents)}. Ningún dato de tarjeta se guarda en Restia.`,
       );
     });
 

@@ -105,7 +105,7 @@ export default function PilotoSalidaComercialPage() {
   const [incSeverity, setIncSeverity] = useState<IncidentSeverity>('media');
   const [incCategory, setIncCategory] = useState('Operación POS');
   const [incTitle, setIncTitle] = useState('');
-  const [incOwner, setIncOwner] = useState('Soporte Mesa Norte L1');
+  const [incOwner, setIncOwner] = useState('Soporte Restia L1');
 
   const loadOverview = useCallback(async () => {
     setError(null);

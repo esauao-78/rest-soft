@@ -14,11 +14,12 @@ import {
   setStoredToken,
 } from '@/lib/api-client';
 import { FloorWorkspace } from './FloorWorkspace';
-import { useClerkEnabled } from '@/components/auth/ClerkWrapper';
+import { useClerkEnabled, useClerkSignOut } from '@/components/auth/ClerkWrapper';
 
 export function AuthenticatedFloorShell() {
   const router = useRouter();
   const clerkEnabled = useClerkEnabled();
+  const clerkSignOut = useClerkSignOut();
   const [session, setSession] = useState<SessionContext | null>(null);
   const [activeBranchId, setActiveBranchId] = useState<string | null>(null);
   const [floorState, setFloorState] = useState<FloorState | null>(null);
@@ -136,10 +137,17 @@ export function AuthenticatedFloorShell() {
 
   const handleLogout = useCallback(() => {
     setStoredToken(null);
+    setStoredBranchId(null);
     setSession(null);
     setFloorState(null);
+    if (clerkEnabled) {
+      void clerkSignOut().finally(() => {
+        router.push('/acceso');
+      });
+      return;
+    }
     router.push('/acceso');
-  }, [router]);
+  }, [clerkEnabled, clerkSignOut, router]);
 
   if (loading) {
     return (

@@ -134,7 +134,7 @@ export function GuideModal({ open, onClose }: GuideModalProps) {
         </div>
 
         <p className="mt-2 text-sm text-[#48606A]">
-          Estás probando el prototipo navegable del salón de <strong>Mesa Norte</strong> con datos ficticios de <strong>Brisa del Puerto (Mazatlán)</strong>. No requiere conexión a internet ni procesa cobros reales.
+          Estás probando el prototipo navegable del salón de <strong>Restia</strong> con datos ficticios de <strong>Brisa del Puerto (Mazatlán)</strong>. No requiere conexión a internet ni procesa cobros reales.
         </p>
 
         <ol className="mt-4 space-y-2.5">

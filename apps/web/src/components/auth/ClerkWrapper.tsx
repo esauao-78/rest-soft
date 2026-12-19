@@ -1,12 +1,33 @@
 'use client';
 
 import { createContext, useContext, type ReactNode } from 'react';
-import { ClerkProvider } from '@clerk/nextjs';
+import { ClerkProvider, useClerk } from '@clerk/nextjs';
 
 const ClerkEnabledContext = createContext(false);
+const ClerkSignOutContext = createContext<() => Promise<void>>(async () => {});
 
 export function useClerkEnabled(): boolean {
   return useContext(ClerkEnabledContext);
+}
+
+export function useClerkSignOut(): () => Promise<void> {
+  return useContext(ClerkSignOutContext);
+}
+
+function ClerkSignOutBridge({ children }: { children: ReactNode }) {
+  const { signOut } = useClerk();
+  const handleSignOut = async () => {
+    try {
+      await signOut({ redirectUrl: '/acceso' });
+    } catch {
+      // Fallback si la sesión ya había expirado
+    }
+  };
+  return (
+    <ClerkSignOutContext.Provider value={handleSignOut}>
+      {children}
+    </ClerkSignOutContext.Provider>
+  );
 }
 
 export function ClerkAuthWrapper({
@@ -24,7 +45,9 @@ export function ClerkAuthWrapper({
   }
   return (
     <ClerkEnabledContext.Provider value={true}>
-      <ClerkProvider publishableKey={key}>{children}</ClerkProvider>
+      <ClerkProvider publishableKey={key}>
+        <ClerkSignOutBridge>{children}</ClerkSignOutBridge>
+      </ClerkProvider>
     </ClerkEnabledContext.Provider>
   );
 }

@@ -60,6 +60,7 @@ export interface UpdatePlanPriceInput {
   aiRunsMonthly?: number;
   whatsappMessagesMonthly?: number;
   cfdiStampsMonthly?: number;
+  modules?: SaasModuleKey[];
 }
 
 export interface GrantSupportAccessInput {
@@ -963,6 +964,10 @@ export class SaasBillingService {
         typeof input.autoOverageEnabled === 'boolean'
           ? input.autoOverageEnabled
           : current.autoOverageEnabled,
+      modules:
+        Array.isArray(input.modules) && input.modules.length > 0
+          ? input.modules
+          : current.modules,
       quotas: {
         aiRunsMonthly:
           typeof input.aiRunsMonthly === 'number'
