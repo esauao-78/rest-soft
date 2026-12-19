@@ -97,6 +97,12 @@ import {
 } from '../orders/orders.service';
 import { OpsService } from '../ops/ops.service';
 import {
+  PilotService,
+  type CreatePilotIncidentInput,
+  type CreatePilotRestaurantInput,
+  type UpdatePilotRestaurantInput,
+} from '../pilot/pilot.service';
+import {
   PaymentsCfdiService,
   type CreateMercadoPagoIntentInput,
   type MercadoPagoWebhookPayload,
@@ -136,6 +142,7 @@ export class ApiController {
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
     @Inject(OpsService) private readonly ops: OpsService,
+    @Inject(PilotService) private readonly pilot: PilotService,
   ) {}
 
   private requireSession(authHeader?: string): SessionContext {
@@ -2834,6 +2841,96 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-ops-rollback',
       deployment: this.ops.rollbackDeployment(body?.reason ?? '', this.toActor(session)),
+    };
+  }
+
+  // ===== FASE 16 · PILOTO ESCALONADO MAZATLÁN Y SALIDA COMERCIAL =====
+
+  @Get('pilot/overview')
+  getPilotOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-pilot-overview',
+      ...this.pilot.getOverview(),
+    };
+  }
+
+  @Post('pilot/restaurants')
+  addPilotRestaurant(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: CreatePilotRestaurantInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-pilot-add',
+      restaurant: this.pilot.addPilotRestaurant(body, this.toActor(session)),
+    };
+  }
+
+  @Patch('pilot/restaurants/:pilotId/stage')
+  updatePilotRestaurant(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('pilotId') pilotId: string,
+    @Body() body: UpdatePilotRestaurantInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-pilot-update',
+      restaurant: this.pilot.updatePilotRestaurant(pilotId, body ?? {}, this.toActor(session)),
+    };
+  }
+
+  @Post('pilot/incidents')
+  createPilotIncident(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: CreatePilotIncidentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-pilot-inc',
+      incident: this.pilot.createIncident(body, this.toActor(session)),
+    };
+  }
+
+  @Patch('pilot/incidents/:incidentId/resolve')
+  resolvePilotIncident(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('incidentId') incidentId: string,
+    @Body() body: { resolutionNote?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-pilot-inc-res',
+      incident: this.pilot.resolveIncident(
+        incidentId,
+        body?.resolutionNote ?? '',
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('pilot/e2e-shift-check')
+  runPilotEndToEndShiftCheck(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-pilot-e2e',
+      validation: this.pilot.runEndToEndShiftCheck(this.toActor(session)),
     };
   }
 }

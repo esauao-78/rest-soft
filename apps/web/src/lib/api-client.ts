@@ -26,11 +26,13 @@ import type {
   DeliveryAssignmentRecord,
   DeploymentReleaseState,
   DiningTable,
+  EndToEndShiftValidationResult,
   ExpenseCategory,
   ExpenseRecord,
   ExternalDeliveryConnectorState,
   FinancePeriodFilter,
   FloorState,
+  IncidentSeverity,
   IncomeStatementSummary,
   InventoryBaseUnit,
   InventoryIngredient,
@@ -47,6 +49,10 @@ import type {
   LoyaltyLedgerType,
   LoyaltyPointEntry,
   OpsStatusOverview,
+  PilotIncidentRecord,
+  PilotOverviewResponse,
+  PilotRestaurantRecord,
+  PilotStage,
   ResilienceSimulationResult,
   RestoreDrillResult,
   LoyaltyProgramConfig,
@@ -2120,6 +2126,72 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify({ reason }),
       },
+    );
+  },
+
+  // ===== FASE 16 · PILOTO MAZATLÁN Y SALIDA COMERCIAL =====
+
+  getPilotOverview() {
+    return apiFetch<{ requestId: string } & PilotOverviewResponse>('/pilot/overview');
+  },
+
+  addPilotRestaurant(payload: {
+    name: string;
+    concept: string;
+    contactName: string;
+    contactPhone: string;
+    branchesCount?: number;
+    supportOwner?: string;
+  }) {
+    return apiFetch<{ requestId: string; restaurant: PilotRestaurantRecord }>(
+      '/pilot/restaurants',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  updatePilotRestaurant(
+    pilotId: string,
+    payload: {
+      stage?: PilotStage;
+      menuImported?: boolean;
+      staffTrained?: boolean;
+      contingencyReady?: boolean;
+      rehearsalPassed?: boolean;
+      authorizeActivation?: boolean;
+      authorizedByName?: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; restaurant: PilotRestaurantRecord }>(
+      `/pilot/restaurants/${encodeURIComponent(pilotId)}/stage`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  createPilotIncident(payload: {
+    pilotRestaurantId: string;
+    severity: IncidentSeverity;
+    category: string;
+    title: string;
+    description: string;
+    ownerName: string;
+  }) {
+    return apiFetch<{ requestId: string; incident: PilotIncidentRecord }>('/pilot/incidents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  resolvePilotIncident(incidentId: string, resolutionNote: string) {
+    return apiFetch<{ requestId: string; incident: PilotIncidentRecord }>(
+      `/pilot/incidents/${encodeURIComponent(incidentId)}/resolve`,
+      { method: 'PATCH', body: JSON.stringify({ resolutionNote }) },
+    );
+  },
+
+  runPilotEndToEndShiftCheck() {
+    return apiFetch<{ requestId: string; validation: EndToEndShiftValidationResult }>(
+      '/pilot/e2e-shift-check',
+      { method: 'POST' },
     );
   },
 };

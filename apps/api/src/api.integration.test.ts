@@ -2081,4 +2081,93 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(201);
     expect(rbRes.body.deployment.rollbackCount).toBeGreaterThanOrEqual(1);
   });
+
+  it('Fase 16: Piloto Mazatlán (3-5 voluntarios), compuerta de autorización expresa, incidencias críticas bloqueantes y prueba integral de 10 pasos con cuadre independiente', async () => {
+    const ownerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const ownerToken = ownerLogin.body.token as string;
+
+    // 1. Verificar cohorte inicial de 4 restaurantes voluntarios en Mazatlán y alta asistida de un 5to
+    const overview1 = await request(app.getHttpServer())
+      .get('/api/v1/pilot/overview')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(overview1.body.restaurants.length).toBeGreaterThanOrEqual(4);
+    expect(overview1.body.roleManualsCount).toBe(8);
+    expect(overview1.body.legalReviewPending).toBe(true);
+
+    const added = await request(app.getHttpServer())
+      .post('/api/v1/pilot/restaurants')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        name: 'Cenaduría La Machado',
+        concept: 'Antojitos sinaloenses',
+        contactName: 'Martha Lizárraga',
+        contactPhone: '669-982-4411',
+        branchesCount: 1,
+      })
+      .expect(201);
+    const pilotId = added.body.restaurant.id as string;
+
+    // 2. Compuerta obligatoria: no permite pasar a turno supervisado sin autorización expresa
+    await request(app.getHttpServer())
+      .patch(`/api/v1/pilot/restaurants/${pilotId}/stage`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ stage: 'turno_supervisado' })
+      .expect(400);
+
+    const authorized = await request(app.getHttpServer())
+      .patch(`/api/v1/pilot/restaurants/${pilotId}/stage`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        authorizeActivation: true,
+        authorizedByName: 'Ana Beltrán (Dueña)',
+        stage: 'turno_supervisado',
+      })
+      .expect(200);
+    expect(authorized.body.restaurant.stage).toBe('turno_supervisado');
+    expect(authorized.body.restaurant.activationAuthorizedBy).toContain('Ana Beltrán');
+
+    // 3. Incidencia crítica abierta bloquea la recomendación de salida
+    const incRes = await request(app.getHttpServer())
+      .post('/api/v1/pilot/incidents')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        pilotRestaurantId: pilotId,
+        severity: 'critica',
+        category: 'Caja',
+        title: 'Prueba de bloqueo por incidencia crítica',
+        description: 'Debe impedir recomendación de salida mientras siga abierta.',
+        ownerName: 'Soporte L2',
+      })
+      .expect(201);
+
+    const blockedCheck = await request(app.getHttpServer())
+      .post('/api/v1/pilot/e2e-shift-check')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(201);
+    expect(blockedCheck.body.validation.recommendation).toBe('BLOQUEADO_CON_PENDIENTES');
+    expect(blockedCheck.body.validation.openCriticalIncidents).toBeGreaterThanOrEqual(1);
+
+    // 4. Resolver incidencia crítica y re-ejecutar prueba integral de 10 pasos
+    await request(app.getHttpServer())
+      .patch(`/api/v1/pilot/incidents/${incRes.body.incident.id}/resolve`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ resolutionNote: 'Corregido y verificado en ensayo supervisado.' })
+      .expect(200);
+
+    const passedCheck = await request(app.getHttpServer())
+      .post('/api/v1/pilot/e2e-shift-check')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(201);
+    const val = passedCheck.body.validation;
+    expect(val.steps).toHaveLength(10);
+    expect(val.steps.every((s: { passed: boolean }) => s.passed)).toBe(true);
+    expect(val.independentReconciliation.unexplainedDifferenceCents).toBe(0);
+    expect(val.crossTenantLeaks).toBe(0);
+    expect(val.openCriticalIncidents).toBe(0);
+    expect(val.recommendation).toBe('LISTO_PARA_PILOTO_SUPERVISADO');
+  });
 });

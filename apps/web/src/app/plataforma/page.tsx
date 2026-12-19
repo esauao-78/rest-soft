@@ -289,6 +289,12 @@ export default function PlataformaOwnerPage() {
             >
               <span>Seguridad y Respaldos</span>
             </Link>
+            <Link
+              href="/plataforma/piloto"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
+            >
+              <span>Piloto Mazatlán</span>
+            </Link>
             <button
               type="button"
               onClick={() => void loadOverview(platformToken)}
