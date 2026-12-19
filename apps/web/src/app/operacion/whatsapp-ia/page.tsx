@@ -1012,8 +1012,10 @@ export default function WhatsappIaPage() {
                   onChange={(e) => setCfgLlm(e.target.value as LlmProviderKind)}
                   className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-xs font-bold"
                 >
-                  <option value="gemini">Adaptador Gemini</option>
-                  <option value="openai">Adaptador OpenAI</option>
+                  <option value="gemini">Adaptador Gemini (Google)</option>
+                  <option value="openai">Adaptador OpenAI (ChatGPT)</option>
+                  <option value="anthropic">Adaptador Anthropic (Claude)</option>
+                  <option value="openrouter">Adaptador OpenRouter (Multi-modelo)</option>
                   <option value="local_sandbox">Sandbox local</option>
                 </select>
               </div>

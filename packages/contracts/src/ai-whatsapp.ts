@@ -1,6 +1,11 @@
 export type WhatsAppProviderKind = 'whatsapp_cloud_api' | 'evolution_api';
 
-export type LlmProviderKind = 'gemini' | 'openai' | 'local_sandbox';
+export type LlmProviderKind =
+  | 'gemini'
+  | 'openai'
+  | 'anthropic'
+  | 'openrouter'
+  | 'local_sandbox';
 
 export type AiAgentRole =
   | 'recepcion'
