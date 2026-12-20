@@ -77,6 +77,7 @@ export default function ProductosCatalogoPage() {
 
   // Modal Biblioteca de Grupos de Extras reutilizables
   const [showLibraryModal, setShowLibraryModal] = useState(false);
+  const [editingTplId, setEditingTplId] = useState<string | null>(null);
   const [tplName, setTplName] = useState('');
   const [tplRequired, setTplRequired] = useState(false);
   const [tplMax, setTplMax] = useState('3');
@@ -302,13 +303,14 @@ export default function ProductosCatalogoPage() {
     }
 
     await handleSaveModifierTemplate({
-      id: '',
+      id: editingTplId ?? '',
       name: tplName.trim(),
       required: tplRequired,
       minSelect: tplRequired ? 1 : 0,
       maxSelect: Math.max(1, Number.parseInt(tplMax, 10) || 1),
       options: validOpts,
     });
+    setEditingTplId(null);
     setTplName('');
     setTplRequired(false);
     setTplMax('3');
@@ -1462,7 +1464,7 @@ export default function ProductosCatalogoPage() {
                   Biblioteca de grupos de extras reutilizables
                 </h2>
                 <p className="text-xs text-[#48606A]">
-                  Captúralos una sola vez (ej. Proteína: Camarón \$34, Pulpo \$30, Res \$25) y aplícalos a cualquier producto nuevo o existente en 1 clic.
+                  Captúralos una sola vez (ej. Proteína: Camarón $34, Pulpo $30, Res $25) y aplícalos a cualquier producto nuevo o existente en 1 clic.
                 </p>
               </div>
               <button
@@ -1503,14 +1505,36 @@ export default function ProductosCatalogoPage() {
                       ))}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteTemplate(tpl.id)}
-                    aria-label={`Eliminar plantilla ${tpl.name}`}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF2F2]"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTplId(tpl.id);
+                        setTplName(tpl.name);
+                        setTplRequired(Boolean(tpl.required));
+                        setTplMax(String(tpl.maxSelect || 1));
+                        setTplOptions(
+                          tpl.options.length > 0
+                            ? tpl.options.map((o) => ({
+                                name: o.name,
+                                price: o.priceCents > 0 ? String(o.priceCents / 100) : '0',
+                              }))
+                            : [{ name: '', price: '' }],
+                        );
+                      }}
+                      className="rounded-lg border border-[#103D40] bg-white px-2.5 py-1.5 text-xs font-bold text-[#103D40] hover:bg-[#EBF4F4]"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteTemplate(tpl.id)}
+                      aria-label={`Eliminar plantilla ${tpl.name}`}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1520,9 +1544,28 @@ export default function ProductosCatalogoPage() {
               onSubmit={(e) => void handleCreateTemplateFromModal(e)}
               className="mt-5 space-y-3 rounded-xl border border-dashed border-[#103D40]/40 bg-[#F6F7F9] p-4"
             >
-              <h3 className="text-sm font-bold text-[#162A32]">
-                Crear nuevo grupo reutilizable
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#162A32]">
+                  {editingTplId
+                    ? `Editando grupo «${tplName || 'Extras'}»`
+                    : 'Crear nuevo grupo reutilizable'}
+                </h3>
+                {editingTplId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTplId(null);
+                      setTplName('');
+                      setTplRequired(false);
+                      setTplMax('3');
+                      setTplOptions([{ name: '', price: '' }]);
+                    }}
+                    className="rounded-lg border border-[#DFE5E8] bg-white px-2.5 py-1 text-xs font-bold text-[#48606A]"
+                  >
+                    Cancelar edición
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-bold text-[#48606A]">
@@ -1627,12 +1670,27 @@ export default function ProductosCatalogoPage() {
                 </button>
               </div>
 
-              <div className="flex justify-end pt-1">
+              <div className="flex justify-end gap-2 pt-1">
+                {editingTplId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTplId(null);
+                      setTplName('');
+                      setTplRequired(false);
+                      setTplMax('3');
+                      setTplOptions([{ name: '', price: '' }]);
+                    }}
+                    className="min-h-[42px] rounded-xl border border-[#DFE5E8] bg-white px-4 py-2 text-xs font-bold text-[#48606A]"
+                  >
+                    Cancelar
+                  </button>
+                )}
                 <button
                   type="submit"
                   className="min-h-[42px] rounded-xl bg-[#BD400D] px-5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
                 >
-                  Guardar en biblioteca
+                  {editingTplId ? 'Guardar cambios del grupo' : 'Guardar en biblioteca'}
                 </button>
               </div>
             </form>
