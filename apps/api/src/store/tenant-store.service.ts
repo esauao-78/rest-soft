@@ -134,6 +134,7 @@ export class TenantStoreService {
             hrQrChallengesByOrg: parsed.hrQrChallengesByOrg ?? {},
             hrAttendanceEventsByOrg: parsed.hrAttendanceEventsByOrg ?? {},
             hrAttendanceAdjustmentsByOrg: parsed.hrAttendanceAdjustmentsByOrg ?? {},
+            costingBudgetsByBranch: parsed.costingBudgetsByBranch ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

@@ -3,6 +3,7 @@ import { AiWhatsappService } from './ai/ai-whatsapp.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
 import { CommerceService } from './commerce/commerce.service';
+import { CostingService } from './costing/costing.service';
 import { ApiController } from './controllers/api.controller';
 import { CrmService } from './crm/crm.service';
 import { FinanceService } from './finance/finance.service';
@@ -36,6 +37,7 @@ import { TenantStoreService } from './store/tenant-store.service';
     SaasBillingService,
     HrService,
     AttendanceService,
+    CostingService,
     OpsService,
     PilotService,
   ],

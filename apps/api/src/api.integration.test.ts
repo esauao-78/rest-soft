@@ -2538,4 +2538,230 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .send({ employeeCode: 'EMP-019', pin: '9912', kind: 'entrada' })
       .expect(403);
   });
+
+  it('Fase 28A: Caso A exacto (60/100/150 u/día, equilibrio 790 u, objetivo 40% = $141.67 y con 10% comisión = $170), Caso B ponderado ($15 bebida / $60 platillo = $75,000), cero unidades, renta duplicada, denominador <= 0 y cero impacto en Finanzas', async () => {
+    // 1. Habilitar recetas.costeo en Brisa (sin requerir RH)
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+
+    await request(app.getHttpServer())
+      .post('/api/v1/platform/module-entitlements')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        organizationId: 'org-brisa',
+        moduleKey: 'recetas.costeo',
+        source: 'exception',
+        enabled: true,
+        reason: 'Prueba Fase 28A',
+      })
+      .expect(201);
+
+    const brisaLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const brisaToken = brisaLogin.body.token as string;
+
+    // Contar gastos reales en Finanzas antes de simular costeo
+    const finBefore = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/finance/overview')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .expect(200);
+    const expensesCountBefore = finBefore.body.expenses.length;
+
+    // 2. CASO A: F = $75,000 (Renta $30k + Sueldos $36k + Servicios $9k), 25 días, P=$150 neto, V=$55 (45+5+5)
+    // Incluye además una renta duplicada que debe ignorarse con advertencia
+    const casoA = await request(app.getHttpServer())
+      .put('/api/v1/branches/branch-brisa-centro/costing/budget')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({
+        periodMonth: '2026-12',
+        channel: 'mesa_domicilio',
+        channelCommissionRateDecimal: 0,
+        openDaysPerMonth: 25,
+        dailyUnitsLow: 60,
+        dailyUnitsBase: 100,
+        dailyUnitsHigh: 150,
+        allocationMethod: 'simple',
+        overheadItems: [
+          { id: 'f1', concept: 'Renta', amountMxn: 30000, frequency: 'mensual', classification: 'fijo', branchSharePercent: 100, source: 'manual', active: true },
+          { id: 'f1-dup', concept: 'Renta', amountMxn: 30000, frequency: 'mensual', classification: 'fijo', branchSharePercent: 100, source: 'manual', active: true },
+          { id: 'f2', concept: 'Sueldos fijos con cargas', amountMxn: 36000, frequency: 'mensual', classification: 'fijo', branchSharePercent: 100, source: 'manual', active: true },
+          { id: 'f3', concept: 'Servicios base', amountMxn: 9000, frequency: 'mensual', classification: 'fijo', branchSharePercent: 100, source: 'manual', active: true },
+        ],
+        recipes: [
+          {
+            productId: 'prod-caso-a',
+            productName: 'Platillo Caso A',
+            categoryName: 'Platos',
+            listPriceMxn: 150,
+            discountPercent: 0,
+            taxRateDecimal: 0,
+            ingredientsCostMxn: 45,
+            extraWasteMxn: 0,
+            packagingCostMxn: 5,
+            variableExtraCostMxn: 5,
+            estimatedMonthlyUnits: 2500,
+            allocationWeight: 1,
+            targetMarginDecimal: 0.4,
+          },
+        ],
+      })
+      .expect(200);
+
+    // Verificar detección de renta duplicada y bolsa fija exacta $75,000
+    expect(casoA.body.scenarios.base.totalFixedPoolMxn).toBe(75000);
+    expect(casoA.body.scenarios.base.warnings.some((w: string) => /duplicado/i.test(w))).toBe(true);
+
+    // 60 u/día -> 1,500/mes -> Fijo $50, Costo $105, Res $45, Margen 30.00%
+    const rLow = casoA.body.scenarios.bajo.recipes[0];
+    expect(casoA.body.scenarios.bajo.monthlyUnits).toBe(1500);
+    expect(rLow.allocatedFixedUnitMxn).toBe(50);
+    expect(rLow.totalEstimatedCostMxn).toBe(105);
+    expect(rLow.unitOperatingResultMxn).toBe(45);
+    expect(rLow.operatingMarginPct).toBe(30);
+
+    // 100 u/día -> 2,500/mes -> Fijo $30, Costo $85, Res $65, Margen 43.33%, Equilibrio 790, Res Op $162,500, Objetivo 40% = $141.67
+    const rBase = casoA.body.scenarios.base.recipes[0];
+    expect(casoA.body.scenarios.base.monthlyUnits).toBe(2500);
+    expect(rBase.allocatedFixedUnitMxn).toBe(30);
+    expect(rBase.totalEstimatedCostMxn).toBe(85);
+    expect(rBase.unitOperatingResultMxn).toBe(65);
+    expect(rBase.operatingMarginPct).toBe(43.33);
+    expect(casoA.body.scenarios.base.breakEvenMonthlyUnits).toBe(790);
+    expect(casoA.body.scenarios.base.modeledOperatingResultMxn).toBe(162500);
+    expect(rBase.targetNetPriceMxn).toBe(141.67);
+
+    // 150 u/día -> 3,750/mes -> Fijo $20, Costo $75, Res $75, Margen 50.00%
+    const rHigh = casoA.body.scenarios.alto.recipes[0];
+    expect(casoA.body.scenarios.alto.monthlyUnits).toBe(3750);
+    expect(rHigh.allocatedFixedUnitMxn).toBe(20);
+    expect(rHigh.totalEstimatedCostMxn).toBe(75);
+    expect(rHigh.unitOperatingResultMxn).toBe(75);
+    expect(rHigh.operatingMarginPct).toBe(50);
+
+    // 3. Caso A con comisión adicional de 10% del neto -> precio objetivo sube exactamente a $170.00
+    const casoACom = await request(app.getHttpServer())
+      .put('/api/v1/branches/branch-brisa-centro/costing/budget')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({
+        periodMonth: '2026-12',
+        channel: 'plataformas',
+        channelCommissionRateDecimal: 0.1,
+        openDaysPerMonth: 25,
+        dailyUnitsLow: 0, // probar también volumen cero
+        dailyUnitsBase: 100,
+        dailyUnitsHigh: 150,
+        allocationMethod: 'simple',
+        overheadItems: [
+          { id: 'f-tot', concept: 'Fijos totales', amountMxn: 75000, frequency: 'mensual', classification: 'fijo', branchSharePercent: 100, source: 'manual', active: true },
+        ],
+        recipes: [
+          {
+            productId: 'prod-caso-a',
+            productName: 'Platillo Caso A',
+            categoryName: 'Platos',
+            listPriceMxn: 150,
+            discountPercent: 0,
+            taxRateDecimal: 0,
+            ingredientsCostMxn: 45,
+            extraWasteMxn: 0,
+            packagingCostMxn: 5,
+            variableExtraCostMxn: 5,
+            estimatedMonthlyUnits: 2500,
+            allocationWeight: 1,
+            targetMarginDecimal: 0.4,
+          },
+          {
+            productId: 'prod-denom-cero',
+            productName: 'Denominador bloqueado',
+            categoryName: 'Platos',
+            listPriceMxn: 150,
+            discountPercent: 0,
+            taxRateDecimal: 0,
+            ingredientsCostMxn: 45,
+            extraWasteMxn: 0,
+            packagingCostMxn: 5,
+            variableExtraCostMxn: 5,
+            estimatedMonthlyUnits: 100,
+            allocationWeight: 1,
+            targetMarginDecimal: 0.95, // 0.95 + 0.10 = 1.05 -> denom <= 0
+          },
+        ],
+      })
+      .expect(200);
+    expect(casoACom.body.scenarios.base.recipes[0].targetNetPriceMxn).toBe(170);
+    expect(casoACom.body.scenarios.base.recipes[1].targetNetPriceMxn).toBeNull();
+    expect(casoACom.body.scenarios.base.recipes[1].targetPriceBlockedReason).toBeTruthy();
+    // Volumen cero deja F sin asignar
+    expect(casoACom.body.scenarios.bajo.unassignedFixedMxn).toBe(75000);
+
+    // 4. CASO B (ponderado): F = $75,000, 1,000 bebidas peso 1 y 1,000 platillos peso 4 -> $15 bebida y $60 platillo, total $75,000
+    const casoB = await request(app.getHttpServer())
+      .put('/api/v1/branches/branch-brisa-centro/costing/budget')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({
+        periodMonth: '2026-12',
+        channel: 'tienda_propia',
+        channelCommissionRateDecimal: 0,
+        openDaysPerMonth: 25,
+        dailyUnitsBase: 80,
+        allocationMethod: 'ponderado',
+        overheadItems: [
+          { id: 'f-b', concept: 'Renta compartida (50% de $150k)', amountMxn: 150000, frequency: 'mensual', classification: 'fijo', branchSharePercent: 50, source: 'manual', active: true },
+        ],
+        recipes: [
+          {
+            productId: 'beb-1',
+            productName: 'Bebida',
+            categoryName: 'Bebidas',
+            listPriceMxn: 50,
+            discountPercent: 0,
+            taxRateDecimal: 0,
+            ingredientsCostMxn: 10,
+            extraWasteMxn: 0,
+            packagingCostMxn: 2,
+            variableExtraCostMxn: 0,
+            estimatedMonthlyUnits: 1000,
+            allocationWeight: 1,
+            targetMarginDecimal: 0.3,
+          },
+          {
+            productId: 'plt-1',
+            productName: 'Platillo',
+            categoryName: 'Platos',
+            listPriceMxn: 180,
+            discountPercent: 0,
+            taxRateDecimal: 0,
+            ingredientsCostMxn: 50,
+            extraWasteMxn: 0,
+            packagingCostMxn: 5,
+            variableExtraCostMxn: 0,
+            estimatedMonthlyUnits: 1000,
+            allocationWeight: 4,
+            targetMarginDecimal: 0.3,
+          },
+        ],
+      })
+      .expect(200);
+    expect(casoB.body.scenarios.base.totalFixedPoolMxn).toBe(75000);
+    expect(casoB.body.scenarios.base.recipes[0].allocatedFixedUnitMxn).toBe(15);
+    expect(casoB.body.scenarios.base.recipes[1].allocatedFixedUnitMxn).toBe(60);
+    expect(casoB.body.scenarios.base.assignedFixedTotalMxn).toBe(75000);
+    expect(casoB.body.scenarios.base.unassignedFixedMxn).toBe(0);
+
+    // 5. Confirmar que el análisis de costeo JAMÁS creó gastos nuevos en Finanzas
+    const finAfter = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/finance/overview')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .expect(200);
+    expect(finAfter.body.expenses.length).toBe(expensesCountBefore);
+  });
 });

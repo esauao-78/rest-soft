@@ -910,6 +910,12 @@ export default function InventarioRecetasPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Link
+            href="/administracion/costeo"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#9F350A]"
+          >
+            <span>Costeo y rentabilidad</span>
+          </Link>
           {alerts.length > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-[#BD400D] px-3 py-1 text-xs font-bold text-white">
               <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />

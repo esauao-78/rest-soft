@@ -1,0 +1,362 @@
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+} from '@nestjs/common';
+import {
+  evaluateCostingScenario,
+  resolveProductBasePriceCents,
+  round2,
+  type CostingAllocationMethod,
+  type CostingBudgetRecord,
+  type CostingChannel,
+  type CostingOverheadItem,
+  type CostingOverviewResponse,
+  type CostingRecipeInput,
+  type SessionContext,
+} from '@mesa-norte/contracts';
+import { SaasBillingService } from '../saas/saas-billing.service';
+import { TenantStoreService } from '../store/tenant-store.service';
+
+export interface SaveCostingBudgetInput {
+  periodMonth: string;
+  channel: CostingChannel;
+  channelCommissionRateDecimal?: number;
+  openDaysPerMonth?: number;
+  dailyUnitsLow?: number;
+  dailyUnitsBase?: number;
+  dailyUnitsHigh?: number;
+  allocationMethod?: CostingAllocationMethod;
+  semaphoreLowMarginPct?: number;
+  semaphoreHealthyMarginPct?: number;
+  overheadItems?: CostingOverheadItem[];
+  recipes?: CostingRecipeInput[];
+}
+
+@Injectable()
+export class CostingService {
+  constructor(
+    @Inject(TenantStoreService) private readonly store: TenantStoreService,
+    @Inject(SaasBillingService) private readonly saas: SaasBillingService,
+  ) {}
+
+  private assertAccess(session: SessionContext, branchId: string): void {
+    // Funciona con recetas.costeo SIN requerir contratar RH ni nómina
+    this.saas.assertModuleEnabled(session.organization.id, branchId, 'recetas.costeo');
+    const allowedRoles = ['owner', 'manager', 'accounting', 'inventory'];
+    if (!allowedRoles.includes(session.role)) {
+      throw new ForbiddenException(
+        'Solo Dueño, Gerente, Contabilidad o Almacén pueden acceder a Costeo y Rentabilidad.',
+      );
+    }
+    if (!session.allowedBranches.some((b) => b.id === branchId)) {
+      throw new ForbiddenException('No tienes acceso a esta sucursal.');
+    }
+  }
+
+  private buildDefaultBudget(
+    organizationId: string,
+    branchId: string,
+    periodMonth: string,
+    channel: CostingChannel,
+    actorName: string,
+  ): CostingBudgetRecord {
+    const db = this.store.getRawDatabase();
+    const products = db.productsByOrg[organizationId] ?? [];
+    const categories = db.categoriesByOrg[organizationId] ?? [];
+    const recipes = db.productRecipesByOrg[organizationId] ?? [];
+    const branchExpenses = (db.expensesByBranch[branchId] ?? []).filter(
+      (e) => e.organizationId === organizationId && e.isOperating,
+    );
+
+    const overheadItems: CostingOverheadItem[] = branchExpenses.map((e) => ({
+      id: `ovh-fin-${e.id}`,
+      concept: e.description,
+      amountMxn: round2(e.amountCents / 100),
+      frequency:
+        e.recurrencePeriod === 'semanal'
+          ? 'semanal'
+          : e.recurrencePeriod === 'quincenal'
+            ? 'quincenal'
+            : 'mensual',
+      classification: 'fijo',
+      branchSharePercent: 100,
+      source: 'importado_finanzas',
+      sourceExpenseId: e.id,
+      categoryLabel: e.category,
+      active: true,
+    }));
+
+    const recipeInputs: CostingRecipeInput[] = products.map((p) => {
+      const cat = categories.find((c) => c.id === p.categoryId);
+      const rec = recipes.find((r) => r.productId === p.id);
+      const costCents =
+        p.costMode === 'auto_recipe' && rec
+          ? rec.computedCostCents
+          : (p.costCents ?? rec?.computedCostCents ?? 0);
+      const listPriceCents =
+        channel === 'plataformas'
+          ? resolveProductBasePriceCents(p, 'domicilio')
+          : p.basePriceCents;
+      const isDrink = (cat?.name ?? '').toLowerCase().includes('bebida');
+
+      return {
+        productId: p.id,
+        productName: p.name,
+        categoryName: cat?.name ?? 'General',
+        listPriceMxn: round2(listPriceCents / 100),
+        discountPercent: 0,
+        taxRateDecimal: 0.16,
+        ingredientsCostMxn: round2(costCents / 100),
+        extraWasteMxn: 0,
+        packagingCostMxn: channel === 'mesa_domicilio' ? 0 : 8,
+        variableExtraCostMxn: 5,
+        estimatedMonthlyUnits: 100,
+        allocationWeight: isDrink ? 1 : 4,
+        targetMarginDecimal: 0.35,
+      };
+    });
+
+    return {
+      id: `cbg-${branchId}-${periodMonth}-${channel}`,
+      organizationId,
+      branchId,
+      periodMonth,
+      channel,
+      channelCommissionRateDecimal: channel === 'plataformas' ? 0.3 : 0,
+      openDaysPerMonth: 25,
+      dailyUnitsLow: 60,
+      dailyUnitsBase: 100,
+      dailyUnitsHigh: 150,
+      allocationMethod: 'simple',
+      semaphoreLowMarginPct: 20,
+      semaphoreHealthyMarginPct: 35,
+      overheadItems,
+      recipes: recipeInputs,
+      version: 1,
+      updatedBy: actorName,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  private computePosHistorical(
+    organizationId: string,
+    branchId: string,
+    periodMonth: string,
+  ) {
+    const db = this.store.getRawDatabase();
+    const orders = (db.ordersByBranch[branchId] ?? []).filter(
+      (o) =>
+        o.organizationId === organizationId &&
+        o.createdAt.startsWith(periodMonth),
+    );
+    const products = db.productsByOrg[organizationId] ?? [];
+    const recipes = db.productRecipesByOrg[organizationId] ?? [];
+
+    const activeDays = new Set<string>();
+    let units = 0;
+    let netSalesCents = 0;
+    let cogsCents = 0;
+
+    for (const order of orders) {
+      activeDays.add(order.createdAt.slice(0, 10));
+      for (const item of order.items) {
+        // Excluir cancelados antes de elaborar
+        if (item.elaborationStatus === 'cancelado') continue;
+        units += item.quantity;
+        netSalesCents += item.unitPriceCents * item.quantity;
+        const rec = recipes.find((r) => r.productId === item.productId);
+        const prod = products.find((p) => p.id === item.productId);
+        const unitCost =
+          prod?.costMode === 'auto_recipe' && rec
+            ? rec.computedCostCents
+            : (prod?.costCents ?? rec?.computedCostCents ?? 0);
+        cogsCents += unitCost * item.quantity;
+      }
+      netSalesCents = Math.max(0, netSalesCents - (order.discountCents ?? 0));
+    }
+
+    // Mermas reales registradas por separado (incluye devoluciones después de cocinar)
+    const movements = (db.inventoryMovementsByBranch[branchId] ?? []).filter(
+      (m) =>
+        m.organizationId === organizationId &&
+        m.createdAt.startsWith(periodMonth) &&
+        (m.type === 'merma_cancelacion' || m.type === 'merma_manual'),
+    );
+    const wasteCents = movements.reduce((sum, m) => {
+      const qtyAbs = Math.abs(m.deltaOnHandBase);
+      return sum + Math.round((qtyAbs * m.unitCostPerMajorCents) / 1000);
+    }, 0);
+
+    const daysAnalyzed = activeDays.size;
+    const currentMonth = new Date().toISOString().slice(0, 7);
+
+    return {
+      daysAnalyzed,
+      avgDailyUnits: daysAnalyzed > 0 ? round2(units / daysAnalyzed) : 0,
+      realPeriodUnitsToDate: units,
+      realPeriodNetSalesMxn: round2(netSalesCents / 100),
+      realPeriodCogsMxn: round2(cogsCents / 100),
+      realPeriodWasteMxn: round2(wasteCents / 100),
+      isPeriodOpen: periodMonth === currentMonth,
+    };
+  }
+
+  getOverview(
+    session: SessionContext,
+    branchId: string,
+    periodMonthParam?: string,
+    channelParam?: CostingChannel,
+    requestId = 'req-cost-ov',
+  ): CostingOverviewResponse {
+    this.assertAccess(session, branchId);
+    const orgId = session.organization.id;
+    const branch = session.allowedBranches.find((b) => b.id === branchId);
+    const periodMonth =
+      (periodMonthParam ?? '').trim() || new Date().toISOString().slice(0, 7);
+    const channel: CostingChannel =
+      channelParam === 'plataformas' || channelParam === 'tienda_propia'
+        ? channelParam
+        : 'mesa_domicilio';
+
+    const db = this.store.getRawDatabase();
+    db.costingBudgetsByBranch = db.costingBudgetsByBranch ?? {};
+    const list = db.costingBudgetsByBranch[branchId] ?? [];
+    let budget = list.find(
+      (b) =>
+        b.organizationId === orgId &&
+        b.periodMonth === periodMonth &&
+        b.channel === channel,
+    );
+    if (!budget) {
+      budget = this.buildDefaultBudget(
+        orgId,
+        branchId,
+        periodMonth,
+        channel,
+        session.user.fullName,
+      );
+    }
+
+    const posHistoricalSuggestion = this.computePosHistorical(
+      orgId,
+      branchId,
+      periodMonth,
+    );
+
+    const scenarios = {
+      bajo: evaluateCostingScenario({ scenario: 'bajo', budget }),
+      base: evaluateCostingScenario({ scenario: 'base', budget }),
+      alto: evaluateCostingScenario({ scenario: 'alto', budget }),
+      real: evaluateCostingScenario({
+        scenario: 'real',
+        budget,
+        overrideDailyUnits: posHistoricalSuggestion.avgDailyUnits,
+        overrideMonthlyUnits: posHistoricalSuggestion.realPeriodUnitsToDate,
+      }),
+    };
+
+    return {
+      requestId,
+      branchId,
+      branchName: branch?.name ?? branchId,
+      budget,
+      posHistoricalSuggestion,
+      scenarios,
+    };
+  }
+
+  saveBudget(
+    session: SessionContext,
+    branchId: string,
+    input: SaveCostingBudgetInput,
+    requestId = 'req-cost-save',
+  ): CostingOverviewResponse {
+    this.assertAccess(session, branchId);
+    const orgId = session.organization.id;
+    const periodMonth =
+      (input.periodMonth ?? '').trim() || new Date().toISOString().slice(0, 7);
+    const channel: CostingChannel = input.channel ?? 'mesa_domicilio';
+
+    const db = this.store.getRawDatabase();
+    db.costingBudgetsByBranch = db.costingBudgetsByBranch ?? {};
+    const list = db.costingBudgetsByBranch[branchId] ?? [];
+    const existingIdx = list.findIndex(
+      (b) =>
+        b.organizationId === orgId &&
+        b.periodMonth === periodMonth &&
+        b.channel === channel,
+    );
+    const base =
+      existingIdx !== -1
+        ? list[existingIdx]!
+        : this.buildDefaultBudget(
+            orgId,
+            branchId,
+            periodMonth,
+            channel,
+            session.user.fullName,
+          );
+
+    const updated: CostingBudgetRecord = {
+      ...base,
+      channelCommissionRateDecimal:
+        typeof input.channelCommissionRateDecimal === 'number'
+          ? Math.max(0, Math.min(0.95, input.channelCommissionRateDecimal))
+          : base.channelCommissionRateDecimal,
+      openDaysPerMonth:
+        typeof input.openDaysPerMonth === 'number' && input.openDaysPerMonth >= 1
+          ? Math.min(31, Math.round(input.openDaysPerMonth))
+          : base.openDaysPerMonth,
+      dailyUnitsLow:
+        typeof input.dailyUnitsLow === 'number'
+          ? Math.max(0, input.dailyUnitsLow)
+          : base.dailyUnitsLow,
+      dailyUnitsBase:
+        typeof input.dailyUnitsBase === 'number'
+          ? Math.max(0, input.dailyUnitsBase)
+          : base.dailyUnitsBase,
+      dailyUnitsHigh:
+        typeof input.dailyUnitsHigh === 'number'
+          ? Math.max(0, input.dailyUnitsHigh)
+          : base.dailyUnitsHigh,
+      allocationMethod: input.allocationMethod ?? base.allocationMethod,
+      semaphoreLowMarginPct:
+        typeof input.semaphoreLowMarginPct === 'number'
+          ? input.semaphoreLowMarginPct
+          : base.semaphoreLowMarginPct,
+      semaphoreHealthyMarginPct:
+        typeof input.semaphoreHealthyMarginPct === 'number'
+          ? input.semaphoreHealthyMarginPct
+          : base.semaphoreHealthyMarginPct,
+      overheadItems: Array.isArray(input.overheadItems)
+        ? input.overheadItems
+        : base.overheadItems,
+      recipes: Array.isArray(input.recipes) ? input.recipes : base.recipes,
+      version: base.version + 1,
+      updatedBy: session.user.fullName,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (existingIdx !== -1) {
+      list[existingIdx] = updated;
+    } else {
+      list.unshift(updated);
+    }
+    db.costingBudgetsByBranch[branchId] = list;
+
+    // Una asignación analítica JAMÁS crea gastos en Finanzas ni altera precios publicados
+    this.store.persistAndAudit({
+      organizationId: orgId,
+      branchId,
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'costing.budget.saved',
+      targetType: 'costing_budget',
+      targetId: updated.id,
+      reason: `Presupuesto de costeo ${periodMonth} (${channel}) v${updated.version} guardado (analítico, sin afectar Finanzas).`,
+    });
+
+    return this.getOverview(session, branchId, periodMonth, channel, requestId);
+  }
+}

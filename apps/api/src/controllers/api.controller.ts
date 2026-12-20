@@ -123,6 +123,10 @@ import {
   type UpsertModuleEntitlementInput,
 } from '../saas/saas-billing.service';
 import {
+  CostingService,
+  type SaveCostingBudgetInput,
+} from '../costing/costing.service';
+import {
   AttendanceService,
   type CreateAttendanceAdjustmentInput,
   type DynamicQrClockInput,
@@ -162,6 +166,7 @@ export class ApiController {
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
     @Inject(HrService) private readonly hr: HrService,
     @Inject(AttendanceService) private readonly attendance: AttendanceService,
+    @Inject(CostingService) private readonly costing: CostingService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(PilotService) private readonly pilot: PilotService,
   ) {}
@@ -3181,6 +3186,42 @@ export class ApiController {
       requestId: req.requestId ?? 'req-ksk-sync',
       ...this.attendance.syncOfflineQueue(deviceToken ?? '', body?.events ?? []),
     };
+  }
+
+  // ---------- Fase 28A · Recetas → Costeo y Rentabilidad (recetas.costeo) ----------
+
+  @Get('branches/:branchId/costing/overview')
+  getCostingOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Query('periodMonth') periodMonth: string | undefined,
+    @Query('channel') channel: 'mesa_domicilio' | 'tienda_propia' | 'plataformas' | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.costing.getOverview(
+      session,
+      branchId,
+      periodMonth,
+      channel,
+      req.requestId ?? 'req-cost-ov',
+    );
+  }
+
+  @Put('branches/:branchId/costing/budget')
+  saveCostingBudget(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: SaveCostingBudgetInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.costing.saveBudget(
+      session,
+      branchId,
+      body,
+      req.requestId ?? 'req-cost-save',
+    );
   }
 
   @Post('platform/support-access')

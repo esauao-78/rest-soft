@@ -21,6 +21,11 @@ import type {
   CashSessionView,
   CatalogCategory,
   CatalogProduct,
+  CostingAllocationMethod,
+  CostingChannel,
+  CostingOverheadItem,
+  CostingOverviewResponse,
+  CostingRecipeInput,
   CsvImportCommitResponse,
   CsvImportPreviewResponse,
   CustomerGroup,
@@ -2541,6 +2546,43 @@ export const apiClient = {
       headers: { 'x-kiosk-device-token': deviceToken },
       body: JSON.stringify({ events }),
     });
+  },
+
+  // Fase 28A · Recetas → Costeo y Rentabilidad
+  getCostingOverview(
+    branchId: string,
+    params?: { periodMonth?: string; channel?: CostingChannel },
+  ) {
+    const qs = new URLSearchParams();
+    if (params?.periodMonth) qs.set('periodMonth', params.periodMonth);
+    if (params?.channel) qs.set('channel', params.channel);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<CostingOverviewResponse>(
+      `/branches/${encodeURIComponent(branchId)}/costing/overview${suffix}`,
+    );
+  },
+
+  saveCostingBudget(
+    branchId: string,
+    payload: {
+      periodMonth: string;
+      channel: CostingChannel;
+      channelCommissionRateDecimal?: number;
+      openDaysPerMonth?: number;
+      dailyUnitsLow?: number;
+      dailyUnitsBase?: number;
+      dailyUnitsHigh?: number;
+      allocationMethod?: CostingAllocationMethod;
+      semaphoreLowMarginPct?: number;
+      semaphoreHealthyMarginPct?: number;
+      overheadItems?: CostingOverheadItem[];
+      recipes?: CostingRecipeInput[];
+    },
+  ) {
+    return apiFetch<CostingOverviewResponse>(
+      `/branches/${encodeURIComponent(branchId)}/costing/budget`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    );
   },
 
   grantPlatformSupportAccess(

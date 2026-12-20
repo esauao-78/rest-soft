@@ -4,9 +4,9 @@
 - **Documento maestro V2:** [RESTIA_MAESTRO_V2.md](../RESTIA_MAESTRO_V2.md)
 - **Historial previo (Fases 01–16, preservado sin sobrescribir):** [docs/ESTADO.md](./ESTADO.md)
 - **Versión base auditada:** Commit `db25ea3` (rama `master` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Fase 18 · Reloj checador y asistencia**
+- **Fase activa:** **Fase 28A · Recetas → Costeo avanzado y rentabilidad**
 - **Estado de la fase activa:** **Completada en rama `feat/restia-v2` — En espera de aprobación del propietario**
-- **Siguiente paso propuesto:** `Apruebo 18. Inicia 19.` (Horarios laborales) o `Apruebo 18. Inicia 28A.` (si deseas adelantar Recetas → Costeo y rentabilidad)
+- **Siguiente paso propuesto:** `Apruebo 28A. Inicia 19.` (continuar secuencia RH con Horarios laborales) o `Apruebo 28A. Inicia 28B.` (Ingeniería de menú con IA)
 
 ---
 
@@ -16,7 +16,7 @@
 |---|---|---|---|---|
 | **17A** | Auditoría técnica previa (sin cambios a código/BD) | Fases 01–16 aprobadas | **Aprobada** | [docs/restia-v2/17A.md](./restia-v2/17A.md) |
 | **17B** | Catálogo modular V2, planes/complementos, expedientes RH y permisos | 17A aprobada | **Aprobada** | [docs/restia-v2/17B.md](./restia-v2/17B.md) |
-| **18** | Reloj checador (quiosco tablet, PIN hash, QR 30s, modo offline) | 17B | **En revisión** | [docs/restia-v2/18.md](./restia-v2/18.md) |
+| **18** | Reloj checador (quiosco tablet, PIN hash, QR 30s, modo offline) | 17B | **Aprobada** | [docs/restia-v2/18.md](./restia-v2/18.md) |
 | **19** | Horarios laborales (turnos fijos, nocturnos, partidos, IA cobertura) | 17B, 18 | Pendiente | — |
 | **20** | Incidencias, tolerancias, incapacidades y vacaciones | 17B, 18, 19 | Pendiente | — |
 | **21A** | Prenómina y reparto determinista de propinas | 17B, 20, Caja POS | Pendiente | — |
@@ -28,7 +28,7 @@
 | **25** | Checklists operativos (apertura, cierre, limpieza, seguridad) | 17B | Pendiente | — |
 | **26** | Activos, mantenimiento preventivo/correctivo e higiene (QR equipo) | 17B | Pendiente | — |
 | **27** | Compras avanzadas (solicitudes, cotizaciones, recepción parcial) | 17B, Inventario | Pendiente | — |
-| **28A** | Recetas → Costeo avanzado y rentabilidad (escenarios, equilibrio) | 17B (adelantable) | Pendiente | — |
+| **28A** | Recetas → Costeo avanzado y rentabilidad (escenarios, equilibrio) | 17B (adelantable) | **En revisión** | [docs/restia-v2/28A.md](./restia-v2/28A.md) |
 | **28B** | Ingeniería de menú con IA (matriz popularidad vs contribución) | 28A, IA | Pendiente | — |
 | **29** | Reputación (encuesta QR en ticket, quejas, Google Business Profile) | 17B, CRM | Pendiente | — |
 | **30** | Pantalla pública de pedidos y quiosco autoservicio cliente | 17B, KDS, Pagos | Pendiente | — |

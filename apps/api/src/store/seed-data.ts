@@ -10,6 +10,7 @@ import type {
   CashSession,
   CatalogCategory,
   CatalogProduct,
+  CostingBudgetRecord,
   CustomerRecord,
   DeliveryAssignmentRecord,
   DemoCoupon,
@@ -157,6 +158,7 @@ export interface PersistedTenantDatabase {
   hrQrChallengesByOrg?: Record<string, HrQrChallenge[]>;
   hrAttendanceEventsByOrg?: Record<string, HrAttendanceEvent[]>;
   hrAttendanceAdjustmentsByOrg?: Record<string, HrAttendanceAdjustment[]>;
+  costingBudgetsByBranch?: Record<string, CostingBudgetRecord[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];
