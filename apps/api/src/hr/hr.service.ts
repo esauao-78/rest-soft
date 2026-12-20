@@ -909,4 +909,35 @@ export class HrService {
       document: doc,
     };
   }
+
+  deleteDocument(
+    session: SessionContext,
+    branchId: string,
+    documentId: string,
+  ): { deleted: true; documentId: string } {
+    this.assertHrAccess(session, branchId);
+    const orgId = session.organization.id;
+    const { documents } = this.ensureOrgCollections(orgId);
+
+    const idx = documents.findIndex(
+      (d) => d.id === documentId && d.branchId === branchId,
+    );
+    if (idx === -1) {
+      throw new NotFoundException('Documento privado no encontrado en esta sucursal.');
+    }
+    const [removed] = documents.splice(idx, 1);
+
+    this.store.persistAndAudit({
+      organizationId: orgId,
+      branchId,
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'hr.document.deleted',
+      targetType: 'hr_document',
+      targetId: documentId,
+      reason: `Documento privado "${removed?.title ?? documentId}" eliminado del expediente`,
+    });
+
+    return { deleted: true, documentId };
+  }
 }

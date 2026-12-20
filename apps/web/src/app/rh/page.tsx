@@ -790,6 +790,37 @@ export default function RecursosHumanosPage() {
                                   >
                                     Generar enlace temporal (5 min)
                                   </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={async () => {
+                                      if (
+                                        !window.confirm(
+                                          `¿Eliminar el documento "${doc.title}" del expediente?`,
+                                        )
+                                      ) {
+                                        return;
+                                      }
+                                      setBusy(true);
+                                      setError(null);
+                                      try {
+                                        await apiClient.deleteHrDocument(branchId, doc.id);
+                                        setNotice(`Documento "${doc.title}" eliminado del expediente.`);
+                                        await loadAll(branchId);
+                                      } catch (err) {
+                                        setError(
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'No se pudo eliminar el documento.',
+                                        );
+                                      } finally {
+                                        setBusy(false);
+                                      }
+                                    }}
+                                    className="rounded border border-[#F5B5B5] bg-[#FFF2F2] px-2 py-0.5 text-[10px] font-bold text-[#9B1C1C] hover:bg-[#FDE2E2]"
+                                  >
+                                    Eliminar
+                                  </button>
                                 </div>
                               </li>
                             ))}

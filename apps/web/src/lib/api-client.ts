@@ -2458,6 +2458,13 @@ export const apiClient = {
     );
   },
 
+  deleteHrDocument(branchId: string, documentId: string) {
+    return apiFetch<{ requestId: string; deleted: true; documentId: string }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/documents/${encodeURIComponent(documentId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
   // Fase 18 · Reloj Checador y Asistencia
   getAttendanceOverview(branchId: string, date?: string) {
     const qs = date ? `?date=${encodeURIComponent(date)}` : '';

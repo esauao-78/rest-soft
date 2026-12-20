@@ -3096,6 +3096,20 @@ export class ApiController {
     };
   }
 
+  @Delete('branches/:branchId/hr/documents/:documentId')
+  deleteHrDocument(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('documentId') documentId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-doc-del',
+      ...this.hr.deleteDocument(session, branchId, documentId),
+    };
+  }
+
   // ---------- Fase 18 · Reloj Checador y Asistencia (rh.asistencia) ----------
 
   @Get('branches/:branchId/attendance/overview')
