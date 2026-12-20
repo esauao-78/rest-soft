@@ -110,6 +110,11 @@ export interface HrEmployeeDocument {
   title: string;
   fileName: string;
   mimeType: string;
+  /** URL externa opcional (Google Drive, Dropbox, OneDrive, etc.) */
+  externalUrl?: string | null;
+  /** Contenido base64 data URL si el archivo se subió desde la PC (máx. 4 MB) */
+  fileDataUrl?: string | null;
+  fileSizeBytes?: number | null;
   expiresAt: string | null;
   uploadedBy: string;
   uploadedAt: string;

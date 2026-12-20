@@ -2433,6 +2433,10 @@ export const apiClient = {
       kind: HrDocumentKind;
       title: string;
       fileName: string;
+      mimeType?: string;
+      externalUrl?: string | null;
+      fileDataUrl?: string | null;
+      fileSizeBytes?: number | null;
       expiresAt?: string | null;
     },
   ) {

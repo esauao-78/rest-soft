@@ -99,6 +99,9 @@ export interface UploadHrDocumentInput {
   title: string;
   fileName: string;
   mimeType?: string;
+  externalUrl?: string | null;
+  fileDataUrl?: string | null;
+  fileSizeBytes?: number | null;
   expiresAt?: string | null;
 }
 
@@ -784,9 +787,26 @@ export class HrService {
     if (!emp) throw new NotFoundException('Expediente no encontrado en esta sucursal.');
 
     const title = (input.title ?? '').trim();
-    const fileName = (input.fileName ?? '').trim();
+    const externalUrl = (input.externalUrl ?? '').trim();
+    const fileDataUrl = (input.fileDataUrl ?? '').trim();
+    const rawFileName = (input.fileName ?? '').trim();
+
+    if (externalUrl && !/^https?:\/\/\S+$/i.test(externalUrl)) {
+      throw new BadRequestException(
+        'El enlace externo debe iniciar con http:// o https://.',
+      );
+    }
+    if (fileDataUrl && fileDataUrl.length > 6 * 1024 * 1024) {
+      throw new BadRequestException(
+        'El archivo excede el tamaño máximo permitido (4 MB). Usa un enlace externo para archivos más pesados.',
+      );
+    }
+
+    const fileName = rawFileName || (externalUrl ? 'Enlace externo' : '');
     if (!title || !fileName) {
-      throw new BadRequestException('Indica título y nombre de archivo del documento.');
+      throw new BadRequestException(
+        'Indica título y sube un archivo desde tu PC o pega un enlace válido.',
+      );
     }
 
     const now = new Date().toISOString();
@@ -798,7 +818,13 @@ export class HrService {
       kind: input.kind,
       title,
       fileName,
-      mimeType: input.mimeType || 'application/pdf',
+      mimeType: input.mimeType || (externalUrl && !fileDataUrl ? 'text/uri-list' : 'application/pdf'),
+      externalUrl: externalUrl || null,
+      fileDataUrl: fileDataUrl || null,
+      fileSizeBytes:
+        typeof input.fileSizeBytes === 'number' && input.fileSizeBytes > 0
+          ? Math.round(input.fileSizeBytes)
+          : null,
       expiresAt: input.expiresAt || null,
       uploadedBy: session.user.fullName,
       uploadedAt: now,

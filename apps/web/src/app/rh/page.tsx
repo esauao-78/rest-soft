@@ -93,6 +93,11 @@ export default function RecursosHumanosPage() {
   const [docKind, setDocKind] = useState<HrDocumentKind>('contrato');
   const [docTitle, setDocTitle] = useState('');
   const [docFileName, setDocFileName] = useState('');
+  const [docSourceMode, setDocSourceMode] = useState<'file' | 'link'>('file');
+  const [docExternalUrl, setDocExternalUrl] = useState('');
+  const [docFileDataUrl, setDocFileDataUrl] = useState<string | null>(null);
+  const [docMimeType, setDocMimeType] = useState<string>('application/pdf');
+  const [docFileSizeBytes, setDocFileSizeBytes] = useState<number | null>(null);
   const [docExpiresAt, setDocExpiresAt] = useState('');
 
   const loadAll = useCallback(async (targetBranchId: string) => {
@@ -567,7 +572,33 @@ export default function RecursosHumanosPage() {
                         <div className="text-xs font-extrabold text-[#162A32]">
                           Documentos privados con bitácora de acceso ({selectedEmployee.documents.length})
                         </div>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+
+                        <div className="flex flex-wrap gap-1.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setDocSourceMode('file')}
+                            className={`rounded-lg px-2.5 py-1 font-bold ${
+                              docSourceMode === 'file'
+                                ? 'bg-[#103D40] text-white'
+                                : 'border border-[#DFE5E8] bg-white text-[#48606A]'
+                            }`}
+                          >
+                            Subir archivo desde PC
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDocSourceMode('link')}
+                            className={`rounded-lg px-2.5 py-1 font-bold ${
+                              docSourceMode === 'link'
+                                ? 'bg-[#103D40] text-white'
+                                : 'border border-[#DFE5E8] bg-white text-[#48606A]'
+                            }`}
+                          >
+                            Agregar por enlace (URL)
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                           <select
                             value={docKind}
                             onChange={(e) => setDocKind(e.target.value as HrDocumentKind)}
@@ -587,13 +618,6 @@ export default function RecursosHumanosPage() {
                             className="h-9 rounded-lg border border-[#DFE5E8] px-2.5 text-xs"
                           />
                           <input
-                            type="text"
-                            value={docFileName}
-                            onChange={(e) => setDocFileName(e.target.value)}
-                            placeholder="Archivo (contrato.pdf)"
-                            className="h-9 rounded-lg border border-[#DFE5E8] px-2.5 text-xs"
-                          />
-                          <input
                             type="date"
                             value={docExpiresAt}
                             onChange={(e) => setDocExpiresAt(e.target.value)}
@@ -601,32 +625,116 @@ export default function RecursosHumanosPage() {
                             className="h-9 rounded-lg border border-[#DFE5E8] px-2 text-xs"
                           />
                         </div>
+
+                        {docSourceMode === 'file' ? (
+                          <div className="rounded-lg border border-dashed border-[#103D40]/40 bg-[#F6F7F9] p-2.5 text-xs">
+                            <input
+                              type="file"
+                              accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) {
+                                  setDocFileDataUrl(null);
+                                  setDocFileSizeBytes(null);
+                                  return;
+                                }
+                                if (file.size > 4 * 1024 * 1024) {
+                                  setError(
+                                    'El archivo supera 4 MB. Para archivos más pesados usa la pestaña "Agregar por enlace (URL)".',
+                                  );
+                                  e.target.value = '';
+                                  return;
+                                }
+                                setError(null);
+                                setDocFileName(file.name);
+                                setDocMimeType(file.type || 'application/octet-stream');
+                                setDocFileSizeBytes(file.size);
+                                if (!docTitle.trim()) {
+                                  setDocTitle(file.name.replace(/\.[^.]+$/, ''));
+                                }
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  if (typeof reader.result === 'string') {
+                                    setDocFileDataUrl(reader.result);
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                              }}
+                              className="block w-full text-xs text-[#162A32] file:mr-3 file:rounded-lg file:border-0 file:bg-[#103D40] file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-white hover:file:bg-[#0D3235]"
+                            />
+                            <p className="mt-1 text-[10px] text-[#48606A]">
+                              PDF, JPG, PNG, WEBP o Word (máx. 4 MB).{' '}
+                              {docFileName && docFileSizeBytes
+                                ? `Seleccionado: ${docFileName} (${(docFileSizeBytes / 1024).toFixed(0)} KB)`
+                                : 'Se guarda de forma segura en el expediente.'}
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <input
+                              type="url"
+                              value={docExternalUrl}
+                              onChange={(e) => setDocExternalUrl(e.target.value)}
+                              placeholder="https://drive.google.com/... o enlace seguro"
+                              className="h-9 rounded-lg border border-[#DFE5E8] px-2.5 text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={docFileName}
+                              onChange={(e) => setDocFileName(e.target.value)}
+                              placeholder="Nombre opcional (ej. INE.pdf)"
+                              className="h-9 rounded-lg border border-[#DFE5E8] px-2.5 text-xs"
+                            />
+                          </div>
+                        )}
+
                         <button
                           type="button"
-                          disabled={busy || !docTitle || !docFileName}
+                          disabled={
+                            busy ||
+                            !docTitle.trim() ||
+                            (docSourceMode === 'file' ? !docFileName.trim() : !docExternalUrl.trim())
+                          }
                           onClick={async () => {
                             setBusy(true);
+                            setError(null);
                             try {
                               await apiClient.uploadHrDocument(
                                 branchId,
                                 selectedEmployee.employment.id,
                                 {
                                   kind: docKind,
-                                  title: docTitle,
-                                  fileName: docFileName,
+                                  title: docTitle.trim(),
+                                  fileName:
+                                    docFileName.trim() ||
+                                    (docSourceMode === 'link' ? 'Enlace externo' : ''),
+                                  mimeType: docMimeType,
+                                  externalUrl:
+                                    docSourceMode === 'link' ? docExternalUrl.trim() : null,
+                                  fileDataUrl: docSourceMode === 'file' ? docFileDataUrl : null,
+                                  fileSizeBytes: docSourceMode === 'file' ? docFileSizeBytes : null,
                                   expiresAt: docExpiresAt || null,
                                 },
                               );
                               setDocTitle('');
                               setDocFileName('');
+                              setDocExternalUrl('');
+                              setDocFileDataUrl(null);
+                              setDocFileSizeBytes(null);
                               setDocExpiresAt('');
                               setNotice('Documento privado registrado y auditado.');
                               await loadAll(branchId);
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'No se pudo registrar el documento.',
+                              );
                             } finally {
                               setBusy(false);
                             }
                           }}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#BD400D] px-3 text-xs font-bold text-white"
+                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#BD400D] px-3 text-xs font-bold text-white disabled:opacity-50"
                         >
                           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Registrar documento</span>
@@ -639,26 +747,50 @@ export default function RecursosHumanosPage() {
                                 key={doc.id}
                                 className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#F6F7F9] px-2.5 py-1.5"
                               >
-                                <span>
+                                <span className="min-w-0">
                                   <strong>{doc.title}</strong> ({doc.fileName})
+                                  {doc.fileSizeBytes
+                                    ? ` · ${(doc.fileSizeBytes / 1024).toFixed(0)} KB`
+                                    : ''}
                                   {doc.expiresAt ? ` · Vence ${doc.expiresAt}` : ''}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    const linkRes = await apiClient.issueHrDocumentLink(
-                                      branchId,
-                                      doc.id,
-                                    );
-                                    setNotice(
-                                      `Enlace temporal privado emitido (expira ${linkRes.expiresAt.slice(11, 19)} UTC) y registrado en bitácora.`,
-                                    );
-                                    await loadAll(branchId);
-                                  }}
-                                  className="rounded border border-[#103D40] bg-white px-2 py-0.5 text-[10px] font-bold text-[#103D40]"
-                                >
-                                  Generar enlace temporal (5 min)
-                                </button>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {doc.externalUrl && (
+                                    <a
+                                      href={doc.externalUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="rounded border border-[#0B6640] bg-white px-2 py-0.5 text-[10px] font-bold text-[#0B6640] hover:bg-[#E8F7F0]"
+                                    >
+                                      Abrir enlace ↗
+                                    </a>
+                                  )}
+                                  {doc.fileDataUrl && (
+                                    <a
+                                      href={doc.fileDataUrl}
+                                      download={doc.fileName}
+                                      className="rounded border border-[#0B6640] bg-white px-2 py-0.5 text-[10px] font-bold text-[#0B6640] hover:bg-[#E8F7F0]"
+                                    >
+                                      Descargar archivo
+                                    </a>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const linkRes = await apiClient.issueHrDocumentLink(
+                                        branchId,
+                                        doc.id,
+                                      );
+                                      setNotice(
+                                        `Enlace temporal privado emitido (expira ${linkRes.expiresAt.slice(11, 19)} UTC) y registrado en bitácora.`,
+                                      );
+                                      await loadAll(branchId);
+                                    }}
+                                    className="rounded border border-[#103D40] bg-white px-2 py-0.5 text-[10px] font-bold text-[#103D40]"
+                                  >
+                                    Generar enlace temporal (5 min)
+                                  </button>
+                                </div>
                               </li>
                             ))}
                           </ul>
