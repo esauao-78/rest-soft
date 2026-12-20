@@ -194,9 +194,10 @@ export function evaluateCostingScenario(params: {
       ? Math.max(0, params.overrideMonthlyUnits)
       : dailyUnits * openDays;
 
-  // 1. Calcular bolsa de gastos fijos mensuales F (evitando duplicados exactos por concepto+importe)
+  // 1. Calcular bolsa de gastos fijos mensuales F y bolsa variable/mixta mensual V_pool (evitando duplicados exactos)
   const seenKey = new Set<string>();
   let totalFixedPoolMxn = 0;
+  let totalVariablePoolMxn = 0;
 
   for (const item of budget.overheadItems) {
     if (!item.active) continue;
@@ -210,16 +211,24 @@ export function evaluateCostingScenario(params: {
     seenKey.add(dedupKey);
 
     const shareRatio = Math.max(0, Math.min(100, item.branchSharePercent ?? 100)) / 100;
+    const monthlyNormalized =
+      normalizeExpenseToMonthlyMxn(item.amountMxn, item.frequency, openDays) * shareRatio;
+
     if (item.classification === 'fijo') {
-      totalFixedPoolMxn +=
-        normalizeExpenseToMonthlyMxn(item.amountMxn, item.frequency, openDays) * shareRatio;
+      totalFixedPoolMxn += monthlyNormalized;
+    } else if (item.classification === 'variable') {
+      totalVariablePoolMxn += monthlyNormalized;
     } else if (item.classification === 'mixto') {
       const base =
         typeof item.fixedBaseAmountMxn === 'number' && item.fixedBaseAmountMxn >= 0
           ? item.fixedBaseAmountMxn
           : item.amountMxn * 0.5;
-      totalFixedPoolMxn +=
-        normalizeExpenseToMonthlyMxn(base, item.frequency, openDays) * shareRatio;
+      const fixedPortion = Math.min(
+        monthlyNormalized,
+        normalizeExpenseToMonthlyMxn(base, item.frequency, openDays) * shareRatio,
+      );
+      totalFixedPoolMxn += fixedPortion;
+      totalVariablePoolMxn += Math.max(0, monthlyNormalized - fixedPortion);
       if (item.source === 'supuesto') {
         warnings.push(`Gasto mixto «${item.concept}» usa supuesto estimado de parte fija.`);
       }
@@ -263,28 +272,33 @@ export function evaluateCostingScenario(params: {
     // P: ingreso neto después de descuentos y sin impuestos trasladados
     const netPriceMxn = (Math.max(0, r.listPriceMxn) * discountFactor) / taxDivisor;
 
-    const variableCostIndepMxn =
-      Math.max(0, r.ingredientsCostMxn) +
-      Math.max(0, r.extraWasteMxn) +
-      Math.max(0, r.packagingCostMxn) +
-      Math.max(0, r.variableExtraCostMxn);
-
-    const channelCommissionMxn = netPriceMxn * commissionRate;
-    const totalVariableCostMxn = variableCostIndepMxn + channelCommissionMxn;
-
     let allocatedFixedUnitMxn = 0;
+    let allocatedVariablePoolUnitMxn = 0;
     if (budget.allocationMethod === 'ponderado') {
       if (totalWeightedUnits > 0 && r.allocationWeight > 0) {
         allocatedFixedUnitMxn =
           (totalFixedPoolMxn * r.allocationWeight) / totalWeightedUnits;
+        allocatedVariablePoolUnitMxn =
+          (totalVariablePoolMxn * r.allocationWeight) / totalWeightedUnits;
       }
       assignedFixedTotalMxn +=
         allocatedFixedUnitMxn * Math.max(0, r.estimatedMonthlyUnits);
     } else {
       if (monthlyUnitsSimple > 0) {
         allocatedFixedUnitMxn = totalFixedPoolMxn / monthlyUnitsSimple;
+        allocatedVariablePoolUnitMxn = totalVariablePoolMxn / monthlyUnitsSimple;
       }
     }
+
+    const variableCostIndepMxn =
+      Math.max(0, r.ingredientsCostMxn) +
+      Math.max(0, r.extraWasteMxn) +
+      Math.max(0, r.packagingCostMxn) +
+      Math.max(0, r.variableExtraCostMxn) +
+      allocatedVariablePoolUnitMxn;
+
+    const channelCommissionMxn = netPriceMxn * commissionRate;
+    const totalVariableCostMxn = variableCostIndepMxn + channelCommissionMxn;
 
     const totalEstimatedCostMxn = totalVariableCostMxn + allocatedFixedUnitMxn;
     const unitContributionMxn = netPriceMxn - totalVariableCostMxn;

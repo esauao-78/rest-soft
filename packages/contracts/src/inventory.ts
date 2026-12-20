@@ -76,7 +76,12 @@ export function computeIngredientLineCostCents(
   baseQty: number,
 ): number {
   const divisor = ing.baseUnit === 'pza' ? 1 : 1000;
-  return Math.round((ing.avgCostPerMajorUnitCents * baseQty) / divisor);
+  const wastePct = ing.wastePercent ?? 0;
+  const effectiveMajor =
+    wastePct > 0 && wastePct < 100
+      ? ing.avgCostPerMajorUnitCents / (1 - wastePct / 100)
+      : ing.avgCostPerMajorUnitCents;
+  return Math.round((effectiveMajor * baseQty) / divisor);
 }
 
 export interface RecipeLine {

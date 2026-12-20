@@ -273,6 +273,9 @@ export class InventoryService {
 
     const subRecipes = db.subRecipesByOrg[organizationId] ?? [];
     const productRecipes = db.productRecipesByOrg[organizationId] ?? [];
+    for (const rec of productRecipes) {
+      this.recomputeProductRecipeCost(organizationId, branchId, rec);
+    }
     const suppliers = db.suppliersByOrg[organizationId] ?? [];
     const purchases = (db.purchasesByBranch[branchId] ?? []).filter(
       (p) => p.organizationId === organizationId,

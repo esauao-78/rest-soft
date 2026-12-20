@@ -725,17 +725,35 @@ export function ProductEditorView({
                             <div className="space-y-1 border-t border-[#F0F3F5] pt-2 text-[11px]">
                               <div className="flex justify-between">
                                 <span className="text-[#48606A]">
-                                  Costo variable unitario (insumos + empaque + var. + comisión):
+                                  Insumos de receta (con merma):
                                 </span>
                                 <span className="font-mono font-bold text-[#162A32]">
                                   {formatMxn(
-                                    Math.round(costingBreakdown.evalItem.totalVariableCostMxn * 100),
+                                    Math.round(
+                                      (costingBreakdown.recipeInput?.ingredientsCostMxn ?? 0) * 100,
+                                    ),
                                   )}
                                 </span>
                               </div>
                               <div className="flex justify-between">
                                 <span className="text-[#48606A]">
-                                  Costo fijo asignado por unidad (fijos + porción fija mixtos):
+                                  Gastos variables unitarios (empaque + var. + pool var./mixto + comisión):
+                                </span>
+                                <span className="font-mono font-bold text-[#162A32]">
+                                  {formatMxn(
+                                    Math.round(
+                                      Math.max(
+                                        0,
+                                        costingBreakdown.evalItem.totalVariableCostMxn -
+                                          (costingBreakdown.recipeInput?.ingredientsCostMxn ?? 0),
+                                      ) * 100,
+                                    ),
+                                  )}
+                                </span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-[#48606A]">
+                                  Gastos fijos asignados por unidad (fijos + porción fija mixtos):
                                 </span>
                                 <span className="font-mono font-bold text-[#162A32]">
                                   {formatMxn(
@@ -745,20 +763,10 @@ export function ProductEditorView({
                                   )}
                                 </span>
                               </div>
-                              {costingBreakdown.variablePoolPerUnitMxn > 0 && (
-                                <div className="flex justify-between">
-                                  <span className="text-[#48606A]">
-                                    Referencia pool variable/mixto por unidad:
-                                  </span>
-                                  <span className="font-mono font-semibold text-[#48606A]">
-                                    {formatMxn(
-                                      Math.round(costingBreakdown.variablePoolPerUnitMxn * 100),
-                                    )}
-                                  </span>
-                                </div>
-                              )}
                               <div className="flex justify-between border-t border-[#DFE5E8] pt-1.5 text-xs font-extrabold">
-                                <span className="text-[#103D40]">Costo total estimado por unidad:</span>
+                                <span className="text-[#103D40]">
+                                  Costo total del producto (Insumos + Gastos):
+                                </span>
                                 <span className="font-mono text-[#103D40]">
                                   {formatMxn(
                                     Math.round(
@@ -789,7 +797,7 @@ export function ProductEditorView({
                                 </span>
                                 {costingBreakdown.evalItem.suggestedListPriceMxn !== null && (
                                   <span className="rounded bg-[#E8F7F0] px-2 py-0.5 font-mono text-[11px] font-bold text-[#0B6640]">
-                                    Precio sugerido:{' '}
+                                    Precio sugerido ({Math.round((costingBreakdown.recipeInput?.targetMarginDecimal ?? 0.35) * 100)}% margen + IVA):{' '}
                                     {formatMxn(
                                       Math.round(
                                         costingBreakdown.evalItem.suggestedListPriceMxn * 100,

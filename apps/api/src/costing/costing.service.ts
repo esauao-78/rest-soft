@@ -4,6 +4,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import {
+  computeIngredientLineCostCents,
   evaluateCostingScenario,
   resolveProductBasePriceCents,
   round2,
@@ -13,6 +14,7 @@ import {
   type CostingOverheadItem,
   type CostingOverviewResponse,
   type CostingRecipeInput,
+  type ProductRecipe,
   type SessionContext,
 } from '@mesa-norte/contracts';
 import { SaasBillingService } from '../saas/saas-billing.service';
@@ -54,6 +56,46 @@ export class CostingService {
     }
   }
 
+  private computeLiveRecipeCostCents(
+    organizationId: string,
+    branchId: string,
+    recipe: ProductRecipe,
+  ): number {
+    const db = this.store.getRawDatabase();
+    const ingredients = db.ingredientsByBranch[branchId] ?? [];
+    const subRecipes = db.subRecipesByOrg[organizationId] ?? [];
+    const safeYield = Math.min(100, Math.max(1, recipe.yieldPercent || 100));
+    const yieldFactor = 100 / safeYield;
+
+    const expand = (
+      lines: ProductRecipe['lines'],
+      factor: number,
+      visited = new Set<string>(),
+    ): number => {
+      let total = 0;
+      for (const line of lines) {
+        const qty = line.quantityBase * factor;
+        if (line.kind === 'ingredient') {
+          const ing = ingredients.find((i) => i.id === line.refId);
+          if (ing) total += computeIngredientLineCostCents(ing, qty);
+        } else if (!visited.has(line.refId)) {
+          const sub = subRecipes.find((s) => s.id === line.refId);
+          if (sub && sub.yieldBaseQty > 0) {
+            const nextVisited = new Set(visited);
+            nextVisited.add(sub.id);
+            const subYield = Math.min(100, Math.max(1, sub.yieldPercent || 100));
+            const ratio = (qty / sub.yieldBaseQty) * (100 / subYield);
+            total += expand(sub.lines, ratio, nextVisited);
+          }
+        }
+      }
+      return total;
+    };
+
+    const computed = expand(recipe.lines, yieldFactor);
+    return computed > 0 ? computed : recipe.computedCostCents;
+  }
+
   private buildDefaultBudget(
     organizationId: string,
     branchId: string,
@@ -89,11 +131,20 @@ export class CostingService {
 
     const recipeInputs: CostingRecipeInput[] = products.map((p) => {
       const cat = categories.find((c) => c.id === p.categoryId);
-      const rec = recipes.find((r) => r.productId === p.id);
+      const rec =
+        recipes.find((r) => r.productId === p.id) ??
+        recipes.find(
+          (r) =>
+            r.recipeName &&
+            r.recipeName.trim().toLowerCase() === p.name.trim().toLowerCase(),
+        );
+      const liveRecCostCents = rec
+        ? this.computeLiveRecipeCostCents(organizationId, branchId, rec)
+        : 0;
       const costCents =
         p.costMode === 'auto_recipe' && rec
-          ? rec.computedCostCents
-          : (p.costCents ?? rec?.computedCostCents ?? 0);
+          ? liveRecCostCents
+          : (p.costCents ?? (rec ? liveRecCostCents : 0));
       const listPriceCents =
         channel === 'plataformas'
           ? resolveProductBasePriceCents(p, 'domicilio')
@@ -236,6 +287,30 @@ export class CostingService {
         channel,
         session.user.fullName,
       );
+    } else {
+      // Sincronizar en vivo costos de recetas creadas/actualizadas para productos del catálogo
+      // (sin sobrescribir escenarios manuales sintéticos que no corresponden a un producto del catálogo)
+      const catalogProducts = db.productsByOrg[orgId] ?? [];
+      const catalogRecipes = db.productRecipesByOrg[orgId] ?? [];
+      for (const rInput of budget.recipes) {
+        const prod = catalogProducts.find((p) => p.id === rInput.productId);
+        if (!prod) continue;
+        const rec =
+          catalogRecipes.find((r) => r.productId === prod.id) ??
+          catalogRecipes.find(
+            (r) =>
+              r.recipeName &&
+              r.recipeName.trim().toLowerCase() === prod.name.trim().toLowerCase(),
+          );
+        if (rec) {
+          const liveCostMxn = round2(
+            this.computeLiveRecipeCostCents(orgId, branchId, rec) / 100,
+          );
+          if (liveCostMxn > 0 && (prod.costMode === 'auto_recipe' || rInput.ingredientsCostMxn <= 0)) {
+            rInput.ingredientsCostMxn = liveCostMxn;
+          }
+        }
+      }
     }
 
     const posHistoricalSuggestion = this.computePosHistorical(
