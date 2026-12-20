@@ -86,6 +86,9 @@ export interface CostingRecipeEvaluation {
   categoryName: string;
   listPriceMxn: number;
   netPriceMxn: number;
+  ingredientsCostMxn?: number;
+  otherVariableCostMxn?: number;
+  targetMarginPct?: number;
   variableCostIndepMxn: number;
   channelCommissionMxn: number;
   totalVariableCostMxn: number;
@@ -352,6 +355,11 @@ export function evaluateCostingScenario(params: {
       categoryName: r.categoryName,
       listPriceMxn: round2(r.listPriceMxn),
       netPriceMxn: round2(netPriceMxn),
+      ingredientsCostMxn: round2(Math.max(0, r.ingredientsCostMxn)),
+      otherVariableCostMxn: round2(
+        Math.max(0, totalVariableCostMxn - Math.max(0, r.ingredientsCostMxn)),
+      ),
+      targetMarginPct: round2(Math.max(0, r.targetMarginDecimal || 0) * 100),
       variableCostIndepMxn: round2(variableCostIndepMxn),
       channelCommissionMxn: round2(channelCommissionMxn),
       totalVariableCostMxn: round2(totalVariableCostMxn),

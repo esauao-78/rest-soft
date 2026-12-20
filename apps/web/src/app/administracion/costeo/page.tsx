@@ -628,54 +628,86 @@ export default function CosteoRentabilidadPage() {
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#DFE5E8] text-[11px] uppercase text-[#48606A]">
+                  <thead className="border-b border-[#DFE5E8] text-[10px] uppercase text-[#48606A]">
                     <tr>
                       <th className="py-2 pr-3">Platillo</th>
-                      <th className="py-2 pr-3 text-right">Precio Neto (P)</th>
-                      <th className="py-2 pr-3 text-right">Var. (V)</th>
-                      <th className="py-2 pr-3 text-right">Fijo/u</th>
+                      <th className="py-2 pr-3 text-right">Precio Neto<br /><span className="font-normal normal-case">(sin IVA)</span></th>
+                      <th className="py-2 pr-3 text-right">Insumos<br /><span className="font-normal normal-case">(Receta)</span></th>
+                      <th className="py-2 pr-3 text-right">Var. / u<br /><span className="font-normal normal-case">(Gastos + Com.)</span></th>
+                      <th className="py-2 pr-3 text-right">Fijo / u<br /><span className="font-normal normal-case">(Renta, nómina...)</span></th>
                       <th className="py-2 pr-3 text-right">Costo Total</th>
-                      <th className="py-2 pr-3 text-right">Contrib.</th>
+                      <th className="py-2 pr-3 text-right">Contrib.<br /><span className="font-normal normal-case">(P − Ins − Var)</span></th>
                       <th className="py-2 pr-3 text-right">Res. Op.</th>
                       <th className="py-2 pr-3 text-right">Margen %</th>
-                      <th className="py-2 text-right">Precio Objetivo</th>
+                      <th className="py-2 text-right">Precio Objetivo<br /><span className="font-normal normal-case">(sin IVA / c/IVA)</span></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F0F2F4]">
-                    {sc.recipes.map((r) => (
-                      <tr key={r.productId}>
-                        <td className="py-2 pr-3">
-                          <div className="font-bold text-[#162A32]">{r.productName}</div>
-                          <div className="text-[10px] text-[#48606A]">{r.formulaSummary}</div>
-                        </td>
-                        <td className="py-2 pr-3 text-right font-mono">{mxn(r.netPriceMxn)}</td>
-                        <td className="py-2 pr-3 text-right font-mono">{mxn(r.totalVariableCostMxn)}</td>
-                        <td className="py-2 pr-3 text-right font-mono">{mxn(r.allocatedFixedUnitMxn)}</td>
-                        <td className="py-2 pr-3 text-right font-mono font-bold">{mxn(r.totalEstimatedCostMxn)}</td>
-                        <td className="py-2 pr-3 text-right font-mono">{mxn(r.unitContributionMxn)}</td>
-                        <td className="py-2 pr-3 text-right font-mono font-bold">{mxn(r.unitOperatingResultMxn)}</td>
-                        <td className="py-2 pr-3 text-right">
-                          <span
-                            className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold ${
-                              r.semaphore === 'verde'
-                                ? 'bg-[#E8F7F0] text-[#0B6640]'
-                                : r.semaphore === 'amarillo'
-                                  ? 'bg-[#FFF5E0] text-[#8C4300]'
-                                  : 'bg-[#FFF2F2] text-[#9B1C1C]'
-                            }`}
-                          >
-                            {r.operatingMarginPct !== null
-                              ? `${r.operatingMarginPct.toFixed(2)}%`
-                              : 'N/A'}
-                          </span>
-                        </td>
-                        <td className="py-2 text-right font-mono font-bold text-[#103D40]">
-                          {r.targetNetPriceMxn !== null
-                            ? mxn(r.targetNetPriceMxn)
-                            : 'Bloqueado'}
-                        </td>
-                      </tr>
-                    ))}
+                    {sc.recipes.map((r) => {
+                      const insMxn = r.ingredientsCostMxn ?? 0;
+                      const otherVarMxn =
+                        r.otherVariableCostMxn ?? Math.max(0, r.totalVariableCostMxn - insMxn);
+                      return (
+                        <tr key={r.productId}>
+                          <td className="py-2 pr-3">
+                            <div className="font-bold text-[#162A32]">{r.productName}</div>
+                            <div className="text-[10px] text-[#48606A]">
+                              Lista {mxn(r.listPriceMxn)} · {r.formulaSummary}
+                            </div>
+                          </td>
+                          <td className="py-2 pr-3 text-right font-mono">{mxn(r.netPriceMxn)}</td>
+                          <td className="py-2 pr-3 text-right font-mono text-[#103D40]">
+                            {mxn(insMxn)}
+                          </td>
+                          <td className="py-2 pr-3 text-right font-mono text-[#48606A]">
+                            {mxn(otherVarMxn)}
+                          </td>
+                          <td className="py-2 pr-3 text-right font-mono text-[#48606A]">
+                            {mxn(r.allocatedFixedUnitMxn)}
+                          </td>
+                          <td className="py-2 pr-3 text-right font-mono font-bold">
+                            {mxn(r.totalEstimatedCostMxn)}
+                          </td>
+                          <td className="py-2 pr-3 text-right font-mono">
+                            {mxn(r.unitContributionMxn)}
+                          </td>
+                          <td className="py-2 pr-3 text-right font-mono font-bold">
+                            {mxn(r.unitOperatingResultMxn)}
+                          </td>
+                          <td className="py-2 pr-3 text-right">
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold ${
+                                r.semaphore === 'verde'
+                                  ? 'bg-[#E8F7F0] text-[#0B6640]'
+                                  : r.semaphore === 'amarillo'
+                                    ? 'bg-[#FFF5E0] text-[#8C4300]'
+                                    : 'bg-[#FFF2F2] text-[#9B1C1C]'
+                              }`}
+                            >
+                              {r.operatingMarginPct !== null
+                                ? `${r.operatingMarginPct.toFixed(2)}%`
+                                : 'N/A'}
+                            </span>
+                          </td>
+                          <td className="py-2 text-right font-mono">
+                            {r.targetNetPriceMxn !== null ? (
+                              <div>
+                                <div className="font-bold text-[#103D40]">
+                                  {mxn(r.targetNetPriceMxn)}
+                                </div>
+                                {r.suggestedListPriceMxn !== null && (
+                                  <div className="text-[10px] text-[#48606A]">
+                                    c/IVA {mxn(r.suggestedListPriceMxn)}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              'Bloqueado'
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
