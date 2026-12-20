@@ -10,12 +10,15 @@ import {
 import * as crypto from 'node:crypto';
 import {
   SAAS_DATA_RETENTION_POLICY,
+  SAAS_MODULE_CATALOG,
   formatMxn,
   type GlobalPaymentGatewayConfig,
+  type ModuleEntitlementSource,
   type PlatformOverviewResponse,
   type PlatformSupportAccessGrant,
   type SaasBillingEvent,
   type SaasCoupon,
+  type SaasModuleEntitlement,
   type SaasModuleKey,
   type SaasPlanCode,
   type SaasPlanVersion,
@@ -77,6 +80,18 @@ export interface UpdateGlobalPaymentGatewayInput {
   mercadoPagoWebhookSecret?: string;
 }
 
+export interface UpsertModuleEntitlementInput {
+  organizationId: string;
+  branchId?: string | null;
+  moduleKey: SaasModuleKey;
+  source: ModuleEntitlementSource;
+  enabled: boolean;
+  expiresAt?: string | null;
+  monthlyAddonPriceCents?: number;
+  consentRecorded?: boolean;
+  reason?: string;
+}
+
 export interface GrantSupportAccessInput {
   organizationId: string;
   reason: string;
@@ -104,6 +119,188 @@ export class SaasBillingService {
     string,
     { email: string; fullName: string; verifiedAt: string }
   >();
+  /** Caché de permisos de módulos por empresa/sucursal (invalidable en caliente y lista para Redis) */
+  private readonly modulePermissionCache = new Map<
+    string,
+    { modules: SaasModuleKey[]; cachedAt: number }
+  >();
+
+  invalidatePermissionCache(organizationId?: string): void {
+    if (!organizationId) {
+      this.modulePermissionCache.clear();
+      return;
+    }
+    for (const key of this.modulePermissionCache.keys()) {
+      if (key.startsWith(`${organizationId}:`)) {
+        this.modulePermissionCache.delete(key);
+      }
+    }
+  }
+
+  getEffectiveModules(organizationId: string, branchId?: string | null): SaasModuleKey[] {
+    const cacheKey = `${organizationId}:${branchId ?? '*'}`;
+    const cached = this.modulePermissionCache.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt < 30_000) {
+      return cached.modules;
+    }
+
+    const db = this.store.getRawDatabase();
+    const sub = db.saasSubscriptionsByOrg[organizationId];
+    const plan = sub
+      ? this.getLatestPlanVersion(sub.planCode)
+      : this.getLatestPlanVersion('basico');
+
+    const activeSet = new Set<SaasModuleKey>(plan.modules);
+
+    if (sub && branchId && Array.isArray(sub.branchModuleOverrides[branchId])) {
+      for (const m of sub.branchModuleOverrides[branchId]!) {
+        activeSet.add(m);
+      }
+    }
+
+    const nowMs = Date.now();
+    const entitlements = (db.saasModuleEntitlements ?? []).filter((e) => {
+      if (e.organizationId !== organizationId) return false;
+      if (e.branchId !== null && branchId && e.branchId !== branchId) return false;
+      if (e.branchId !== null && !branchId) return false;
+      if (e.expiresAt) {
+        const expMs = Date.parse(e.expiresAt);
+        if (Number.isFinite(expMs) && expMs < nowMs) return false;
+      }
+      return true;
+    });
+
+    // Primero empresa-global (branchId === null), luego overrides de sucursal
+    const ordered = [
+      ...entitlements.filter((e) => e.branchId === null),
+      ...entitlements.filter((e) => e.branchId !== null),
+    ];
+    for (const ent of ordered) {
+      if (ent.enabled) {
+        activeSet.add(ent.moduleKey);
+      } else {
+        activeSet.delete(ent.moduleKey);
+      }
+    }
+
+    const modules = Array.from(activeSet);
+    this.modulePermissionCache.set(cacheKey, { modules, cachedAt: Date.now() });
+    return modules;
+  }
+
+  assertModuleEnabled(
+    organizationId: string,
+    branchId: string | null,
+    moduleKey: SaasModuleKey,
+  ): void {
+    const enabled = this.getEffectiveModules(organizationId, branchId);
+    if (!enabled.includes(moduleKey)) {
+      const def = SAAS_MODULE_CATALOG.find((m) => m.key === moduleKey);
+      throw new ForbiddenException({
+        code: 'MODULE_NOT_ENABLED',
+        message: `El módulo «${def?.label ?? moduleKey}» no está habilitado en el plan o sucursal actual.`,
+      });
+    }
+  }
+
+  upsertModuleEntitlement(
+    authHeader: string | undefined,
+    input: UpsertModuleEntitlementInput,
+  ): { entitlement: SaasModuleEntitlement; missingDependencies: SaasModuleKey[] } {
+    const admin = this.assertPlatformAdmin(authHeader);
+    const db = this.store.getRawDatabase();
+    const org = db.organizations.find((o) => o.id === input.organizationId);
+    if (!org) throw new NotFoundException('Empresa no encontrada.');
+
+    const def = SAAS_MODULE_CATALOG.find((m) => m.key === input.moduleKey);
+    if (!def) throw new BadRequestException(`Módulo desconocido: ${input.moduleKey}`);
+
+    const addonPrice = Math.max(0, Math.round(Number(input.monthlyAddonPriceCents ?? 0)));
+    if (input.source === 'addon' && addonPrice > 0 && !input.consentRecorded) {
+      throw new BadRequestException(
+        'No se puede cobrar un complemento sin registrar consentimiento explícito del cliente.',
+      );
+    }
+
+    const branchId = input.branchId?.trim() || null;
+    const currentEffective = this.getEffectiveModules(org.id, branchId);
+    const missingDependencies = input.enabled
+      ? def.dependsOn.filter((dep) => !currentEffective.includes(dep))
+      : [];
+
+    db.saasModuleEntitlements = db.saasModuleEntitlements ?? [];
+    const nowIso = new Date().toISOString();
+    const existingIdx = db.saasModuleEntitlements.findIndex(
+      (e) =>
+        e.organizationId === org.id &&
+        e.branchId === branchId &&
+        e.moduleKey === input.moduleKey,
+    );
+
+    const entitlement: SaasModuleEntitlement = {
+      id:
+        existingIdx !== -1
+          ? db.saasModuleEntitlements[existingIdx]!.id
+          : `ent-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+      organizationId: org.id,
+      branchId,
+      moduleKey: input.moduleKey,
+      source: input.source,
+      enabled: Boolean(input.enabled),
+      expiresAt: input.expiresAt?.trim() || null,
+      monthlyAddonPriceCents: addonPrice,
+      consentRecorded: Boolean(input.consentRecorded),
+      reason: (input.reason ?? '').trim() || `Asignación ${input.source} por superadmin`,
+      updatedBy: admin.email,
+      updatedAt: nowIso,
+    };
+
+    if (existingIdx !== -1) {
+      db.saasModuleEntitlements[existingIdx] = entitlement;
+    } else {
+      db.saasModuleEntitlements.unshift(entitlement);
+    }
+
+    this.invalidatePermissionCache(org.id);
+    this.store.persistAndAudit({
+      organizationId: org.id,
+      branchId,
+      actorUserId: admin.email,
+      actorName: admin.fullName,
+      action: 'platform.module_entitlement.updated',
+      targetType: 'saas_module_entitlement',
+      targetId: entitlement.id,
+      reason: `Módulo ${entitlement.moduleKey} ${entitlement.enabled ? 'habilitado' : 'deshabilitado'} (${entitlement.source}) sin alterar tarifas previas.`,
+    });
+
+    return { entitlement, missingDependencies };
+  }
+
+  deleteModuleEntitlement(
+    authHeader: string | undefined,
+    entitlementId: string,
+  ): { deleted: boolean } {
+    const admin = this.assertPlatformAdmin(authHeader);
+    const db = this.store.getRawDatabase();
+    db.saasModuleEntitlements = db.saasModuleEntitlements ?? [];
+    const idx = db.saasModuleEntitlements.findIndex((e) => e.id === entitlementId);
+    if (idx === -1) throw new NotFoundException('Excepción/complemento no encontrado.');
+    const removed = db.saasModuleEntitlements[idx]!;
+    db.saasModuleEntitlements.splice(idx, 1);
+
+    this.invalidatePermissionCache(removed.organizationId);
+    this.store.persistAndAudit({
+      organizationId: removed.organizationId,
+      branchId: removed.branchId,
+      actorUserId: admin.email,
+      actorName: admin.fullName,
+      action: 'platform.module_entitlement.deleted',
+      targetType: 'saas_module_entitlement',
+      targetId: removed.id,
+      reason: `Retirado ${removed.source} del módulo ${removed.moduleKey}.`,
+    });
+    return { deleted: true };
+  }
 
   constructor(
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
@@ -947,6 +1144,7 @@ export class SaasBillingService {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, 30),
       globalPaymentConfig: this.getGlobalPaymentConfigInternal(),
+      moduleEntitlements: db.saasModuleEntitlements ?? [],
     };
   }
 
@@ -1104,6 +1302,7 @@ export class SaasBillingService {
     };
 
     db.saasPlans.push(nextVersion);
+    this.invalidatePermissionCache();
     this.store.persistAndAudit({
       organizationId: 'platform',
       branchId: null,

@@ -17,6 +17,12 @@ import type {
   ExpenseRecord,
   FloorState,
   GlobalPaymentGatewayConfig,
+  HrDocumentAccessLog,
+  HrEmployeeDocument,
+  HrEmployer,
+  HrEmployment,
+  HrPerson,
+  HrSalaryHistoryEntry,
   InventoryIngredient,
   InventoryMovement,
   InventoryTransferRecord,
@@ -55,6 +61,7 @@ import type {
   CfdiInvoiceRecord,
   SaasPlanVersion,
   SaasCoupon,
+  SaasModuleEntitlement,
   SaasSubscriptionRecord,
   SaasBillingEvent,
   PlatformSupportAccessGrant,
@@ -131,6 +138,14 @@ export interface PersistedTenantDatabase {
   platformSupportGrants: PlatformSupportAccessGrant[];
   globalPaymentConfig?: GlobalPaymentGatewayConfig;
   encryptedPaymentSecrets?: Record<string, string>;
+  saasModuleEntitlements?: SaasModuleEntitlement[];
+  hrEmployersByOrg?: Record<string, HrEmployer[]>;
+  hrPeopleByOrg?: Record<string, HrPerson[]>;
+  hrEmploymentsByOrg?: Record<string, HrEmployment[]>;
+  hrSalaryHistoryByOrg?: Record<string, HrSalaryHistoryEntry[]>;
+  hrDocumentsByOrg?: Record<string, HrEmployeeDocument[]>;
+  hrDocumentAccessLogsByOrg?: Record<string, HrDocumentAccessLog[]>;
+  encryptedHrSecrets?: Record<string, string>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

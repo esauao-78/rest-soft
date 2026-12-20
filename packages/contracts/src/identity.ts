@@ -61,6 +61,7 @@ export type UserViewKey =
   | 'inventario'
   | 'finanzas'
   | 'pagos_cfdi'
+  | 'rh'
   | 'configuracion';
 
 export const ALL_USER_VIEWS: readonly UserViewKey[] = [
@@ -76,6 +77,7 @@ export const ALL_USER_VIEWS: readonly UserViewKey[] = [
   'inventario',
   'finanzas',
   'pagos_cfdi',
+  'rh',
   'configuracion',
 ];
 
@@ -92,6 +94,7 @@ export const USER_VIEW_LABELS: Record<UserViewKey, string> = {
   inventario: 'Recetas e inventario',
   finanzas: 'Finanzas y reportes',
   pagos_cfdi: 'Pagos MP y CFDI 4.0',
+  rh: 'Recursos Humanos (RH)',
   configuracion: 'Configuración y equipo',
 };
 
@@ -127,6 +130,8 @@ export interface SessionContext {
   allowedBranches: BranchSummary[];
   /** Pantallas visibles asignadas al usuario según rol o personalización */
   allowedViews?: UserViewKey[];
+  /** Módulos SaaS habilitados para la empresa (y sus sucursales) */
+  enabledModules?: string[];
   onboardingCompleted: boolean;
 }
 

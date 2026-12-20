@@ -118,6 +118,16 @@ export class TenantStoreService {
             processedStripeEventIds:
               parsed.processedStripeEventIds ?? seed.processedStripeEventIds,
             platformSupportGrants: parsed.platformSupportGrants ?? [],
+            globalPaymentConfig: parsed.globalPaymentConfig,
+            encryptedPaymentSecrets: parsed.encryptedPaymentSecrets ?? {},
+            saasModuleEntitlements: parsed.saasModuleEntitlements ?? [],
+            hrEmployersByOrg: parsed.hrEmployersByOrg ?? {},
+            hrPeopleByOrg: parsed.hrPeopleByOrg ?? {},
+            hrEmploymentsByOrg: parsed.hrEmploymentsByOrg ?? {},
+            hrSalaryHistoryByOrg: parsed.hrSalaryHistoryByOrg ?? {},
+            hrDocumentsByOrg: parsed.hrDocumentsByOrg ?? {},
+            hrDocumentAccessLogsByOrg: parsed.hrDocumentAccessLogsByOrg ?? {},
+            encryptedHrSecrets: parsed.encryptedHrSecrets ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

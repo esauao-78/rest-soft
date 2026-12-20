@@ -13,6 +13,7 @@ export * from './payments-cfdi';
 export * from './saas-billing';
 export * from './ops';
 export * from './pilot';
+export * from './hr';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

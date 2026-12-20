@@ -13,26 +13,16 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import {
+  SAAS_MODULE_CATALOG,
   formatMxn,
+  type ModuleEntitlementSource,
   type PlatformOverviewResponse,
   type SaasModuleKey,
   type SaasPlanCode,
   type SaasPlanVersion,
 } from '@mesa-norte/contracts';
 
-const ALL_SAAS_MODULES: Array<{ key: SaasModuleKey; label: string }> = [
-  { key: 'pos_mesas', label: 'Mesas / POS' },
-  { key: 'caja', label: 'Caja y ventas' },
-  { key: 'carta_qr', label: 'Carta QR' },
-  { key: 'inventario_simple', label: 'Inventario básico' },
-  { key: 'kds', label: 'Cocina KDS' },
-  { key: 'recetas', label: 'Recetas y proveedores' },
-  { key: 'finanzas', label: 'Finanzas y bancos' },
-  { key: 'tienda', label: 'Tienda y reparto' },
-  { key: 'reservas', label: 'Reservas' },
-  { key: 'crm', label: 'Clientes y puntos' },
-  { key: 'whatsapp_ia', label: 'WhatsApp y Agentes IA' },
-];
+const ALL_SAAS_MODULES = SAAS_MODULE_CATALOG;
 import { apiClient, ApiClientError } from '@/lib/api-client';
 
 const PLATFORM_TOKEN_KEY = 'mesa-norte:platform:mfa-token:v1';
@@ -59,6 +49,14 @@ export default function PlataformaOwnerPage() {
   const [supportOrgId, setSupportOrgId] = useState('org-brisa');
   const [supportReason, setSupportReason] = useState('');
   const [supportMinutes, setSupportMinutes] = useState(30);
+
+  // Module entitlements (add-ons & exceptions por empresa/sucursal)
+  const [entOrgId, setEntOrgId] = useState('org-brisa');
+  const [entModuleKey, setEntModuleKey] = useState<SaasModuleKey>('rh.base');
+  const [entSource, setEntSource] = useState<ModuleEntitlementSource>('exception');
+  const [entEnabled, setEntEnabled] = useState(true);
+  const [entExpiresAt, setEntExpiresAt] = useState('');
+  const [entReason, setEntReason] = useState('');
 
   // Plan editor state
   const [editingPlanCode, setEditingPlanCode] = useState<SaasPlanCode | null>(null);
@@ -581,33 +579,49 @@ export default function PlataformaOwnerPage() {
 
                         <div className="space-y-1.5">
                           <div className="text-[11px] font-bold text-[#48606A]">
-                            Módulos habilitados en este plan:
+                            Módulos habilitados en este plan ({editModules.length}/{ALL_SAAS_MODULES.length} — Core + V2):
                           </div>
-                          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                          <div className="grid max-h-64 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
                             {ALL_SAAS_MODULES.map((mod) => {
                               const checked = editModules.includes(mod.key);
+                              const missingDeps = mod.dependsOn.filter(
+                                (d) => !editModules.includes(d),
+                              );
                               return (
                                 <label
                                   key={mod.key}
-                                  className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
+                                  className={`flex cursor-pointer flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
                                     checked
                                       ? 'border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
                                       : 'border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A]'
                                   }`}
                                 >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() =>
-                                      setEditModules((prev) =>
-                                        prev.includes(mod.key)
-                                          ? prev.filter((k) => k !== mod.key)
-                                          : [...prev, mod.key],
-                                      )
-                                    }
-                                    className="accent-[#103D40]"
-                                  />
-                                  <span>{mod.label}</span>
+                                  <span className="flex items-center gap-1.5">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() =>
+                                        setEditModules((prev) =>
+                                          prev.includes(mod.key)
+                                            ? prev.filter((k) => k !== mod.key)
+                                            : [...prev, mod.key],
+                                        )
+                                      }
+                                      className="accent-[#103D40]"
+                                    />
+                                    <span>{mod.label}</span>
+                                  </span>
+                                  {mod.dependsOn.length > 0 && (
+                                    <span
+                                      className={`pl-5 text-[10px] ${
+                                        checked && missingDeps.length > 0
+                                          ? 'font-bold text-[#9B1C1C]'
+                                          : 'text-[#48606A]'
+                                      }`}
+                                    >
+                                      Requiere: {mod.dependsOn.join(', ')}
+                                    </span>
+                                  )}
                                 </label>
                               );
                             })}
@@ -682,6 +696,176 @@ export default function PlataformaOwnerPage() {
             </div>
           </section>
         </div>
+
+        {/* Complementos y excepciones de módulos V2 por empresa/sucursal */}
+        <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">
+          <h2 className="text-base font-bold">
+            Módulos V2 por Empresa · Complementos y Excepciones (con vencimiento)
+          </h2>
+          <p className="mt-0.5 text-xs text-[#48606A]">
+            Activa o desactiva individualmente cualquier módulo V2 (RH, Costeo, Checklists, Automatizaciones, etc.) por empresa sin modificar tarifas contratadas previas.
+          </p>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!platformToken) return;
+              setBusy(true);
+              setError(null);
+              setNotice(null);
+              try {
+                const res = await apiClient.upsertPlatformModuleEntitlement(
+                  platformToken,
+                  {
+                    organizationId: entOrgId,
+                    moduleKey: entModuleKey,
+                    source: entSource,
+                    enabled: entEnabled,
+                    expiresAt: entExpiresAt || null,
+                    reason: entReason.trim() || undefined,
+                  },
+                );
+                setEntReason('');
+                setNotice(
+                  `Módulo ${res.entitlement.moduleKey} ${
+                    res.entitlement.enabled ? 'habilitado' : 'deshabilitado'
+                  } (${res.entitlement.source}).${
+                    res.missingDependencies.length > 0
+                      ? ` Aviso: requiere también ${res.missingDependencies.join(', ')}.`
+                      : ''
+                  }`,
+                );
+                await loadOverview(platformToken);
+              } catch (err) {
+                setError(
+                  err instanceof Error
+                    ? err.message
+                    : 'No se pudo actualizar el permiso de módulo.',
+                );
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="mt-3 grid gap-2.5 md:grid-cols-6"
+          >
+            <select
+              value={entOrgId}
+              onChange={(e) => setEntOrgId(e.target.value)}
+              className="h-10 rounded-xl border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold"
+            >
+              {overview.tenants.map((t) => (
+                <option key={t.organizationId} value={t.organizationId}>
+                  {t.organizationName}
+                </option>
+              ))}
+            </select>
+            <select
+              value={entModuleKey}
+              onChange={(e) => setEntModuleKey(e.target.value as SaasModuleKey)}
+              className="h-10 rounded-xl border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold md:col-span-2"
+            >
+              {ALL_SAAS_MODULES.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label} ({m.key})
+                </option>
+              ))}
+            </select>
+            <select
+              value={entSource}
+              onChange={(e) => setEntSource(e.target.value as ModuleEntitlementSource)}
+              className="h-10 rounded-xl border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold"
+            >
+              <option value="exception">Excepción / Piloto</option>
+              <option value="addon">Complemento (Add-on)</option>
+            </select>
+            <select
+              value={entEnabled ? 'on' : 'off'}
+              onChange={(e) => setEntEnabled(e.target.value === 'on')}
+              className="h-10 rounded-xl border border-[#DFE5E8] bg-white px-2.5 text-xs font-bold"
+            >
+              <option value="on">Habilitar</option>
+              <option value="off">Bloquear / Retirar</option>
+            </select>
+            <input
+              type="date"
+              value={entExpiresAt}
+              onChange={(e) => setEntExpiresAt(e.target.value)}
+              title="Fecha de vencimiento opcional"
+              className="h-10 rounded-xl border border-[#DFE5E8] px-2.5 text-xs"
+            />
+            <input
+              type="text"
+              value={entReason}
+              onChange={(e) => setEntReason(e.target.value)}
+              placeholder="Motivo auditable (ej. Piloto RH 30 días)"
+              className="h-10 rounded-xl border border-[#DFE5E8] px-3 text-xs md:col-span-4"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="h-10 rounded-xl bg-[#103D40] px-4 text-xs font-bold text-white hover:bg-[#0B2D30] disabled:opacity-50 md:col-span-2"
+            >
+              Aplicar módulo a empresa
+            </button>
+          </form>
+
+          {(overview.moduleEntitlements ?? []).length > 0 && (
+            <div className="mt-3 space-y-1.5">
+              {(overview.moduleEntitlements ?? []).map((ent) => {
+                const tenant = overview.tenants.find(
+                  (t) => t.organizationId === ent.organizationId,
+                );
+                return (
+                  <div
+                    key={ent.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F6F7F9] px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <strong>{tenant?.organizationName ?? ent.organizationId}</strong> ·{' '}
+                      <code className="font-mono font-bold text-[#103D40]">
+                        {ent.moduleKey}
+                      </code>{' '}
+                      ·{' '}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          ent.enabled
+                            ? 'bg-[#E8F7F0] text-[#0B6640]'
+                            : 'bg-[#FFF2F2] text-[#9B1C1C]'
+                        }`}
+                      >
+                        {ent.enabled ? 'Habilitado' : 'Bloqueado'} ({ent.source})
+                      </span>
+                      {ent.expiresAt && (
+                        <span className="ml-2 text-[#48606A]">
+                          Vence: {ent.expiresAt.slice(0, 10)}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!platformToken) return;
+                        setBusy(true);
+                        try {
+                          await apiClient.deletePlatformModuleEntitlement(
+                            platformToken,
+                            ent.id,
+                          );
+                          await loadOverview(platformToken);
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-red-700"
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {/* Pasarelas globales de pago (Nivel SaaS: Stripe y Mercado Pago) */}
         <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">

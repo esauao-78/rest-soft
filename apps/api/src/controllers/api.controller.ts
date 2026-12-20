@@ -120,7 +120,16 @@ import {
   type StripeTestWebhookInput,
   type UpdateGlobalPaymentGatewayInput,
   type UpdatePlanPriceInput,
+  type UpsertModuleEntitlementInput,
 } from '../saas/saas-billing.service';
+import {
+  HrService,
+  type AddSalaryChangeInput,
+  type CreateHrEmployeeInput,
+  type CreateHrEmployerInput,
+  type TerminateOrRehireInput,
+  type UploadHrDocumentInput,
+} from '../hr/hr.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 type RequestWithId = Request & { requestId?: string };
@@ -143,6 +152,7 @@ export class ApiController {
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
+    @Inject(HrService) private readonly hr: HrService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(PilotService) private readonly pilot: PilotService,
   ) {}
@@ -219,9 +229,17 @@ export class ApiController {
   @Get('auth/me')
   me(@Headers('authorization') authHeader: string | undefined, @Req() req: RequestWithId) {
     const session = this.requireSession(authHeader);
+    const defaultBranchId = session.allowedBranches[0]?.id ?? null;
+    const enabledModules = this.saas.getEffectiveModules(
+      session.organization.id,
+      defaultBranchId,
+    );
     return {
       requestId: req.requestId ?? 'req-me',
-      session,
+      session: {
+        ...session,
+        enabledModules,
+      },
     };
   }
 
@@ -2909,6 +2927,129 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-plat-pay',
       globalPaymentConfig: this.saas.updateGlobalPaymentConfig(authHeader, body),
+    };
+  }
+
+  @Post('platform/module-entitlements')
+  upsertPlatformModuleEntitlement(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: UpsertModuleEntitlementInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-ent',
+      ...this.saas.upsertModuleEntitlement(authHeader, body),
+    };
+  }
+
+  @Delete('platform/module-entitlements/:entitlementId')
+  deletePlatformModuleEntitlement(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('entitlementId') entitlementId: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-ent-del',
+      ...this.saas.deleteModuleEntitlement(authHeader, entitlementId),
+    };
+  }
+
+  // ---------- Fase 17B · Recursos Humanos (rh.base) ----------
+
+  @Get('branches/:branchId/hr/overview')
+  getHrOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.hr.getOverview(session, branchId, req.requestId ?? 'req-hr-ov');
+  }
+
+  @Post('branches/:branchId/hr/employers')
+  createHrEmployer(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateHrEmployerInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-emp-pat',
+      ...this.hr.createEmployer(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/employees')
+  createHrEmployee(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateHrEmployeeInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-emp',
+      ...this.hr.createEmployee(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/employees/:employmentId/salary')
+  addHrSalaryChange(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('employmentId') employmentId: string,
+    @Body() body: AddSalaryChangeInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-sal',
+      ...this.hr.addSalaryChange(session, branchId, employmentId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/employees/:employmentId/status')
+  terminateOrRehireHrEmployee(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('employmentId') employmentId: string,
+    @Body() body: TerminateOrRehireInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-stat',
+      ...this.hr.terminateOrRehire(session, branchId, employmentId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/employees/:employmentId/documents')
+  uploadHrDocument(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('employmentId') employmentId: string,
+    @Body() body: UploadHrDocumentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-doc',
+      ...this.hr.uploadDocument(session, branchId, employmentId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/documents/:documentId/temporary-link')
+  issueHrDocumentLink(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('documentId') documentId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-doc-link',
+      ...this.hr.issueTemporaryDocumentLink(session, branchId, documentId),
     };
   }
 

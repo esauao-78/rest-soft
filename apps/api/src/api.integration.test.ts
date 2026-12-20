@@ -2170,4 +2170,132 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(val.openCriticalIncidents).toBe(0);
     expect(val.recommendation).toBe('LISTO_PARA_PILOTO_SUPERVISADO');
   });
+
+  it('Fase 17B: habilitar rh.base en dos planes sin cambiar tarifas, repetir código EMP-001 en dos empresas con aislamiento, retirar rh.base de un plan y verificar 403 directo a la API', async () => {
+    // 1. Login propietario SaaS con MFA
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+
+    // 2. Guardar tarifas previas de basico y premium_ia antes de habilitar rh.base
+    const beforeOv = await request(app.getHttpServer())
+      .get('/api/v1/platform/overview')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .expect(200);
+    const basicoBefore = beforeOv.body.plans.find(
+      (p: { code: string }) => p.code === 'basico',
+    );
+    const premiumBefore = beforeOv.body.plans.find(
+      (p: { code: string }) => p.code === 'premium_ia',
+    );
+    expect(basicoBefore).toBeDefined();
+    expect(premiumBefore).toBeDefined();
+
+    // 3. Habilitar rh.base en ambos planes SIN modificar tarifas
+    const basicoUpd = await request(app.getHttpServer())
+      .patch('/api/v1/platform/plans/basico')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        modules: [...new Set([...basicoBefore.modules, 'rh.base'])],
+      })
+      .expect(200);
+    expect(basicoUpd.body.plan.monthlyPricePerBranchCents).toBe(
+      basicoBefore.monthlyPricePerBranchCents,
+    );
+
+    const premiumUpd = await request(app.getHttpServer())
+      .patch('/api/v1/platform/plans/premium_ia')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        modules: [...new Set([...premiumBefore.modules, 'rh.base'])],
+      })
+      .expect(200);
+    expect(premiumUpd.body.plan.monthlyPricePerBranchCents).toBe(
+      premiumBefore.monthlyPricePerBranchCents,
+    );
+
+    // 4. Iniciar sesión en dos empresas distintas: Brisa del Puerto (premium_ia) y El Faro (basico)
+    const brisaLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const brisaToken = brisaLogin.body.token as string;
+
+    const faroLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'luis@elfaro.mx' })
+      .expect(201);
+    const faroToken = faroLogin.body.token as string;
+
+    // 5. Repetir el mismo código EMP-001 en ambas empresas y comprobar aislamiento + cifrado PII
+    const brisaEmp = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/employees')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({
+        employeeCode: 'EMP-001',
+        fullName: 'Lucía Méndez',
+        department: 'Cocina',
+        position: 'Cocinera',
+        dailySalaryCents: 42000,
+        curp: 'MEML950101MSLNDR01',
+        rfc: 'MEML950101ABC',
+        nss: '12345678901',
+        bankClabe: '012744015123456789',
+      })
+      .expect(201);
+    expect(brisaEmp.body.employee.employment.employeeCode).toBe('EMP-001');
+    expect(brisaEmp.body.employee.person.curpMasked).toContain('****');
+    expect(brisaEmp.body.employee.person.curpMasked).not.toBe('MEML950101MSLNDR01');
+
+    const faroEmp = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-faro-malecon/hr/employees')
+      .set('Authorization', `Bearer ${faroToken}`)
+      .send({
+        employeeCode: 'EMP-001',
+        fullName: 'Pedro Salas',
+        department: 'Salón',
+        position: 'Mesero',
+        dailySalaryCents: 35000,
+      })
+      .expect(201);
+    expect(faroEmp.body.employee.employment.employeeCode).toBe('EMP-001');
+
+    // Verificar aislamiento: Brisa solo ve a Lucía y no a Pedro
+    const brisaOv = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/hr/overview')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .expect(200);
+    expect(
+      brisaOv.body.employees.some(
+        (e: { person: { fullName: string } }) => e.person.fullName === 'Pedro Salas',
+      ),
+    ).toBe(false);
+
+    // 6. Retirar rh.base del plan basico y verificar 403 directo a la API para El Faro
+    await request(app.getHttpServer())
+      .patch('/api/v1/platform/plans/basico')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        modules: basicoBefore.modules.filter((m: string) => m !== 'rh.base'),
+      })
+      .expect(200);
+
+    const faroBlocked = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-faro-malecon/hr/overview')
+      .set('Authorization', `Bearer ${faroToken}`)
+      .expect(403);
+    expect(faroBlocked.body.message).toMatch(/no está habilitado/i);
+
+    // Brisa sigue teniendo acceso normal
+    await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/hr/overview')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .expect(200);
+  });
 });

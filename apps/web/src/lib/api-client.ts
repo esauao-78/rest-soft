@@ -33,6 +33,14 @@ import type {
   FinancePeriodFilter,
   FloorState,
   GlobalPaymentGatewayConfig,
+  HrContractType,
+  HrDocumentKind,
+  HrEmployeeDocument,
+  HrEmployer,
+  HrEmployment,
+  HrEmployeeView,
+  HrOverviewResponse,
+  HrSalaryHistoryEntry,
   IncidentSeverity,
   IncomeStatementSummary,
   InventoryBaseUnit,
@@ -60,6 +68,7 @@ import type {
   LoyaltyReward,
   MemberRecord,
   MembershipRole,
+  ModuleEntitlementSource,
   ModifierGroup,
   OnboardingState,
   OperationalReportsSummary,
@@ -86,6 +95,7 @@ import type {
   RecurrencePeriod,
   ReservationRecord,
   ReservationStatus,
+  SaasModuleEntitlement,
   SaasModuleKey,
   SaleTicketView,
   SalesChannel,
@@ -2251,6 +2261,157 @@ export const apiClient = {
       '/platform/payment-gateways',
       { method: 'PATCH', body: JSON.stringify(payload) },
       platformToken,
+    );
+  },
+
+  upsertPlatformModuleEntitlement(
+    platformToken: string,
+    payload: {
+      organizationId: string;
+      branchId?: string | null;
+      moduleKey: SaasModuleKey;
+      source: ModuleEntitlementSource;
+      enabled: boolean;
+      expiresAt?: string | null;
+      monthlyAddonPriceCents?: number;
+      consentRecorded?: boolean;
+      reason?: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      entitlement: SaasModuleEntitlement;
+      missingDependencies: SaasModuleKey[];
+    }>(
+      '/platform/module-entitlements',
+      { method: 'POST', body: JSON.stringify(payload) },
+      platformToken,
+    );
+  },
+
+  deletePlatformModuleEntitlement(platformToken: string, entitlementId: string) {
+    return apiFetch<{ requestId: string; deleted: boolean }>(
+      `/platform/module-entitlements/${encodeURIComponent(entitlementId)}`,
+      { method: 'DELETE' },
+      platformToken,
+    );
+  },
+
+  // Fase 17B · Recursos Humanos (rh.base)
+  getHrOverview(branchId: string) {
+    return apiFetch<HrOverviewResponse>(
+      `/branches/${encodeURIComponent(branchId)}/hr/overview`,
+    );
+  },
+
+  createHrEmployer(
+    branchId: string,
+    payload: {
+      legalName: string;
+      rfc: string;
+      imssRegistryNumber?: string;
+      stateCode?: string;
+      isnRatePercent?: number;
+    },
+  ) {
+    return apiFetch<{ requestId: string; employer: HrEmployer }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/employers`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createHrEmployee(
+    branchId: string,
+    payload: {
+      employeeCode: string;
+      fullName: string;
+      email?: string;
+      phone?: string;
+      emergencyContactName?: string;
+      emergencyContactRelationship?: string;
+      emergencyContactPhone?: string;
+      membershipId?: string | null;
+      employerId?: string | null;
+      department?: string;
+      position?: string;
+      contractType?: HrContractType;
+      hireDate?: string;
+      dailySalaryCents: number;
+      payFrequency?: 'semanal' | 'quincenal' | 'mensual';
+      curp?: string;
+      rfc?: string;
+      nss?: string;
+      bankName?: string;
+      bankClabe?: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; employee: HrEmployeeView }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/employees`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  addHrSalaryChange(
+    branchId: string,
+    employmentId: string,
+    payload: {
+      dailySalaryCents: number;
+      payFrequency?: 'semanal' | 'quincenal' | 'mensual';
+      effectiveDate?: string;
+      reason: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      entry: HrSalaryHistoryEntry;
+      employment: HrEmployment;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/employees/${encodeURIComponent(employmentId)}/salary`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  terminateOrRehireHrEmployee(
+    branchId: string,
+    employmentId: string,
+    payload: {
+      action: 'baja' | 'reingreso';
+      effectiveDate?: string;
+      reason: string;
+      newDailySalaryCents?: number;
+    },
+  ) {
+    return apiFetch<{ requestId: string; employment: HrEmployment }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/employees/${encodeURIComponent(employmentId)}/status`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  uploadHrDocument(
+    branchId: string,
+    employmentId: string,
+    payload: {
+      kind: HrDocumentKind;
+      title: string;
+      fileName: string;
+      expiresAt?: string | null;
+    },
+  ) {
+    return apiFetch<{ requestId: string; document: HrEmployeeDocument }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/employees/${encodeURIComponent(employmentId)}/documents`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  issueHrDocumentLink(branchId: string, documentId: string) {
+    return apiFetch<{
+      requestId: string;
+      temporaryToken: string;
+      expiresAt: string;
+      document: HrEmployeeDocument;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/documents/${encodeURIComponent(documentId)}/temporary-link`,
+      { method: 'POST' },
     );
   },
 
