@@ -2298,4 +2298,244 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .set('Authorization', `Bearer ${brisaToken}`)
       .expect(200);
   });
+
+  it('Fase 18: entrada 08:00, descanso 12:00-12:30 y salida 16:00 = 7h 30m (450 min); doble envío idempotente; QR 30s sin reuso por mismo empleado ni bloqueo a otro; PIN progresivo; baja bloqueada; cola offline repetida sin duplicados', async () => {
+    // 1. Habilitar rh.base + rh.asistencia en premium_ia
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+
+    await request(app.getHttpServer())
+      .post('/api/v1/platform/module-entitlements')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        organizationId: 'org-brisa',
+        moduleKey: 'rh.base',
+        source: 'exception',
+        enabled: true,
+        reason: 'Prueba Fase 18',
+      })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/api/v1/platform/module-entitlements')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        organizationId: 'org-brisa',
+        moduleKey: 'rh.asistencia',
+        source: 'exception',
+        enabled: true,
+        reason: 'Prueba Fase 18',
+      })
+      .expect(201);
+
+    const brisaLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const brisaToken = brisaLogin.body.token as string;
+
+    // 2. Registrar tablet autorizada con modo offline y 2 empleados con PIN scrypt
+    const devRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/attendance/devices')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({ name: 'Tablet Entrada Cocina', offlineAllowed: true, offlineValidityHours: 12 })
+      .expect(201);
+    const deviceToken = devRes.body.device.deviceToken as string;
+
+    const emp1 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/employees')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({
+        employeeCode: 'EMP-018',
+        fullName: 'Sofía Paredes',
+        dailySalaryCents: 40000,
+      })
+      .expect(201);
+    const emp1Id = emp1.body.employee.employment.id as string;
+
+    const emp2 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/employees')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({
+        employeeCode: 'EMP-019',
+        fullName: 'Diego Luna',
+        dailySalaryCents: 38000,
+      })
+      .expect(201);
+    const emp2Id = emp2.body.employee.employment.id as string;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/attendance/employees/${emp1Id}/pin`)
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({ pin: '4821' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/attendance/employees/${emp2Id}/pin`)
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({ pin: '9912' })
+      .expect(201);
+
+    // 3. El código nunca basta por sí solo (sin PIN -> 400)
+    await request(app.getHttpServer())
+      .post('/api/v1/kiosk/attendance/clock')
+      .set('x-kiosk-device-token', deviceToken)
+      .send({ employeeCode: 'EMP-018', pin: '', kind: 'entrada' })
+      .expect(400);
+
+    // 4. Jornada 08:00 -> descanso 12:00-12:30 -> salida 16:00 = 7 h 30 min (450 min)
+    await request(app.getHttpServer())
+      .post('/api/v1/kiosk/attendance/clock')
+      .set('x-kiosk-device-token', deviceToken)
+      .send({
+        employeeCode: 'EMP-018',
+        pin: '4821',
+        kind: 'entrada',
+        clientEventId: 'evt-18-in',
+        overrideTimestampUtc: '2026-12-19T08:00:00.000Z',
+      })
+      .expect(201);
+
+    // Doble envío idempotente no duplica
+    const dupIn = await request(app.getHttpServer())
+      .post('/api/v1/kiosk/attendance/clock')
+      .set('x-kiosk-device-token', deviceToken)
+      .send({
+        employeeCode: 'EMP-018',
+        pin: '4821',
+        kind: 'entrada',
+        clientEventId: 'evt-18-in',
+        overrideTimestampUtc: '2026-12-19T08:00:00.000Z',
+      })
+      .expect(201);
+    expect(dupIn.body.duplicateIgnored).toBe(true);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/kiosk/attendance/clock')
+      .set('x-kiosk-device-token', deviceToken)
+      .send({
+        employeeCode: 'EMP-018',
+        pin: '4821',
+        kind: 'inicio_descanso',
+        clientEventId: 'evt-18-b1',
+        overrideTimestampUtc: '2026-12-19T12:00:00.000Z',
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/kiosk/attendance/clock')
+      .set('x-kiosk-device-token', deviceToken)
+      .send({
+        employeeCode: 'EMP-018',
+        pin: '4821',
+        kind: 'fin_descanso',
+        clientEventId: 'evt-18-b2',
+        overrideTimestampUtc: '2026-12-19T12:30:00.000Z',
+      })
+      .expect(201);
+
+    const outRes = await request(app.getHttpServer())
+      .post('/api/v1/kiosk/attendance/clock')
+      .set('x-kiosk-device-token', deviceToken)
+      .send({
+        employeeCode: 'EMP-018',
+        pin: '4821',
+        kind: 'salida',
+        clientEventId: 'evt-18-out',
+        overrideTimestampUtc: '2026-12-19T16:00:00.000Z',
+      })
+      .expect(201);
+    expect(outRes.body.summary.workedMinutes).toBe(450);
+    expect(outRes.body.summary.breakMinutes).toBe(30);
+    expect(outRes.body.summary.workedFormatted).toBe('7 h 30 min');
+
+    // 5. QR dinámico 30s: impide reuso por el mismo empleado pero permite a otro empleado
+    const qrRes = await request(app.getHttpServer())
+      .post('/api/v1/kiosk/attendance/qr-challenge')
+      .set('x-kiosk-device-token', deviceToken)
+      .send({ ttlSeconds: 30 })
+      .expect(201);
+    const challengeCode = qrRes.body.challenge.challengeCode as string;
+
+    await request(app.getHttpServer())
+      .post('/api/v1/attendance/qr-clock')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({
+        challengeCode,
+        employmentId: emp1Id,
+        kind: 'entrada',
+        clientEventId: 'evt-qr-e1-1',
+      })
+      .expect(201);
+
+    // Mismo empleado reutilizando mismo QR -> 409
+    await request(app.getHttpServer())
+      .post('/api/v1/attendance/qr-clock')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({
+        challengeCode,
+        employmentId: emp1Id,
+        kind: 'salida',
+        clientEventId: 'evt-qr-e1-2',
+      })
+      .expect(409);
+
+    // Segundo empleado SÍ puede usar el mismo QR dentro de los 30s
+    await request(app.getHttpServer())
+      .post('/api/v1/attendance/qr-clock')
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({
+        challengeCode,
+        employmentId: emp2Id,
+        kind: 'entrada',
+        clientEventId: 'evt-qr-e2-1',
+      })
+      .expect(201);
+
+    // 6. Sincronización offline repetida sin duplicados y marcando alteración de reloj futuro
+    const offlineBatch = [
+      {
+        employeeCode: 'EMP-019',
+        pin: '9912',
+        kind: 'salida',
+        clientEventId: 'evt-off-1',
+        offlineCapturedAt: new Date(Date.now() + 30 * 60_000).toISOString(), // +30 min futuro -> flagged
+        offlineSequence: 1,
+      },
+    ];
+    const sync1 = await request(app.getHttpServer())
+      .post('/api/v1/kiosk/attendance/sync-offline')
+      .set('x-kiosk-device-token', deviceToken)
+      .send({ events: offlineBatch })
+      .expect(201);
+    expect(sync1.body.synced).toBe(1);
+    expect(sync1.body.flagged).toBe(1);
+
+    const sync2 = await request(app.getHttpServer())
+      .post('/api/v1/kiosk/attendance/sync-offline')
+      .set('x-kiosk-device-token', deviceToken)
+      .send({ events: offlineBatch })
+      .expect(201);
+    expect(sync2.body.synced).toBe(0);
+    expect(sync2.body.deduplicated).toBe(1);
+
+    // 7. Dar de baja a EMP-019 -> bloquea marcaciones inmediatamente (403)
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/employees/${emp2Id}/status`)
+      .set('Authorization', `Bearer ${brisaToken}`)
+      .send({ action: 'baja', reason: 'Renuncia voluntaria' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/kiosk/attendance/clock')
+      .set('x-kiosk-device-token', deviceToken)
+      .send({ employeeCode: 'EMP-019', pin: '9912', kind: 'entrada' })
+      .expect(403);
+  });
 });

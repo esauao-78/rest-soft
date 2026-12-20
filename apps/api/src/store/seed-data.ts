@@ -17,11 +17,16 @@ import type {
   ExpenseRecord,
   FloorState,
   GlobalPaymentGatewayConfig,
+  HrAttendanceAdjustment,
+  HrAttendanceEvent,
   HrDocumentAccessLog,
+  HrEmployeeCredential,
   HrEmployeeDocument,
   HrEmployer,
   HrEmployment,
+  HrKioskDevice,
   HrPerson,
+  HrQrChallenge,
   HrSalaryHistoryEntry,
   InventoryIngredient,
   InventoryMovement,
@@ -146,6 +151,12 @@ export interface PersistedTenantDatabase {
   hrDocumentsByOrg?: Record<string, HrEmployeeDocument[]>;
   hrDocumentAccessLogsByOrg?: Record<string, HrDocumentAccessLog[]>;
   encryptedHrSecrets?: Record<string, string>;
+  hrKioskDevicesByOrg?: Record<string, HrKioskDevice[]>;
+  hrCredentialsByOrg?: Record<string, HrEmployeeCredential[]>;
+  hrPinHashesByOrg?: Record<string, Record<string, string>>;
+  hrQrChallengesByOrg?: Record<string, HrQrChallenge[]>;
+  hrAttendanceEventsByOrg?: Record<string, HrAttendanceEvent[]>;
+  hrAttendanceAdjustmentsByOrg?: Record<string, HrAttendanceAdjustment[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

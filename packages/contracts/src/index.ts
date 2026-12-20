@@ -14,6 +14,7 @@ export * from './saas-billing';
 export * from './ops';
 export * from './pilot';
 export * from './hr';
+export * from './attendance';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

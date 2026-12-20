@@ -20,6 +20,7 @@ import {
   HR_CONTRACT_LABELS,
   HR_DOCUMENT_LABELS,
   formatMxn,
+  type AttendanceOverviewResponse,
   type HrContractType,
   type HrDocumentKind,
   type HrEmployeeView,
@@ -33,12 +34,16 @@ import {
   getStoredToken,
 } from '@/lib/api-client';
 
-type HrTab = 'expedientes' | 'patrones' | 'documentos';
+type HrTab = 'expedientes' | 'asistencia' | 'patrones' | 'documentos';
 
 export default function RecursosHumanosPage() {
   const [session, setSession] = useState<SessionContext | null>(null);
   const [branchId, setBranchId] = useState<string | null>(null);
   const [overview, setOverview] = useState<HrOverviewResponse | null>(null);
+  const [attOverview, setAttOverview] = useState<AttendanceOverviewResponse | null>(null);
+  const [devName, setDevName] = useState('Tablet Entrada');
+  const [devOffline, setDevOffline] = useState(true);
+  const [pinDraftByEmp, setPinDraftByEmp] = useState<Record<string, string>>({});
   const [activeTab, setActiveTab] = useState<HrTab>('expedientes');
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -85,6 +90,12 @@ export default function RecursosHumanosPage() {
     setOverview(res);
     if (res.employers[0] && !empEmployerId) {
       setEmpEmployerId(res.employers[0].id);
+    }
+    try {
+      const att = await apiClient.getAttendanceOverview(targetBranchId);
+      setAttOverview(att);
+    } catch {
+      setAttOverview(null);
     }
   }, [empEmployerId]);
 
@@ -298,6 +309,7 @@ export default function RecursosHumanosPage() {
               {(
                 [
                   { id: 'expedientes', label: `Expedientes (${overview.employees.length})`, icon: Users },
+                  { id: 'asistencia', label: `Reloj Checador (${attOverview?.devices.length ?? 0})`, icon: ShieldCheck },
                   { id: 'patrones', label: `Patrones / Registro IMSS (${overview.employers.length})`, icon: Building2 },
                   { id: 'documentos', label: `Vencimientos y Bitácora (${overview.expiringDocuments.length})`, icon: FileText },
                 ] as const
@@ -829,6 +841,189 @@ export default function RecursosHumanosPage() {
                     </button>
                   </form>
                 </section>
+              </div>
+            )}
+
+            {activeTab === 'asistencia' && branchId && (
+              <div className="space-y-5">
+                {!attOverview ? (
+                  <div className="rounded-xl border border-[#DFE5E8] bg-white p-6 text-center text-xs text-[#48606A]">
+                    El módulo <strong>rh.asistencia</strong> (Reloj Checador) no está habilitado para esta empresa. Actívalo desde <code>/plataforma</code>.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                    <section className="space-y-4 lg:col-span-6">
+                      <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h2 className="text-sm font-extrabold">
+                            Tablets Quiosco Autorizadas ({attOverview.devices.length})
+                          </h2>
+                          <Link
+                            href="/checador"
+                            target="_blank"
+                            className="rounded-lg bg-[#103D40] px-3 py-1.5 text-xs font-bold text-white"
+                          >
+                            Abrir /checador
+                          </Link>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            type="text"
+                            value={devName}
+                            onChange={(e) => setDevName(e.target.value)}
+                            placeholder="Nombre tablet (ej. Tablet Entrada)"
+                            className="h-9 flex-1 rounded-lg border border-[#DFE5E8] px-3 text-xs"
+                          />
+                          <label className="flex items-center gap-1.5 text-xs font-semibold">
+                            <input
+                              type="checkbox"
+                              checked={devOffline}
+                              onChange={(e) => setDevOffline(e.target.checked)}
+                              className="accent-[#103D40]"
+                            />
+                            <span>Offline</span>
+                          </label>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await apiClient.registerKioskDevice(branchId, {
+                                  name: devName,
+                                  offlineAllowed: devOffline,
+                                });
+                                setNotice('Tablet quiosco autorizada correctamente.');
+                                await loadAll(branchId);
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            className="h-9 rounded-lg bg-[#BD400D] px-3 text-xs font-bold text-white"
+                          >
+                            + Autorizar tablet
+                          </button>
+                        </div>
+                        {attOverview.devices.map((d) => (
+                          <div
+                            key={d.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F7F9] p-3 text-xs"
+                          >
+                            <div>
+                              <strong>{d.name}</strong> · Offline: {d.offlineAllowed ? 'Sí' : 'No'}
+                              <div className="font-mono text-[10px] text-[#48606A]">
+                                Token: {d.deviceToken}
+                              </div>
+                            </div>
+                            <Link
+                              href={`/checador?token=${encodeURIComponent(d.deviceToken)}`}
+                              target="_blank"
+                              className="rounded-lg border border-[#103D40] bg-white px-2.5 py-1 text-[11px] font-bold text-[#103D40]"
+                            >
+                              Abrir en tablet
+                            </Link>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2.5">
+                        <h2 className="text-sm font-extrabold">
+                          PIN individual (hash scrypt) por empleado
+                        </h2>
+                        {overview.employees.map((item) => (
+                          <div
+                            key={item.employment.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F7F9] px-3 py-2 text-xs"
+                          >
+                            <span>
+                              <strong className="font-mono">{item.employment.employeeCode}</strong> ·{' '}
+                              {item.person.fullName}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="password"
+                                inputMode="numeric"
+                                maxLength={6}
+                                value={pinDraftByEmp[item.employment.id] ?? ''}
+                                onChange={(e) =>
+                                  setPinDraftByEmp((prev) => ({
+                                    ...prev,
+                                    [item.employment.id]: e.target.value
+                                      .replace(/\D/g, '')
+                                      .slice(0, 6),
+                                  }))
+                                }
+                                placeholder="4-6 dígitos"
+                                className="h-8 w-24 rounded border border-[#DFE5E8] bg-white px-2 text-center font-mono text-xs"
+                              />
+                              <button
+                                type="button"
+                                disabled={busy || (pinDraftByEmp[item.employment.id] ?? '').length < 4}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  try {
+                                    await apiClient.setEmployeeAttendancePin(
+                                      branchId,
+                                      item.employment.id,
+                                      pinDraftByEmp[item.employment.id] ?? '',
+                                    );
+                                    setPinDraftByEmp((prev) => ({
+                                      ...prev,
+                                      [item.employment.id]: '',
+                                    }));
+                                    setNotice(
+                                      `PIN seguro (hash scrypt) guardado para ${item.employment.employeeCode}.`,
+                                    );
+                                    await loadAll(branchId);
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                                className="h-8 rounded-lg bg-[#103D40] px-2.5 text-[11px] font-bold text-white disabled:opacity-50"
+                              >
+                                Guardar PIN
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+
+                    <section className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4 lg:col-span-6">
+                      <h2 className="text-sm font-extrabold">
+                        Resumen de actividad del día ({attOverview.date})
+                      </h2>
+                      {attOverview.summaries.length === 0 ? (
+                        <p className="text-xs text-[#48606A]">
+                          Sin empleados registrados en esta sucursal.
+                        </p>
+                      ) : (
+                        attOverview.summaries.map((s) => (
+                          <div
+                            key={s.employmentId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F7F9] p-3 text-xs"
+                          >
+                            <div>
+                              <strong className="font-mono text-[#103D40]">{s.employeeCode}</strong> ·{' '}
+                              <strong>{s.employeeName}</strong>
+                              <div className="text-[11px] text-[#48606A]">
+                                Estado: {s.currentState} · Descanso: {s.breakMinutes} min · Eventos: {s.eventCount}
+                                {s.flaggedEventsCount > 0 && (
+                                  <span className="ml-1 font-bold text-[#9B1C1C]">
+                                    ({s.flaggedEventsCount} para revisión)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <span className="rounded-lg bg-white px-2.5 py-1 font-mono text-xs font-extrabold text-[#103D40]">
+                              {s.workedFormatted}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </section>
+                  </div>
+                )}
               </div>
             )}
 

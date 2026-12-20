@@ -3,6 +3,8 @@ import type {
   AiUsageMetric,
   ApiErrorBody,
   AppliedBenefit,
+  AttendanceEventKind,
+  AttendanceOverviewResponse,
   AuditLogEntry,
   BackupSnapshotRecord,
   BankAccountRecord,
@@ -27,19 +29,25 @@ import type {
   DeploymentReleaseState,
   DiningTable,
   EndToEndShiftValidationResult,
+  EmployeeDailyAttendanceSummary,
   ExpenseCategory,
   ExpenseRecord,
   ExternalDeliveryConnectorState,
   FinancePeriodFilter,
   FloorState,
   GlobalPaymentGatewayConfig,
+  HrAttendanceAdjustment,
+  HrAttendanceEvent,
   HrContractType,
   HrDocumentKind,
+  HrEmployeeCredential,
   HrEmployeeDocument,
   HrEmployer,
   HrEmployment,
   HrEmployeeView,
+  HrKioskDevice,
   HrOverviewResponse,
+  HrQrChallenge,
   HrSalaryHistoryEntry,
   IncidentSeverity,
   IncomeStatementSummary,
@@ -2413,6 +2421,126 @@ export const apiClient = {
       `/branches/${encodeURIComponent(branchId)}/hr/documents/${encodeURIComponent(documentId)}/temporary-link`,
       { method: 'POST' },
     );
+  },
+
+  // Fase 18 · Reloj Checador y Asistencia
+  getAttendanceOverview(branchId: string, date?: string) {
+    const qs = date ? `?date=${encodeURIComponent(date)}` : '';
+    return apiFetch<AttendanceOverviewResponse>(
+      `/branches/${encodeURIComponent(branchId)}/attendance/overview${qs}`,
+    );
+  },
+
+  registerKioskDevice(
+    branchId: string,
+    payload: {
+      name: string;
+      offlineAllowed?: boolean;
+      offlineValidityHours?: number;
+      geoRequired?: boolean;
+      geoMaxAccuracyMeters?: number;
+    },
+  ) {
+    return apiFetch<{ requestId: string; device: HrKioskDevice }>(
+      `/branches/${encodeURIComponent(branchId)}/attendance/devices`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  setEmployeeAttendancePin(branchId: string, employmentId: string, pin: string) {
+    return apiFetch<{ requestId: string; credential: HrEmployeeCredential }>(
+      `/branches/${encodeURIComponent(branchId)}/attendance/employees/${encodeURIComponent(employmentId)}/pin`,
+      { method: 'POST', body: JSON.stringify({ pin }) },
+    );
+  },
+
+  createAttendanceAdjustment(
+    branchId: string,
+    payload: {
+      originalEventId: string;
+      correctedTimestampUtc: string;
+      reason: string;
+      requestedBy: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; adjustment: HrAttendanceAdjustment }>(
+      `/branches/${encodeURIComponent(branchId)}/attendance/adjustments`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  getKioskAttendanceStatus(deviceToken: string) {
+    return apiFetch<{
+      requestId: string;
+      deviceId: string;
+      deviceName: string;
+      organizationName: string;
+      branchId: string;
+      branchName: string;
+      timezone: string;
+      offlineAllowed: boolean;
+      geoRequired: boolean;
+      serverTimestampUtc: string;
+    }>('/kiosk/attendance/status', {
+      headers: { 'x-kiosk-device-token': deviceToken },
+    });
+  },
+
+  issueKioskQrChallenge(deviceToken: string) {
+    return apiFetch<{ requestId: string; challenge: HrQrChallenge }>(
+      '/kiosk/attendance/qr-challenge',
+      {
+        method: 'POST',
+        headers: { 'x-kiosk-device-token': deviceToken },
+        body: JSON.stringify({ ttlSeconds: 30 }),
+      },
+    );
+  },
+
+  clockByKioskPin(
+    deviceToken: string,
+    payload: {
+      employeeCode?: string;
+      badgeQrToken?: string;
+      pin: string;
+      kind: AttendanceEventKind;
+      clientEventId?: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      event: HrAttendanceEvent;
+      duplicateIgnored: boolean;
+      summary: EmployeeDailyAttendanceSummary;
+    }>('/kiosk/attendance/clock', {
+      method: 'POST',
+      headers: { 'x-kiosk-device-token': deviceToken },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  syncKioskOfflineQueue(
+    deviceToken: string,
+    events: Array<{
+      employeeCode: string;
+      pin: string;
+      kind: AttendanceEventKind;
+      clientEventId: string;
+      offlineCapturedAt: string;
+      offlineSequence: number;
+    }>,
+  ) {
+    return apiFetch<{
+      requestId: string;
+      synced: number;
+      deduplicated: number;
+      flagged: number;
+      rejected: Array<{ clientEventId: string; reason: string }>;
+    }>('/kiosk/attendance/sync-offline', {
+      method: 'POST',
+      headers: { 'x-kiosk-device-token': deviceToken },
+      body: JSON.stringify({ events }),
+    });
   },
 
   grantPlatformSupportAccess(

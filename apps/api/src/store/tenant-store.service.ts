@@ -128,6 +128,12 @@ export class TenantStoreService {
             hrDocumentsByOrg: parsed.hrDocumentsByOrg ?? {},
             hrDocumentAccessLogsByOrg: parsed.hrDocumentAccessLogsByOrg ?? {},
             encryptedHrSecrets: parsed.encryptedHrSecrets ?? {},
+            hrKioskDevicesByOrg: parsed.hrKioskDevicesByOrg ?? {},
+            hrCredentialsByOrg: parsed.hrCredentialsByOrg ?? {},
+            hrPinHashesByOrg: parsed.hrPinHashesByOrg ?? {},
+            hrQrChallengesByOrg: parsed.hrQrChallengesByOrg ?? {},
+            hrAttendanceEventsByOrg: parsed.hrAttendanceEventsByOrg ?? {},
+            hrAttendanceAdjustmentsByOrg: parsed.hrAttendanceAdjustmentsByOrg ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

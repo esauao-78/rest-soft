@@ -6,6 +6,7 @@ import { CommerceService } from './commerce/commerce.service';
 import { ApiController } from './controllers/api.controller';
 import { CrmService } from './crm/crm.service';
 import { FinanceService } from './finance/finance.service';
+import { AttendanceService } from './hr/attendance.service';
 import { HrService } from './hr/hr.service';
 import { InventoryService } from './inventory/inventory.service';
 import { KdsService } from './kds/kds.service';
@@ -34,6 +35,7 @@ import { TenantStoreService } from './store/tenant-store.service';
     PaymentsCfdiService,
     SaasBillingService,
     HrService,
+    AttendanceService,
     OpsService,
     PilotService,
   ],

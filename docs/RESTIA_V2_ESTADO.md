@@ -4,9 +4,9 @@
 - **Documento maestro V2:** [RESTIA_MAESTRO_V2.md](../RESTIA_MAESTRO_V2.md)
 - **Historial previo (Fases 01–16, preservado sin sobrescribir):** [docs/ESTADO.md](./ESTADO.md)
 - **Versión base auditada:** Commit `db25ea3` (rama `master` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Fase 17B · Planes, expedientes y permisos**
+- **Fase activa:** **Fase 18 · Reloj checador y asistencia**
 - **Estado de la fase activa:** **Completada en rama `feat/restia-v2` — En espera de aprobación del propietario**
-- **Siguiente paso propuesto:** `Apruebo 17B. Inicia 18.` (Reloj checador y asistencia) o `Apruebo 17B. Inicia 28A.` (si deseas adelantar Recetas → Costeo y rentabilidad)
+- **Siguiente paso propuesto:** `Apruebo 18. Inicia 19.` (Horarios laborales) o `Apruebo 18. Inicia 28A.` (si deseas adelantar Recetas → Costeo y rentabilidad)
 
 ---
 
@@ -15,8 +15,8 @@
 | Fase | Módulo / Alcance | Dependencias | Estado | Evidencia |
 |---|---|---|---|---|
 | **17A** | Auditoría técnica previa (sin cambios a código/BD) | Fases 01–16 aprobadas | **Aprobada** | [docs/restia-v2/17A.md](./restia-v2/17A.md) |
-| **17B** | Catálogo modular V2, planes/complementos, expedientes RH y permisos | 17A aprobada | **En revisión** | [docs/restia-v2/17B.md](./restia-v2/17B.md) |
-| **18** | Reloj checador (quiosco tablet, PIN hash, QR 30s, modo offline) | 17B | Pendiente | — |
+| **17B** | Catálogo modular V2, planes/complementos, expedientes RH y permisos | 17A aprobada | **Aprobada** | [docs/restia-v2/17B.md](./restia-v2/17B.md) |
+| **18** | Reloj checador (quiosco tablet, PIN hash, QR 30s, modo offline) | 17B | **En revisión** | [docs/restia-v2/18.md](./restia-v2/18.md) |
 | **19** | Horarios laborales (turnos fijos, nocturnos, partidos, IA cobertura) | 17B, 18 | Pendiente | — |
 | **20** | Incidencias, tolerancias, incapacidades y vacaciones | 17B, 18, 19 | Pendiente | — |
 | **21A** | Prenómina y reparto determinista de propinas | 17B, 20, Caja POS | Pendiente | — |

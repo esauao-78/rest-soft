@@ -123,6 +123,14 @@ import {
   type UpsertModuleEntitlementInput,
 } from '../saas/saas-billing.service';
 import {
+  AttendanceService,
+  type CreateAttendanceAdjustmentInput,
+  type DynamicQrClockInput,
+  type KioskClockInput,
+  type OfflineQueueEventInput,
+  type RegisterKioskDeviceInput,
+} from '../hr/attendance.service';
+import {
   HrService,
   type AddSalaryChangeInput,
   type CreateHrEmployeeInput,
@@ -153,6 +161,7 @@ export class ApiController {
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
     @Inject(HrService) private readonly hr: HrService,
+    @Inject(AttendanceService) private readonly attendance: AttendanceService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(PilotService) private readonly pilot: PilotService,
   ) {}
@@ -3050,6 +3059,127 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-hr-doc-link',
       ...this.hr.issueTemporaryDocumentLink(session, branchId, documentId),
+    };
+  }
+
+  // ---------- Fase 18 · Reloj Checador y Asistencia (rh.asistencia) ----------
+
+  @Get('branches/:branchId/attendance/overview')
+  getAttendanceOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Query('date') date: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.attendance.getOverview(
+      session,
+      branchId,
+      date,
+      req.requestId ?? 'req-att-ov',
+    );
+  }
+
+  @Post('branches/:branchId/attendance/devices')
+  registerKioskDevice(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: RegisterKioskDeviceInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-att-dev',
+      ...this.attendance.registerDevice(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/attendance/employees/:employmentId/pin')
+  setEmployeeAttendancePin(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('employmentId') employmentId: string,
+    @Body() body: { pin?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-att-pin',
+      ...this.attendance.setEmployeePin(session, branchId, employmentId, body?.pin ?? ''),
+    };
+  }
+
+  @Post('branches/:branchId/attendance/adjustments')
+  createAttendanceAdjustment(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateAttendanceAdjustmentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-att-adj',
+      ...this.attendance.createAdjustment(session, branchId, body),
+    };
+  }
+
+  @Post('attendance/qr-clock')
+  clockByDynamicQr(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: DynamicQrClockInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-att-qr',
+      ...this.attendance.clockByDynamicQr(session, body),
+    };
+  }
+
+  @Get('kiosk/attendance/status')
+  getKioskAttendanceStatus(
+    @Headers('x-kiosk-device-token') deviceToken: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-ksk-st',
+      ...this.attendance.getKioskStatus(deviceToken ?? ''),
+    };
+  }
+
+  @Post('kiosk/attendance/qr-challenge')
+  issueKioskQrChallenge(
+    @Headers('x-kiosk-device-token') deviceToken: string | undefined,
+    @Body() body: { ttlSeconds?: number },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-ksk-qr',
+      ...this.attendance.issueDynamicQrChallenge(deviceToken ?? '', body?.ttlSeconds),
+    };
+  }
+
+  @Post('kiosk/attendance/clock')
+  clockByKioskPin(
+    @Headers('x-kiosk-device-token') deviceToken: string | undefined,
+    @Body() body: KioskClockInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-ksk-clk',
+      ...this.attendance.clockByKioskPin(deviceToken ?? '', body),
+    };
+  }
+
+  @Post('kiosk/attendance/sync-offline')
+  syncKioskOfflineQueue(
+    @Headers('x-kiosk-device-token') deviceToken: string | undefined,
+    @Body() body: { events?: OfflineQueueEventInput[] },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-ksk-sync',
+      ...this.attendance.syncOfflineQueue(deviceToken ?? '', body?.events ?? []),
     };
   }
 
