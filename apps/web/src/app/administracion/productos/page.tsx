@@ -62,6 +62,8 @@ export default function ProductosCatalogoPage() {
   const [newName, setNewName] = useState('');
   const [newSku, setNewSku] = useState('');
   const [newCategoryId, setNewCategoryId] = useState('');
+  const [quickCatName, setQuickCatName] = useState('');
+  const [creatingCat, setCreatingCat] = useState(false);
   const [newPricePesos, setNewPricePesos] = useState('150');
   const [newPlatformPercent, setNewPlatformPercent] = useState('30');
   const [newPlataformasPesos, setNewPlataformasPesos] = useState('195');
@@ -527,6 +529,36 @@ export default function ProductosCatalogoPage() {
                 {cat.name}
               </button>
             ))}
+            <button
+              type="button"
+              disabled={creatingCat || !branchId}
+              onClick={async () => {
+                if (!branchId) return;
+                const name = window.prompt(
+                  'Nombre de la nueva categoría de productos (ej. Sushi, Bebidas, Mariscos, Postres):',
+                );
+                if (!name || !name.trim()) return;
+                setCreatingCat(true);
+                setError(null);
+                setNotice(null);
+                try {
+                  const res = await apiClient.createCategory(branchId, name.trim());
+                  await loadCatalog(branchId);
+                  setNewCategoryId(res.category.id);
+                  setNotice(`Categoría «${res.category.name}» creada correctamente.`);
+                } catch (err) {
+                  setError(
+                    err instanceof Error ? err.message : 'No se pudo crear la categoría.',
+                  );
+                } finally {
+                  setCreatingCat(false);
+                }
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-dashed border-[#103D40] bg-white px-3 py-1.5 text-xs font-bold text-[#103D40] hover:bg-[#EBF4F4] disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Nueva categoría</span>
+            </button>
             <button
               type="button"
               aria-pressed={onlyFavorites}
@@ -1077,12 +1109,55 @@ export default function ProductosCatalogoPage() {
                     onChange={(e) => setNewCategoryId(e.target.value)}
                     className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
                   >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                    {categories.length === 0 ? (
+                      <option value="">Sin categorías (créala abajo)</option>
+                    ) : (
+                      categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))
+                    )}
                   </select>
+                  <div className="mt-1.5 flex gap-1.5">
+                    <input
+                      type="text"
+                      value={quickCatName}
+                      onChange={(e) => setQuickCatName(e.target.value)}
+                      placeholder="Nueva categoría (ej. Sushi, Bebidas)"
+                      className="h-8 flex-1 rounded-lg border border-[#DFE5E8] px-2.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={creatingCat || !quickCatName.trim() || !branchId}
+                      onClick={async () => {
+                        if (!branchId || !quickCatName.trim()) return;
+                        setCreatingCat(true);
+                        setError(null);
+                        try {
+                          const res = await apiClient.createCategory(
+                            branchId,
+                            quickCatName.trim(),
+                          );
+                          await loadCatalog(branchId);
+                          setNewCategoryId(res.category.id);
+                          setQuickCatName('');
+                          setNotice(`Categoría «${res.category.name}» creada y seleccionada.`);
+                        } catch (err) {
+                          setError(
+                            err instanceof Error
+                              ? err.message
+                              : 'No se pudo crear la categoría.',
+                          );
+                        } finally {
+                          setCreatingCat(false);
+                        }
+                      }}
+                      className="h-8 rounded-lg bg-[#103D40] px-2.5 text-[11px] font-bold text-white hover:bg-[#0B2D30] disabled:opacity-50"
+                    >
+                      + Crear
+                    </button>
+                  </div>
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
