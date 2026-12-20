@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   Boxes,
+  Calculator,
   CheckCircle2,
   ChefHat,
   ChevronDown,
@@ -987,7 +988,9 @@ export default function InventarioRecetasPage() {
             }`}
           >
             <ChefHat className="h-4 w-4" aria-hidden="true" />
-            <span>Recetas, Subrecetas y Consumo ({recipes.length})</span>
+            <span>
+              Recetas ({recipes.length}) y Subrecetas ({subRecipes.length})
+            </span>
           </button>
           <button
             type="button"
@@ -1017,6 +1020,13 @@ export default function InventarioRecetasPage() {
             <ClipboardList className="h-4 w-4" aria-hidden="true" />
             <span>Kardex ({movements.length})</span>
           </button>
+          <Link
+            href="/administracion/costeo"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#BD400D] px-4 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+          >
+            <Calculator className="h-4 w-4" aria-hidden="true" />
+            <span>Costeo avanzado (Gastos fijos y variables)</span>
+          </Link>
         </div>
 
         {loading ? (
@@ -1696,7 +1706,20 @@ export default function InventarioRecetasPage() {
                     if (filteredRecipes.length === 0) {
                       return (
                         <div className="rounded-lg border border-dashed border-[#DFE5E8] p-4 text-center text-xs text-[#48606A]">
-                          No se encontraron recetas que coincidan con &ldquo;{recipeSearch}&rdquo;.
+                          {q ? (
+                            <>No se encontraron recetas que coincidan con &ldquo;{recipeSearch}&rdquo;.</>
+                          ) : (
+                            <>
+                              Aún no hay recetas de producto guardadas en esta empresa.
+                              {subRecipes.length > 0 && (
+                                <>
+                                  {' '}
+                                  Tienes <strong>{subRecipes.length} subreceta(s)</strong> en el bloque de abajo.
+                                </>
+                              )}{' '}
+                              Para crear una receta, agrega al menos un ingrediente con <strong>+ Insumo</strong> y presiona <strong>Guardar receta de producto</strong>.
+                            </>
+                          )}
                         </div>
                       );
                     }

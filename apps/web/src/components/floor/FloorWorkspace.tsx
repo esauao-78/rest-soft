@@ -9,6 +9,7 @@ import {
   BellRing,
   Building2,
   Boxes,
+  Calculator,
   Check,
   ChefHat,
   ChevronLeft,
@@ -1023,6 +1024,21 @@ export function FloorWorkspace({
                         aria-hidden="true"
                       />
                       {!sidebarCollapsed && <span>Inventario y recetas</span>}
+                    </Link>
+                  )}
+                  {canView('inventario') && (
+                    <Link
+                      href="/administracion/costeo"
+                      title="Costeo avanzado, gastos fijos y variables"
+                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                        sidebarCollapsed ? 'justify-center px-0' : ''
+                      }`}
+                    >
+                      <Calculator
+                        className="h-5 w-5 shrink-0 text-[#BD400D]"
+                        aria-hidden="true"
+                      />
+                      {!sidebarCollapsed && <span>Costeo avanzado</span>}
                     </Link>
                   )}
                   {canView('finanzas') && (
