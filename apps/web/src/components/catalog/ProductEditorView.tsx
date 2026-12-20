@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   ArrowLeft,
   BookmarkPlus,
+  Calculator,
   ChefHat,
   Clock,
   CopyPlus,
@@ -16,15 +18,22 @@ import {
   X,
 } from 'lucide-react';
 import {
+  formatBaseQuantity,
   formatMxn,
+  normalizeExpenseToMonthlyMxn,
   resolveProductBasePriceCents,
   type CatalogCategory,
   type CatalogProduct,
+  type CostingOverviewResponse,
+  type InventoryIngredient,
   type ModifierGroup,
   type OnlineVisibility,
   type PrepAreaConfig,
   type ProductCostMode,
+  type ProductRecipe,
+  type SubRecipe,
 } from '@mesa-norte/contracts';
+import { apiClient } from '@/lib/api-client';
 
 interface ProductEditorViewProps {
   product: CatalogProduct;
@@ -118,6 +127,104 @@ export function ProductEditorView({
   const [modifierGroups, setModifierGroups] = useState<ModifierGroup[]>(
     product.modifierGroups,
   );
+
+  // Datos de Receta y Costeo Avanzado (gastos fijos, variables y mixtos)
+  const [linkedRecipe, setLinkedRecipe] = useState<ProductRecipe | null>(null);
+  const [invIngredients, setInvIngredients] = useState<InventoryIngredient[]>([]);
+  const [invSubRecipes, setInvSubRecipes] = useState<SubRecipe[]>([]);
+  const [costingOverview, setCostingOverview] = useState<CostingOverviewResponse | null>(null);
+  const [loadingCosting, setLoadingCosting] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingCosting(true);
+    void Promise.allSettled([
+      apiClient.getBranchInventory(branchId),
+      apiClient.getCostingOverview(branchId),
+    ]).then(([invRes, costRes]) => {
+      if (!active) return;
+      if (invRes.status === 'fulfilled') {
+        setInvIngredients(invRes.value.ingredients ?? []);
+        setInvSubRecipes(invRes.value.subRecipes ?? []);
+        const rec =
+          (invRes.value.productRecipes ?? []).find(
+            (r) =>
+              r.productId === product.id ||
+              (r.recipeName &&
+                r.recipeName.trim().toLowerCase() === product.name.trim().toLowerCase()),
+          ) ?? null;
+        setLinkedRecipe(rec);
+      }
+      if (costRes.status === 'fulfilled') {
+        setCostingOverview(costRes.value);
+      } else {
+        setCostingOverview(null);
+      }
+      setLoadingCosting(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [branchId, product.id, product.name]);
+
+  const costingBreakdown = useMemo(() => {
+    if (!costingOverview) return null;
+    const { budget, scenarios } = costingOverview;
+    const baseScenario = scenarios.base;
+    const evalItem =
+      baseScenario.recipes.find((r) => r.productId === product.id) ??
+      baseScenario.recipes.find(
+        (r) => r.productName.trim().toLowerCase() === product.name.trim().toLowerCase(),
+      ) ??
+      null;
+    const recipeInput =
+      budget.recipes.find((r) => r.productId === product.id) ?? null;
+
+    let fixedMonthlyMxn = 0;
+    let variableMonthlyMxn = 0;
+    let mixedFixedMonthlyMxn = 0;
+    let mixedVariableMonthlyMxn = 0;
+
+    for (const item of budget.overheadItems) {
+      if (!item.active) continue;
+      const monthly =
+        normalizeExpenseToMonthlyMxn(
+          item.amountMxn,
+          item.frequency,
+          budget.openDaysPerMonth,
+        ) *
+        (Math.max(0, Math.min(100, item.branchSharePercent || 100)) / 100);
+      if (item.classification === 'fijo') {
+        fixedMonthlyMxn += monthly;
+      } else if (item.classification === 'variable') {
+        variableMonthlyMxn += monthly;
+      } else {
+        const fixedPortion = Math.min(
+          monthly,
+          Math.max(0, Number(item.fixedBaseAmountMxn ?? monthly * 0.5)),
+        );
+        mixedFixedMonthlyMxn += fixedPortion;
+        mixedVariableMonthlyMxn += Math.max(0, monthly - fixedPortion);
+      }
+    }
+
+    const monthlyUnits = Math.max(1, baseScenario.monthlyUnits || 1);
+    const variablePoolPerUnitMxn =
+      (variableMonthlyMxn + mixedVariableMonthlyMxn) / monthlyUnits;
+
+    return {
+      budget,
+      baseScenario,
+      evalItem,
+      recipeInput,
+      fixedMonthlyMxn,
+      variableMonthlyMxn,
+      mixedFixedMonthlyMxn,
+      mixedVariableMonthlyMxn,
+      mixedTotalMonthlyMxn: mixedFixedMonthlyMxn + mixedVariableMonthlyMxn,
+      variablePoolPerUnitMxn,
+    };
+  }, [costingOverview, product.id, product.name]);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupRequired, setNewGroupRequired] = useState(false);
   const [newGroupMax, setNewGroupMax] = useState('2');
@@ -472,8 +579,239 @@ export function ProductEditorView({
                   />
                 ) : (
                   <p className="mt-2 text-xs text-[#48606A]">
-                    Se calculará automáticamente con los ingredientes de la receta (Fase 08).
+                    {linkedRecipe
+                      ? `Costo automático calculado desde receta (${linkedRecipe.lines.length} insumos · rendimiento ${linkedRecipe.yieldPercent}%): ${formatMxn(linkedRecipe.computedCostCents)}`
+                      : 'Se calculará automáticamente en cuanto vincules una receta en Inventario.'}
                   </p>
+                )}
+              </div>
+
+              {/* Radiografía completa de costos: Receta + Costeo Avanzado (Fijos, Variables y Mixtos) */}
+              <div className="rounded-xl border border-[#103D40]/20 bg-[#F4F9F9] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[#103D40]">
+                    <Calculator className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="text-xs font-extrabold uppercase tracking-wide">
+                      Desglose de Costos (Receta + Costeo Avanzado)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+                    <Link
+                      href="/administracion/inventario"
+                      className="text-[#103D40] underline hover:text-[#BD400D]"
+                    >
+                      Editar receta
+                    </Link>
+                    <Link
+                      href="/administracion/costeo"
+                      className="text-[#BD400D] underline hover:text-[#9F350A]"
+                    >
+                      Costeo avanzado ↗
+                    </Link>
+                  </div>
+                </div>
+
+                {loadingCosting ? (
+                  <p className="text-xs text-[#48606A]">
+                    Cargando información de receta y gastos fijos/variables/mixtos...
+                  </p>
+                ) : (
+                  <div className="space-y-3 text-xs">
+                    {/* 1. Receta */}
+                    <div className="rounded-lg border border-[#DFE5E8] bg-white p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#162A32]">
+                          1. Costo de Receta (Insumos)
+                        </span>
+                        <span className="font-mono font-extrabold text-[#103D40]">
+                          {linkedRecipe
+                            ? formatMxn(linkedRecipe.computedCostCents)
+                            : costMode === 'manual' && costPesos
+                              ? formatMxn(Math.round((Number.parseFloat(costPesos) || 0) * 100))
+                              : '$0.00'}
+                        </span>
+                      </div>
+                      {linkedRecipe ? (
+                        <ul className="mt-2 space-y-1 border-t border-[#F0F3F5] pt-2 text-[11px] text-[#48606A]">
+                          {linkedRecipe.lines.map((line, i) => {
+                            if (line.kind === 'subrecipe') {
+                              const sr = invSubRecipes.find((s) => s.id === line.refId);
+                              return (
+                                <li key={i} className="flex justify-between gap-2">
+                                  <span>[Subreceta] {sr?.name ?? line.refId}</span>
+                                  <span className="font-mono">
+                                    {line.quantityBase} {sr?.yieldUnit ?? ''}
+                                  </span>
+                                </li>
+                              );
+                            }
+                            const ing = invIngredients.find((x) => x.id === line.refId);
+                            const divisor = ing?.baseUnit === 'pza' ? 1 : 1000;
+                            const wastePct = ing?.wastePercent ?? 0;
+                            const effectiveMajor =
+                              ing && wastePct > 0 && wastePct < 100
+                                ? ing.avgCostPerMajorUnitCents / (1 - wastePct / 100)
+                                : (ing?.avgCostPerMajorUnitCents ?? 0);
+                            const lineCostCents = ing
+                              ? Math.round((effectiveMajor * line.quantityBase) / divisor)
+                              : 0;
+                            return (
+                              <li key={i} className="flex justify-between gap-2">
+                                <span>
+                                  {ing?.name ?? line.refId} (
+                                  {ing
+                                    ? formatBaseQuantity(line.quantityBase, ing.baseUnit)
+                                    : line.quantityBase}
+                                  )
+                                </span>
+                                <span className="font-mono font-semibold text-[#162A32]">
+                                  {formatMxn(lineCostCents)}
+                                </span>
+                              </li>
+                            );
+                          })}
+                          <li className="flex justify-between pt-1 text-[10px] text-[#48606A]">
+                            <span>Rendimiento de receta:</span>
+                            <span className="font-bold">{linkedRecipe.yieldPercent}%</span>
+                          </li>
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-[11px] text-[#48606A]">
+                          Sin receta vinculada todavía. Captúrala en Inventario → Recetas para desglosar cada insumo.
+                        </p>
+                      )}
+                    </div>
+
+                    {/* 2. Gastos Fijos, Variables y Mixtos tomados de Costeo Avanzado */}
+                    {costingBreakdown ? (
+                      <>
+                        <div className="rounded-lg border border-[#DFE5E8] bg-white p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-[#162A32]">
+                              2. Gastos de Operación (Costeo Avanzado · Escenario Base)
+                            </span>
+                            <span className="rounded bg-[#F6F7F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#48606A]">
+                              {costingBreakdown.baseScenario.monthlyUnits} u/mes ·{' '}
+                              {costingBreakdown.budget.allocationMethod}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 text-[11px]">
+                            <div className="rounded-lg bg-[#F6F7F9] p-2">
+                              <span className="block text-[10px] text-[#48606A]">Gastos Fijos/mes</span>
+                              <span className="font-mono font-bold text-[#162A32]">
+                                {formatMxn(Math.round(costingBreakdown.fixedMonthlyMxn * 100))}
+                              </span>
+                            </div>
+                            <div className="rounded-lg bg-[#F6F7F9] p-2">
+                              <span className="block text-[10px] text-[#48606A]">Gastos Variables/mes</span>
+                              <span className="font-mono font-bold text-[#162A32]">
+                                {formatMxn(Math.round(costingBreakdown.variableMonthlyMxn * 100))}
+                              </span>
+                            </div>
+                            <div className="rounded-lg bg-[#F6F7F9] p-2">
+                              <span className="block text-[10px] text-[#48606A]">Gastos Mixtos/mes</span>
+                              <span className="font-mono font-bold text-[#162A32]">
+                                {formatMxn(Math.round(costingBreakdown.mixedTotalMonthlyMxn * 100))}
+                              </span>
+                              <span className="block text-[9px] text-[#48606A]">
+                                Fijo {formatMxn(Math.round(costingBreakdown.mixedFixedMonthlyMxn * 100))} / Var{' '}
+                                {formatMxn(Math.round(costingBreakdown.mixedVariableMonthlyMxn * 100))}
+                              </span>
+                            </div>
+                          </div>
+
+                          {costingBreakdown.evalItem && (
+                            <div className="space-y-1 border-t border-[#F0F3F5] pt-2 text-[11px]">
+                              <div className="flex justify-between">
+                                <span className="text-[#48606A]">
+                                  Costo variable unitario (insumos + empaque + var. + comisión):
+                                </span>
+                                <span className="font-mono font-bold text-[#162A32]">
+                                  {formatMxn(
+                                    Math.round(costingBreakdown.evalItem.totalVariableCostMxn * 100),
+                                  )}
+                                </span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-[#48606A]">
+                                  Costo fijo asignado por unidad (fijos + porción fija mixtos):
+                                </span>
+                                <span className="font-mono font-bold text-[#162A32]">
+                                  {formatMxn(
+                                    Math.round(
+                                      costingBreakdown.evalItem.allocatedFixedUnitMxn * 100,
+                                    ),
+                                  )}
+                                </span>
+                              </div>
+                              {costingBreakdown.variablePoolPerUnitMxn > 0 && (
+                                <div className="flex justify-between">
+                                  <span className="text-[#48606A]">
+                                    Referencia pool variable/mixto por unidad:
+                                  </span>
+                                  <span className="font-mono font-semibold text-[#48606A]">
+                                    {formatMxn(
+                                      Math.round(costingBreakdown.variablePoolPerUnitMxn * 100),
+                                    )}
+                                  </span>
+                                </div>
+                              )}
+                              <div className="flex justify-between border-t border-[#DFE5E8] pt-1.5 text-xs font-extrabold">
+                                <span className="text-[#103D40]">Costo total estimado por unidad:</span>
+                                <span className="font-mono text-[#103D40]">
+                                  {formatMxn(
+                                    Math.round(
+                                      costingBreakdown.evalItem.totalEstimatedCostMxn * 100,
+                                    ),
+                                  )}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <span className="text-[#48606A]">
+                                  Utilidad operativa unitaria:{' '}
+                                  <strong
+                                    className={
+                                      costingBreakdown.evalItem.unitOperatingResultMxn < 0
+                                        ? 'text-[#9B1C1C]'
+                                        : 'text-[#0B6640]'
+                                    }
+                                  >
+                                    {formatMxn(
+                                      Math.round(
+                                        costingBreakdown.evalItem.unitOperatingResultMxn * 100,
+                                      ),
+                                    )}
+                                  </strong>
+                                  {costingBreakdown.evalItem.operatingMarginPct !== null
+                                    ? ` (${costingBreakdown.evalItem.operatingMarginPct.toFixed(1)}%)`
+                                    : ''}
+                                </span>
+                                {costingBreakdown.evalItem.suggestedListPriceMxn !== null && (
+                                  <span className="rounded bg-[#E8F7F0] px-2 py-0.5 font-mono text-[11px] font-bold text-[#0B6640]">
+                                    Precio sugerido:{' '}
+                                    {formatMxn(
+                                      Math.round(
+                                        costingBreakdown.evalItem.suggestedListPriceMxn * 100,
+                                      ),
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <p className="rounded-lg border border-dashed border-[#DFE5E8] bg-white p-2.5 text-[11px] text-[#48606A]">
+                        Configura tus gastos fijos, variables y mixtos en{' '}
+                        <Link href="/administracion/costeo" className="font-bold text-[#BD400D] underline">
+                          Costeo avanzado
+                        </Link>{' '}
+                        para ver aquí el costo fijo asignado y margen operativo real de este platillo.
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
 
