@@ -20,6 +20,8 @@ export * from './hr-schedules';
 export * from './hr-incidents';
 export * from './hr-payroll';
 export * from './hr-portal';
+export * from './equipment';
+export * from './facturama-csd';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

@@ -155,6 +155,11 @@ export class TenantStoreService {
             hrPortalCoursesByOrg: parsed.hrPortalCoursesByOrg ?? {},
             hrPortalCorrectionsByOrg: parsed.hrPortalCorrectionsByOrg ?? {},
             hrPortalDeliveriesByOrg: parsed.hrPortalDeliveriesByOrg ?? {},
+            equipmentByOrg: parsed.equipmentByOrg ?? {},
+            equipmentTransfersByOrg: parsed.equipmentTransfersByOrg ?? {},
+            maintenancePlansByOrg: parsed.maintenancePlansByOrg ?? {},
+            maintenanceOrdersByOrg: parsed.maintenanceOrdersByOrg ?? {},
+            fiscalEntitiesByOrg: parsed.fiscalEntitiesByOrg ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

@@ -39,6 +39,7 @@ import {
   getStoredBranchId,
   getStoredToken,
 } from '@/lib/api-client';
+import { FacturamaCsdPanel } from '@/components/fiscal/FacturamaCsdPanel';
 
 type TabKey = 'mercadopago' | 'cfdi' | 'global' | 'fiscal_saas';
 
@@ -1461,6 +1462,8 @@ export default function PagosCfdiPage() {
                 Guardar datos fiscales y CSD
               </button>
             </section>
+
+            <FacturamaCsdPanel />
 
             <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">
               <h2 className="text-base font-bold">

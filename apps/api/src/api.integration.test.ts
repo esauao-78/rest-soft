@@ -3317,4 +3317,247 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       )
       .expect(403);
   });
+
+  it('Fases 51-52 · Equipos y mantenimiento: QR revocable sin exponer costos, aislamiento entre sucursales, 4 h paro + $1,000 sin duplicar factura, programador idempotente y equipo arrendado no capitalizable', async () => {
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+    const platOv = await request(app.getHttpServer())
+      .get('/api/v1/platform/overview')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .expect(200);
+    const premiumPlan = platOv.body.plans.find((p: { code: string }) => p.code === 'premium_ia');
+    await request(app.getHttpServer())
+      .patch('/api/v1/platform/plans/premium_ia')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        modules: [...new Set([...premiumPlan.modules, 'equipos.mantenimiento'])],
+      })
+      .expect(200);
+
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+
+    // 1. Alta de refrigerador arrendado en Sucursal Centro
+    const eqRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/equipment')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        code: 'REF-510',
+        serialNumber: 'SN-REF-510',
+        name: 'Refrigerador Barra',
+        category: 'refrigeracion',
+        location: 'Barra fría',
+        ownership: 'arrendado',
+        criticality: 'critica',
+      })
+      .expect(201);
+    const eqId = eqRes.body.equipment.id as string;
+    const qrToken = eqRes.body.equipment.qrToken as string;
+
+    // 2. Consulta pública QR no expone costos ni precios internos
+    const pubQr = await request(app.getHttpServer())
+      .get(`/api/v1/public/equipment-qr/${qrToken}`)
+      .expect(200);
+    expect(pubQr.body.equipment.equipmentCode).toBe('REF-510');
+    expect(pubQr.body.equipment.purchaseCostCents).toBeUndefined();
+
+    // 3. Otra sucursal no ve el equipo en su inventario
+    const otherOv = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-dorada/equipment/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(otherOv.body.equipment.some((e: { id: string }) => e.id === eqId)).toBe(false);
+
+    // 4. Orden correctiva: paro 10:00–14:00 (4 h), 2 piezas × $150 ($300) + servicio externo $700 = $1,000
+    const ordRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/equipment/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        equipmentId: eqId,
+        kind: 'correctivo',
+        title: 'Falla de compresor',
+        downtimeStartedAt: '2026-12-20T10:00:00.000Z',
+        downtimeEndedAt: '2026-12-20T14:00:00.000Z',
+        externalServiceCostCents: 70000,
+        parts: [{ description: 'Relay', quantity: 2, unitCostCents: 15000 }],
+      })
+      .expect(201);
+    const ordId = ordRes.body.order.id as string;
+    expect(ordRes.body.order.downtimeHours).toBe(4);
+    expect(ordRes.body.order.totalOperatingCostCents).toBe(100000);
+
+    // 5. Conciliar factura de $700 no duplica el servicio externo (sigue siendo $1,000)
+    const recOrd = await request(app.getHttpServer())
+      .patch(`/api/v1/branches/branch-brisa-centro/equipment/orders/${ordId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        reconciledInvoiceFolio: 'FAC-MTO-700',
+        reconciledInvoiceAmountCents: 70000,
+      })
+      .expect(200);
+    expect(recOrd.body.order.totalOperatingCostCents).toBe(100000);
+
+    // 6. Equipo arrendado no permite capitalización automática
+    await request(app.getHttpServer())
+      .patch(`/api/v1/branches/branch-brisa-centro/equipment/orders/${ordId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ approveCapitalization: true })
+      .expect(400);
+
+    // 7. Plan preventivo ejecutado dos veces genera UNA sola orden por vencimiento
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/equipment/plans')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        equipmentId: eqId,
+        title: 'Limpieza condensador',
+        intervalValue: 30,
+        nextDueDate: '2026-12-20',
+      })
+      .expect(201);
+
+    const run1 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/equipment/plans/run-scheduler')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ asOfDate: '2026-12-20' })
+      .expect(201);
+    expect(run1.body.createdOrders).toHaveLength(1);
+
+    const run2 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/equipment/plans/run-scheduler')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ asOfDate: '2026-12-20' })
+      .expect(201);
+    expect(run2.body.createdOrders).toHaveLength(0);
+    expect(run2.body.skippedDuplicates).toBeGreaterThanOrEqual(1);
+
+    // 8. Revocar QR bloquea consulta pública inmediatamente
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/equipment/${eqId}/qr`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ action: 'revoke' })
+      .expect(201);
+    await request(app.getHttpServer()).get(`/api/v1/public/equipment-qr/${qrToken}`).expect(403);
+  });
+
+  it('Fase 37A · Facturama Multiemisor CSD: dos RFC, rechazo de certificado cruzado/vencido/contraseña errónea y cero retención de secretos', async () => {
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+    const platOv = await request(app.getHttpServer())
+      .get('/api/v1/platform/overview')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .expect(200);
+    const premiumPlan = platOv.body.plans.find((p: { code: string }) => p.code === 'premium_ia');
+    await request(app.getHttpServer())
+      .patch('/api/v1/platform/plans/premium_ia')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        modules: [...new Set([...premiumPlan.modules, 'fiscal.facturama'])],
+      })
+      .expect(200);
+
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+
+    // 1. Alta de dos entidades RFC distintas
+    const ent1 = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/entities')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        rfc: 'BDP260101AAA',
+        legalName: 'BRISA DEL PUERTO SA DE CV',
+        regimenFiscal: '601',
+        fiscalPostalCode: '82000',
+        branchIds: ['branch-brisa-centro', 'branch-brisa-dorada'],
+        expeditionPostalCodeByBranch: {
+          'branch-brisa-centro': '82000',
+          'branch-brisa-dorada': '82110',
+        },
+      })
+      .expect(201);
+    const ent1Id = ent1.body.entity.id as string;
+
+    await request(app.getHttpServer())
+      .post('/api/v1/fiscal/entities')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        rfc: 'BDP260102BBB',
+        legalName: 'OPERADORA DORADA SA DE CV',
+        regimenFiscal: '601',
+        fiscalPostalCode: '82110',
+      })
+      .expect(201);
+
+    // 2. Rechaza certificado cruzado (RFC distinto)
+    await request(app.getHttpServer())
+      .post(`/api/v1/fiscal/entities/${ent1Id}/csd-sandbox`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        cerBase64: 'Q0VSX0RFX09UUk9fUkZD',
+        keyBase64: 'S0VZX0RFX09UUk9fUkZD',
+        csdPassword: 'ValidPassword123',
+        simulatedCsdRfc: 'BDP260102BBB',
+      })
+      .expect(409);
+
+    // 3. Rechaza CSD vencido
+    await request(app.getHttpServer())
+      .post(`/api/v1/fiscal/entities/${ent1Id}/csd-sandbox`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        cerBase64: 'Q0VSX1ZFTkNJRE8=',
+        keyBase64: 'S0VZX1ZFTkNJRE8=',
+        csdPassword: 'ValidPassword123',
+        simulatedValidUntil: '2020-01-01',
+      })
+      .expect(400);
+
+    // 4. Rechaza contraseña errónea
+    await request(app.getHttpServer())
+      .post(`/api/v1/fiscal/entities/${ent1Id}/csd-sandbox`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        cerBase64: 'Q0VSX1ZBTElETw==',
+        keyBase64: 'S0VZX1ZBTElETw==',
+        csdPassword: 'wrong-password',
+      })
+      .expect(400);
+
+    // 5. Carga válida en sandbox sin retener .cer/.key ni contraseña en BD ni respuesta
+    const okRes = await request(app.getHttpServer())
+      .post(`/api/v1/fiscal/entities/${ent1Id}/csd-sandbox`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        cerBase64: 'Q0VSX1ZBTElET19CRF8yMDI2',
+        keyBase64: 'S0VZX1ZBTElET19CRF8yMDI2',
+        csdPassword: 'SuperSecretPassword!',
+        simulatedValidUntil: '2029-12-31',
+      })
+      .expect(201);
+    expect(okRes.body.cerRetainedInDb).toBe(false);
+    expect(okRes.body.keyRetainedInDb).toBe(false);
+    expect(okRes.body.passwordRetainedInDb).toBe(false);
+    expect(JSON.stringify(okRes.body)).not.toContain('SuperSecretPassword!');
+    expect(okRes.body.entity.status).toBe('csd_cargado_sandbox');
+  });
 });

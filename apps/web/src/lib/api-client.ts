@@ -35,10 +35,18 @@ import type {
   DiningTable,
   EndToEndShiftValidationResult,
   EmployeeDailyAttendanceSummary,
+  EquipmentAsset,
+  EquipmentCategory,
+  EquipmentCriticality,
+  EquipmentOverviewResponse,
+  EquipmentOwnership,
   ExpenseCategory,
   ExpenseRecord,
   ExternalDeliveryConnectorState,
+  FacturamaCsdUploadResponse,
   FinancePeriodFilter,
+  FiscalEntityCsdRecord,
+  FiscalEntityOverviewResponse,
   FloorState,
   GlobalPaymentGatewayConfig,
   HrAttendanceAdjustment,
@@ -76,6 +84,11 @@ import type {
   HrTipPoolRecord,
   HrVacationBalance,
   HrWorkSchedule,
+  MaintenanceOrder,
+  MaintenanceOrderKind,
+  MaintenanceOrderPriority,
+  MaintenanceOrderStatus,
+  MaintenancePlan,
   PortalAdminOverviewResponse,
   PortalDashboardResponse,
   PortalDeviceKind,
@@ -3228,6 +3241,155 @@ export const apiClient = {
     return apiFetch<{ requestId: string; correction: HrPortalCorrectionRequest }>(
       `/branches/${encodeURIComponent(branchId)}/hr/portal/corrections/${encodeURIComponent(correctionId)}/review`,
       { method: 'POST', body: JSON.stringify({ decision, note }) },
+    );
+  },
+
+  // ---------- Fases 51 y 52 · Equipos y Mantenimiento ----------
+
+  getEquipmentOverview(branchId: string) {
+    return apiFetch<EquipmentOverviewResponse>(
+      `/branches/${encodeURIComponent(branchId)}/equipment/overview`,
+    );
+  },
+
+  createEquipment(
+    branchId: string,
+    payload: {
+      code: string;
+      serialNumber: string;
+      name: string;
+      category?: EquipmentCategory;
+      brand?: string;
+      model?: string;
+      location: string;
+      responsibleName?: string;
+      supplierName?: string;
+      ownership?: EquipmentOwnership;
+      purchaseDate?: string | null;
+      purchaseCostCents?: number;
+      warrantyUntil?: string | null;
+      criticality?: EquipmentCriticality;
+    },
+  ) {
+    return apiFetch<{ requestId: string; equipment: EquipmentAsset }>(
+      `/branches/${encodeURIComponent(branchId)}/equipment`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  rotateOrRevokeEquipmentQr(
+    branchId: string,
+    equipmentId: string,
+    action: 'revoke' | 'rotate',
+  ) {
+    return apiFetch<{ requestId: string; equipment: EquipmentAsset }>(
+      `/branches/${encodeURIComponent(branchId)}/equipment/${encodeURIComponent(equipmentId)}/qr`,
+      { method: 'POST', body: JSON.stringify({ action }) },
+    );
+  },
+
+  createMaintenancePlan(
+    branchId: string,
+    payload: {
+      equipmentId: string;
+      title: string;
+      triggerKind?: 'dias' | 'horas' | 'ciclos';
+      intervalValue: number;
+      nextDueDate: string;
+      defaultTechnician?: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; plan: MaintenancePlan }>(
+      `/branches/${encodeURIComponent(branchId)}/equipment/plans`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  runMaintenanceScheduler(branchId: string, asOfDate?: string) {
+    return apiFetch<{
+      requestId: string;
+      createdOrders: MaintenanceOrder[];
+      skippedDuplicates: number;
+    }>(`/branches/${encodeURIComponent(branchId)}/equipment/plans/run-scheduler`, {
+      method: 'POST',
+      body: JSON.stringify({ asOfDate }),
+    });
+  },
+
+  createMaintenanceOrder(
+    branchId: string,
+    payload: {
+      equipmentId: string;
+      kind?: MaintenanceOrderKind;
+      priority?: MaintenanceOrderPriority;
+      title: string;
+      diagnosis?: string;
+      assignedTechnician?: string;
+      downtimeStartedAt?: string | null;
+      downtimeEndedAt?: string | null;
+      laborCostCents?: number;
+      externalServiceCostCents?: number;
+      parts?: Array<{ description: string; quantity: number; unitCostCents: number }>;
+    },
+  ) {
+    return apiFetch<{ requestId: string; order: MaintenanceOrder }>(
+      `/branches/${encodeURIComponent(branchId)}/equipment/orders`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  updateMaintenanceOrder(
+    branchId: string,
+    orderId: string,
+    payload: {
+      status?: MaintenanceOrderStatus;
+      reconciledInvoiceFolio?: string | null;
+      reconciledInvoiceAmountCents?: number | null;
+      returnEquipmentToService?: boolean;
+      approveCapitalization?: boolean;
+    },
+  ) {
+    return apiFetch<{ requestId: string; order: MaintenanceOrder; equipmentStatus: string }>(
+      `/branches/${encodeURIComponent(branchId)}/equipment/orders/${encodeURIComponent(orderId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  // ---------- Fase 37A · Facturama Multiemisor y CSD ----------
+
+  getFiscalEntitiesOverview() {
+    return apiFetch<FiscalEntityOverviewResponse>('/fiscal/entities');
+  },
+
+  upsertFiscalEntity(payload: {
+    rfc: string;
+    legalName: string;
+    regimenFiscal: '601' | '605' | '612' | '616' | '621' | '626';
+    fiscalPostalCode: string;
+    defaultSeries?: string;
+    notificationEmail?: string;
+  }) {
+    return apiFetch<{ requestId: string; entity: FiscalEntityCsdRecord }>('/fiscal/entities', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  uploadFacturamaCsdSandbox(
+    entityId: string,
+    payload: {
+      cerBase64: string;
+      cerFileName?: string;
+      keyBase64: string;
+      keyFileName?: string;
+      csdPassword: string;
+      simulatedCsdRfc?: string;
+      simulatedValidUntil?: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string } & FacturamaCsdUploadResponse>(
+      `/fiscal/entities/${encodeURIComponent(entityId)}/csd-sandbox`,
+      { method: 'POST', body: JSON.stringify(payload) },
     );
   },
 };

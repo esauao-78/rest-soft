@@ -127,6 +127,18 @@ import {
   type SaveCostingBudgetInput,
 } from '../costing/costing.service';
 import {
+  EquipmentService,
+  type CreateEquipmentInput,
+  type CreateMaintenanceOrderInput,
+  type CreateMaintenancePlanInput,
+  type UpdateMaintenanceOrderInput,
+} from '../equipment/equipment.service';
+import {
+  FacturamaCsdService,
+  type UploadFacturamaCsdInput,
+  type UpsertFiscalEntityInput,
+} from '../payments-cfdi/facturama-csd.service';
+import {
   AttendanceService,
   type CreateAttendanceAdjustmentInput,
   type DynamicQrClockInput,
@@ -196,6 +208,8 @@ export class ApiController {
     @Inject(HrPayrollService) private readonly hrPayroll: HrPayrollService,
     @Inject(HrPortalService) private readonly hrPortal: HrPortalService,
     @Inject(CostingService) private readonly costing: CostingService,
+    @Inject(EquipmentService) private readonly equipment: EquipmentService,
+    @Inject(FacturamaCsdService) private readonly facturamaCsd: FacturamaCsdService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(PilotService) private readonly pilot: PilotService,
   ) {}
@@ -4098,6 +4112,192 @@ export class ApiController {
         body?.decision === 'rechazada' ? 'rechazada' : 'aprobada',
         body?.note,
       ),
+    };
+  }
+
+  // ---------- Fases 51 y 52 · Equipos y Mantenimiento (equipos.mantenimiento) ----------
+
+  @Get('branches/:branchId/equipment/overview')
+  getEquipmentOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.equipment.getOverview(session, branchId, req.requestId ?? 'req-eq-ov');
+  }
+
+  @Post('branches/:branchId/equipment')
+  createEquipment(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateEquipmentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-eq-add',
+      ...this.equipment.createEquipment(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/equipment/:equipmentId/qr')
+  rotateOrRevokeEquipmentQr(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('equipmentId') equipmentId: string,
+    @Body() body: { action?: 'revoke' | 'rotate' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-eq-qr',
+      ...this.equipment.rotateOrRevokeQr(
+        session,
+        branchId,
+        equipmentId,
+        body?.action === 'revoke' ? 'revoke' : 'rotate',
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/equipment/:equipmentId/transfer')
+  transferEquipment(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('equipmentId') equipmentId: string,
+    @Body() body: { toBranchId?: string; toLocation?: string; reason?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-eq-tr',
+      ...this.equipment.transferEquipment(session, branchId, equipmentId, {
+        toBranchId: body?.toBranchId ?? branchId,
+        toLocation: body?.toLocation ?? '',
+        reason: body?.reason ?? '',
+      }),
+    };
+  }
+
+  @Post('branches/:branchId/equipment/plans')
+  createMaintenancePlan(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateMaintenancePlanInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-mto-plan',
+      ...this.equipment.createPlan(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/equipment/plans/run-scheduler')
+  runMaintenanceScheduler(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { asOfDate?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-mto-sched',
+      ...this.equipment.runPreventiveScheduler(session, branchId, body?.asOfDate),
+    };
+  }
+
+  @Post('branches/:branchId/equipment/orders')
+  createMaintenanceOrder(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateMaintenanceOrderInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-mto-ord',
+      ...this.equipment.createOrder(session, branchId, body),
+    };
+  }
+
+  @Patch('branches/:branchId/equipment/orders/:orderId')
+  updateMaintenanceOrder(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: UpdateMaintenanceOrderInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-mto-upd',
+      ...this.equipment.updateOrder(session, branchId, orderId, body ?? {}),
+    };
+  }
+
+  @Get('public/equipment-qr/:qrToken')
+  getPublicEquipmentQr(@Param('qrToken') qrToken: string, @Req() req: RequestWithId) {
+    return {
+      requestId: req.requestId ?? 'req-eq-pub',
+      equipment: this.equipment.getPublicQrInfo(qrToken),
+    };
+  }
+
+  @Post('public/equipment-qr/:qrToken/report')
+  reportEquipmentFailureQr(
+    @Param('qrToken') qrToken: string,
+    @Body()
+    body: { title?: string; diagnosis?: string; photoUrl?: string | null; reporterName?: string },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-eq-pub-rep',
+      ...this.equipment.reportFailureByQr(qrToken, {
+        title: body?.title ?? '',
+        diagnosis: body?.diagnosis,
+        photoUrl: body?.photoUrl,
+        reporterName: body?.reporterName,
+      }),
+    };
+  }
+
+  // ---------- Fase 37A · Facturama Multiemisor y CSD (fiscal.facturama) ----------
+
+  @Get('fiscal/entities')
+  getFiscalEntities(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.facturamaCsd.getOverview(session, req.requestId ?? 'req-fac-ov');
+  }
+
+  @Post('fiscal/entities')
+  upsertFiscalEntity(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: UpsertFiscalEntityInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fac-ent',
+      ...this.facturamaCsd.upsertEntity(session, body),
+    };
+  }
+
+  @Post('fiscal/entities/:entityId/csd-sandbox')
+  uploadFacturamaCsdSandbox(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('entityId') entityId: string,
+    @Body() body: UploadFacturamaCsdInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fac-csd',
+      ...this.facturamaCsd.uploadCsdSandbox(session, entityId, body),
     };
   }
 }

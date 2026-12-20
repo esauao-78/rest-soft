@@ -31,12 +31,27 @@ export type SaasModuleKey =
   | 'reputacion'
   | 'pantalla.pedidos'
   | 'autoservicio'
-  | 'automatizaciones';
+  | 'automatizaciones'
+  // Módulos RESTIA V3 (Fases 33–57)
+  | 'contabilidad.asistida'
+  | 'contabilidad.integral'
+  | 'contabilidad.sat'
+  | 'contabilidad.ia'
+  | 'contabilidad.despacho'
+  | 'fiscal.facturama'
+  | 'fiscal.autofactura'
+  | 'fiscal.descarga'
+  | 'equipos.mantenimiento'
+  | 'marketing.crm'
+  | 'marketing.email'
+  | 'marketing.whatsapp'
+  | 'marketing.creativo'
+  | 'marketing.social';
 
 export interface SaasModuleDefinition {
   key: SaasModuleKey;
   label: string;
-  category: 'core' | 'rh' | 'operaciones' | 'rentabilidad_ia' | 'experiencia';
+  category: 'core' | 'rh' | 'operaciones' | 'rentabilidad_ia' | 'experiencia' | 'contabilidad' | 'fiscal' | 'marketing';
   dependsOn: SaasModuleKey[];
   description: string;
 }
@@ -73,6 +88,21 @@ export const SAAS_MODULE_CATALOG: readonly SaasModuleDefinition[] = [
   { key: 'pantalla.pedidos', label: 'Pantalla Pública de Pedidos', category: 'experiencia', dependsOn: ['kds'], description: 'Monitor de folios en preparación y listos para entrega.' },
   { key: 'autoservicio', label: 'Quiosco Autoservicio', category: 'experiencia', dependsOn: ['pos_mesas'], description: 'Quiosco táctil para que el cliente ordene y pague.' },
   { key: 'automatizaciones', label: 'Motor de Automatizaciones', category: 'operaciones', dependsOn: [], description: 'Reglas evento → condición → acción con prueba en seco.' },
+  // RESTIA V3
+  { key: 'contabilidad.asistida', label: 'Contabilidad · Asistida', category: 'contabilidad', dependsOn: ['finanzas'], description: 'Propuestas contables revisables y exportables.' },
+  { key: 'contabilidad.integral', label: 'Contabilidad · Integral', category: 'contabilidad', dependsOn: ['contabilidad.asistida'], description: 'Catálogo jerárquico, libros oficiales y cierres.' },
+  { key: 'contabilidad.sat', label: 'Contabilidad · Electrónica SAT (Anexo 24)', category: 'contabilidad', dependsOn: ['contabilidad.integral'], description: 'Catálogo, balanza y pólizas XML validadas.' },
+  { key: 'contabilidad.ia', label: 'Contabilidad · Contador IA', category: 'contabilidad', dependsOn: ['contabilidad.asistida'], description: 'Consultas de solo lectura sobre cifras con fuente y fecha.' },
+  { key: 'contabilidad.despacho', label: 'Contabilidad · Portal de Despachos', category: 'contabilidad', dependsOn: ['contabilidad.integral'], description: 'Acceso externo por invitación Clerk, RFC y vigencia.' },
+  { key: 'fiscal.facturama', label: 'Fiscal · Facturama Multiemisor y CSD', category: 'fiscal', dependsOn: ['caja'], description: 'Alta de entidades por RFC, CSD .cer/.key y timbrado sandbox/API Lite.' },
+  { key: 'fiscal.autofactura', label: 'Fiscal · Autofacturación QR', category: 'fiscal', dependsOn: ['fiscal.facturama'], description: 'Portal público por token aleatorio con control de concurrencia.' },
+  { key: 'fiscal.descarga', label: 'Fiscal · CFDI Recibidos y Descarga SAT', category: 'fiscal', dependsOn: ['contabilidad.integral'], description: 'Importación XML/ZIP deduplicada y conector de descarga SAT.' },
+  { key: 'equipos.mantenimiento', label: 'Equipos · Mantenimiento Preventivo y Correctivo', category: 'operaciones', dependsOn: [], description: 'Inventario de equipos, QR revocable, órdenes, garantías y paros.' },
+  { key: 'marketing.crm', label: 'Marketing · CRM y Permisos LFPDPPP', category: 'marketing', dependsOn: ['crm'], description: 'Consentimiento por canal/finalidad, audiencias y exclusiones.' },
+  { key: 'marketing.email', label: 'Marketing · Correo Masivo', category: 'marketing', dependsOn: ['marketing.crm'], description: 'Campañas con Resend Broadcasts, bajas y control de rebotes.' },
+  { key: 'marketing.whatsapp', label: 'Marketing · Automatizaciones WhatsApp', category: 'marketing', dependsOn: ['marketing.crm', 'whatsapp_ia'], description: 'Flujos con permiso, plantillas aprobadas y ventana de servicio.' },
+  { key: 'marketing.creativo', label: 'Marketing · Estudio Creativo IA', category: 'marketing', dependsOn: ['marketing.crm'], description: 'Creatividades desde fotos reales con precios verificados.' },
+  { key: 'marketing.social', label: 'Marketing · Calendario Social (Zernio / Meta)', category: 'marketing', dependsOn: ['marketing.creativo'], description: 'Programación y publicación orgánica con un proveedor por destino.' },
 ] as const;
 
 export type ModuleEntitlementSource = 'plan' | 'addon' | 'exception';

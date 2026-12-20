@@ -6,6 +6,7 @@ import { CommerceService } from './commerce/commerce.service';
 import { CostingService } from './costing/costing.service';
 import { ApiController } from './controllers/api.controller';
 import { CrmService } from './crm/crm.service';
+import { EquipmentService } from './equipment/equipment.service';
 import { FinanceService } from './finance/finance.service';
 import { AttendanceService } from './hr/attendance.service';
 import { HrIncidentsService } from './hr/hr-incidents.service';
@@ -19,6 +20,7 @@ import { OrdersService } from './orders/orders.service';
 import { OpsService } from './ops/ops.service';
 import { PilotService } from './pilot/pilot.service';
 import { PaymentsCfdiService } from './payments-cfdi/payments-cfdi.service';
+import { FacturamaCsdService } from './payments-cfdi/facturama-csd.service';
 import { PrintingService } from './printing/printing.service';
 import { SaasBillingService } from './saas/saas-billing.service';
 import { TenantStoreService } from './store/tenant-store.service';
@@ -46,6 +48,8 @@ import { TenantStoreService } from './store/tenant-store.service';
     HrPayrollService,
     HrPortalService,
     CostingService,
+    EquipmentService,
+    FacturamaCsdService,
     OpsService,
     PilotService,
   ],

@@ -15,7 +15,10 @@ import type {
   DeliveryAssignmentRecord,
   DemoCoupon,
   DemoPromotion,
+  EquipmentAsset,
+  EquipmentTransferRecord,
   ExpenseRecord,
+  FiscalEntityCsdRecord,
   FloorState,
   GlobalPaymentGatewayConfig,
   HrAttendanceAdjustment,
@@ -55,6 +58,8 @@ import type {
   KdsTicket,
   LoyaltyPointEntry,
   LoyaltyProgramConfig,
+  MaintenanceOrder,
+  MaintenancePlan,
   MemberRecord,
   ModifierGroup,
   OnboardingState,
@@ -198,6 +203,11 @@ export interface PersistedTenantDatabase {
   hrPortalCoursesByOrg?: Record<string, HrPortalCourseAssignment[]>;
   hrPortalCorrectionsByOrg?: Record<string, HrPortalCorrectionRequest[]>;
   hrPortalDeliveriesByOrg?: Record<string, HrPortalDocumentDelivery[]>;
+  equipmentByOrg?: Record<string, EquipmentAsset[]>;
+  equipmentTransfersByOrg?: Record<string, EquipmentTransferRecord[]>;
+  maintenancePlansByOrg?: Record<string, MaintenancePlan[]>;
+  maintenanceOrdersByOrg?: Record<string, MaintenanceOrder[]>;
+  fiscalEntitiesByOrg?: Record<string, FiscalEntityCsdRecord[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];
