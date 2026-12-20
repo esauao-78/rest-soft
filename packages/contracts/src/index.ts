@@ -22,6 +22,7 @@ export * from './hr-payroll';
 export * from './hr-portal';
 export * from './equipment';
 export * from './facturama-csd';
+export * from './accounting';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

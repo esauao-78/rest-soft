@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AccountingService } from './accounting/accounting.service';
 import { AiWhatsappService } from './ai/ai-whatsapp.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
@@ -50,6 +51,7 @@ import { TenantStoreService } from './store/tenant-store.service';
     CostingService,
     EquipmentService,
     FacturamaCsdService,
+    AccountingService,
     OpsService,
     PilotService,
   ],

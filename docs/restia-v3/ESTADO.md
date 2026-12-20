@@ -6,9 +6,9 @@
   - Fases 01–16: [docs/ESTADO.md](../ESTADO.md) (confirmadas por el propietario)
   - Fases 17–32: [docs/RESTIA_V2_ESTADO.md](../RESTIA_V2_ESTADO.md) (verificación real en código documentada en [INVENTARIO.md](./INVENTARIO.md))
 - **Versión base auditada:** Commit `ff79683` (`feat/restia-v2` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Fases 51–52 (Equipos y Mantenimiento) y 37A (Facturama Multiemisor y CSD) completadas**
-- **Estado de la fase activa:** **Completadas (verificadas en pruebas / Sandbox) y publicadas en `origin/main`**
-- **Siguiente paso propuesto:** `Inicia fase 34` (Motor contable, catálogo y apertura CSV) o `Inicia fase 37B` (Autofactura QR y panel POS).
+- **Fase activa:** **Fase 34 (Motor contable, catálogo jerárquico y apertura CSV) completada**
+- **Estado de la fase activa:** **Completada, probada y publicada en `origin/main`**
+- **Siguiente paso propuesto:** `Inicia fase 35` (Pólizas manuales y automáticas con partida doble atómica).
 
 ---
 
@@ -17,7 +17,7 @@
 | Fase | Módulo / Alcance | Dependencias | Estado | Evidencia |
 |---|---|---|---|---|
 | **33** | Auditoría sin cambios funcionales | Fases 01–16 + revisión real V2 | **Aprobada** | [INVENTARIO.md](./INVENTARIO.md), [REGRESION.md](./REGRESION.md), [PLAN.md](./PLAN.md) |
-| **34** | Motor contable y catálogo jerárquico + apertura CSV | 33 aprobada | Pendiente | — |
+| **34** | Motor contable y catálogo jerárquico + apertura CSV | 33 aprobada | **Completada** | [34.md](./34.md) |
 | **35** | Pólizas manuales y automáticas (partida doble atómica) | 34 | Pendiente | — |
 | **36** | Libro diario, mayor y auxiliares | 35 | Pendiente | — |
 | **37A** | Facturama Multiemisor y alta fiscal (.cer/.key CSD) | 34 + docs proveedor | **Completada (Sandbox)** | [37A.md](./37A.md) |

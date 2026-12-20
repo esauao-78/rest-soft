@@ -1,4 +1,9 @@
 import type {
+  AccountNature,
+  AccountType,
+  AccountingAccount,
+  AccountingOverviewResponse,
+  AccountingPeriod,
   AiAgentRole,
   AiUsageMetric,
   ApiErrorBody,
@@ -89,6 +94,8 @@ import type {
   MaintenanceOrderPriority,
   MaintenanceOrderStatus,
   MaintenancePlan,
+  OpeningBalanceBatch,
+  OpeningBalanceValidationResult,
   PortalAdminOverviewResponse,
   PortalDashboardResponse,
   PortalDeviceKind,
@@ -3391,5 +3398,68 @@ export const apiClient = {
       `/fiscal/entities/${encodeURIComponent(entityId)}/csd-sandbox`,
       { method: 'POST', body: JSON.stringify(payload) },
     );
+  },
+
+  // ---------- Fase 34 · Motor Contable, Catálogo y Apertura CSV ----------
+
+  getAccountingOverview(entityId?: string) {
+    const qs = entityId ? `?entityId=${encodeURIComponent(entityId)}` : '';
+    return apiFetch<AccountingOverviewResponse>(`/accounting/overview${qs}`);
+  },
+
+  createAccountingAccount(payload: {
+    entityId: string;
+    code: string;
+    name: string;
+    parentCode?: string | null;
+    type: AccountType;
+    nature: AccountNature;
+    isPostable?: boolean;
+    satGroupCode?: string;
+  }) {
+    return apiFetch<{ requestId: string; account: AccountingAccount }>('/accounting/accounts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  toggleAccountingAccount(accountId: string, active: boolean) {
+    return apiFetch<{ requestId: string; account: AccountingAccount }>(
+      `/accounting/accounts/${encodeURIComponent(accountId)}/active`,
+      { method: 'PATCH', body: JSON.stringify({ active }) },
+    );
+  },
+
+  setAccountingPeriodStatus(periodId: string, status: 'abierto' | 'cerrado') {
+    return apiFetch<{ requestId: string; period: AccountingPeriod }>(
+      `/accounting/periods/${encodeURIComponent(periodId)}/status`,
+      { method: 'PATCH', body: JSON.stringify({ status }) },
+    );
+  },
+
+  validateOpeningBalance(payload: {
+    entityId: string;
+    cutoffDate: string;
+    csvText: string;
+  }) {
+    return apiFetch<{ requestId: string } & OpeningBalanceValidationResult>(
+      '/accounting/opening-balance/validate',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  commitOpeningBalance(payload: {
+    entityId: string;
+    cutoffDate: string;
+    csvText: string;
+  }) {
+    return apiFetch<{
+      requestId: string;
+      batch: OpeningBalanceBatch;
+      canPublishFullStatements: true;
+    }>('/accounting/opening-balance/commit', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 };

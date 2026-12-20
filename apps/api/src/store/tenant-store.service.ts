@@ -160,6 +160,11 @@ export class TenantStoreService {
             maintenancePlansByOrg: parsed.maintenancePlansByOrg ?? {},
             maintenanceOrdersByOrg: parsed.maintenanceOrdersByOrg ?? {},
             fiscalEntitiesByOrg: parsed.fiscalEntitiesByOrg ?? {},
+            accountingFiscalYearsByOrg: parsed.accountingFiscalYearsByOrg ?? {},
+            accountingPeriodsByOrg: parsed.accountingPeriodsByOrg ?? {},
+            accountingCostCentersByOrg: parsed.accountingCostCentersByOrg ?? {},
+            accountingAccountsByOrg: parsed.accountingAccountsByOrg ?? {},
+            accountingOpeningBatchesByOrg: parsed.accountingOpeningBatchesByOrg ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

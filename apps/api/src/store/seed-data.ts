@@ -1,4 +1,8 @@
 import type {
+  AccountingAccount,
+  AccountingCostCenter,
+  AccountingFiscalYear,
+  AccountingPeriod,
   AiUsageMetric,
   AuditLogEntry,
   AuthUserProfile,
@@ -63,6 +67,7 @@ import type {
   MemberRecord,
   ModifierGroup,
   OnboardingState,
+  OpeningBalanceBatch,
   OrderPaymentEntry,
   OrderRefundEntry,
   OrganizationSummary,
@@ -208,6 +213,11 @@ export interface PersistedTenantDatabase {
   maintenancePlansByOrg?: Record<string, MaintenancePlan[]>;
   maintenanceOrdersByOrg?: Record<string, MaintenanceOrder[]>;
   fiscalEntitiesByOrg?: Record<string, FiscalEntityCsdRecord[]>;
+  accountingFiscalYearsByOrg?: Record<string, AccountingFiscalYear[]>;
+  accountingPeriodsByOrg?: Record<string, AccountingPeriod[]>;
+  accountingCostCentersByOrg?: Record<string, AccountingCostCenter[]>;
+  accountingAccountsByOrg?: Record<string, AccountingAccount[]>;
+  accountingOpeningBatchesByOrg?: Record<string, OpeningBalanceBatch[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

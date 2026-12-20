@@ -134,6 +134,11 @@ import {
   type UpdateMaintenanceOrderInput,
 } from '../equipment/equipment.service';
 import {
+  AccountingService,
+  type CreateAccountInput,
+  type ImportOpeningBalanceInput,
+} from '../accounting/accounting.service';
+import {
   FacturamaCsdService,
   type UploadFacturamaCsdInput,
   type UpsertFiscalEntityInput,
@@ -210,6 +215,7 @@ export class ApiController {
     @Inject(CostingService) private readonly costing: CostingService,
     @Inject(EquipmentService) private readonly equipment: EquipmentService,
     @Inject(FacturamaCsdService) private readonly facturamaCsd: FacturamaCsdService,
+    @Inject(AccountingService) private readonly accounting: AccountingService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(PilotService) private readonly pilot: PilotService,
   ) {}
@@ -4298,6 +4304,89 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-fac-csd',
       ...this.facturamaCsd.uploadCsdSandbox(session, entityId, body),
+    };
+  }
+
+  // ---------- Fase 34 · Motor Contable, Catálogo y Apertura CSV ----------
+
+  @Get('accounting/overview')
+  getAccountingOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('entityId') entityId: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.accounting.getOverview(session, entityId, req.requestId ?? 'req-acc-ov');
+  }
+
+  @Post('accounting/accounts')
+  createAccountingAccount(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: CreateAccountInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-add',
+      ...this.accounting.createAccount(session, body),
+    };
+  }
+
+  @Patch('accounting/accounts/:accountId/active')
+  toggleAccountingAccount(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('accountId') accountId: string,
+    @Body() body: { active?: boolean },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-tog',
+      ...this.accounting.toggleAccountActive(session, accountId, Boolean(body?.active)),
+    };
+  }
+
+  @Patch('accounting/periods/:periodId/status')
+  setAccountingPeriodStatus(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('periodId') periodId: string,
+    @Body() body: { status?: 'abierto' | 'cerrado' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-per',
+      ...this.accounting.setPeriodStatus(
+        session,
+        periodId,
+        body?.status === 'cerrado' ? 'cerrado' : 'abierto',
+      ),
+    };
+  }
+
+  @Post('accounting/opening-balance/validate')
+  validateOpeningBalance(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ImportOpeningBalanceInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-op-val',
+      ...this.accounting.validateOpeningBalance(session, body),
+    };
+  }
+
+  @Post('accounting/opening-balance/commit')
+  commitOpeningBalance(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ImportOpeningBalanceInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-op-com',
+      ...this.accounting.commitOpeningBalance(session, body),
     };
   }
 }

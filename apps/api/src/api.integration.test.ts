@@ -3560,4 +3560,140 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(JSON.stringify(okRes.body)).not.toContain('SuperSecretPassword!');
     expect(okRes.body.entity.status).toBe('csd_cargado_sandbox');
   });
+
+  it('Fase 34 · Motor contable y apertura CSV: $60,000 banco + $40,000 inventario vs $100,000 capital; rechaza descuadre $0.01, cuenta inactiva, duplicado, otro RFC y periodo cerrado', async () => {
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+    const platOv = await request(app.getHttpServer())
+      .get('/api/v1/platform/overview')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .expect(200);
+    const premiumPlan = platOv.body.plans.find((p: { code: string }) => p.code === 'premium_ia');
+    await request(app.getHttpServer())
+      .patch('/api/v1/platform/plans/premium_ia')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        modules: [...new Set([...premiumPlan.modules, 'contabilidad.asistida', 'contabilidad.integral'])],
+      })
+      .expect(200);
+
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+
+    // 1. Estado inicial: sin apertura verificada no permite estados completos
+    const ov = await request(app.getHttpServer())
+      .get('/api/v1/accounting/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(ov.body.mode).toBe('integral');
+    expect(ov.body.canPublishFullStatements).toBe(false);
+    expect(ov.body.accounts.length).toBeGreaterThanOrEqual(20);
+    const entityId = ov.body.entityId as string;
+
+    // 2. Rechaza descuadre de $0.01
+    const badDiff = await request(app.getHttpServer())
+      .post('/api/v1/accounting/opening-balance/validate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityId,
+        cutoffDate: '2026-12-01',
+        csvText: `codigo,cargo,abono\n102.01,60000.01,0\n115.01,40000,0\n301.01,0,100000`,
+      })
+      .expect(201);
+    expect(badDiff.body.valid).toBe(false);
+    expect(badDiff.body.diffCents).toBe(1);
+
+    // 3. Rechaza cuenta duplicada
+    const badDup = await request(app.getHttpServer())
+      .post('/api/v1/accounting/opening-balance/validate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityId,
+        cutoffDate: '2026-12-01',
+        csvText: `codigo,cargo,abono\n102.01,50000,0\n102.01,10000,0\n301.01,0,60000`,
+      })
+      .expect(201);
+    expect(badDup.body.valid).toBe(false);
+
+    // 4. Rechaza otro RFC
+    const badRfc = await request(app.getHttpServer())
+      .post('/api/v1/accounting/opening-balance/validate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityId,
+        cutoffDate: '2026-12-01',
+        csvText: `codigo,cargo,abono,rfc\n102.01,60000,0,OTRO010101AAA\n301.01,0,60000,`,
+      })
+      .expect(201);
+    expect(badRfc.body.valid).toBe(false);
+
+    // 5. Rechaza cuenta inactiva
+    const bankAcct = ov.body.accounts.find((a: { code: string }) => a.code === '102.01');
+    await request(app.getHttpServer())
+      .patch(`/api/v1/accounting/accounts/${bankAcct.id}/active`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ active: false })
+      .expect(200);
+    const badInactive = await request(app.getHttpServer())
+      .post('/api/v1/accounting/opening-balance/validate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityId,
+        cutoffDate: '2026-12-01',
+        csvText: `codigo,cargo,abono\n102.01,60000,0\n115.01,40000,0\n301.01,0,100000`,
+      })
+      .expect(201);
+    expect(badInactive.body.valid).toBe(false);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/accounting/accounts/${bankAcct.id}/active`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ active: true })
+      .expect(200);
+
+    // 6. Rechaza periodo cerrado
+    const decPeriod = ov.body.periods.find((p: { label: string }) => p.label === '2026-12');
+    await request(app.getHttpServer())
+      .patch(`/api/v1/accounting/periods/${decPeriod.id}/status`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'cerrado' })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/opening-balance/commit')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityId,
+        cutoffDate: '2026-12-01',
+        csvText: `codigo,cargo,abono\n102.01,60000,0\n115.01,40000,0\n301.01,0,100000`,
+      })
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/accounting/periods/${decPeriod.id}/status`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'abierto' })
+      .expect(200);
+
+    // 7. Apertura válida exacta: banco $60,000 + inventario $40,000 vs capital $100,000
+    const commitRes = await request(app.getHttpServer())
+      .post('/api/v1/accounting/opening-balance/commit')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityId,
+        cutoffDate: '2026-12-01',
+        csvText: `codigo,cargo,abono\n102.01,60000,0\n115.01,40000,0\n301.01,0,100000`,
+      })
+      .expect(201);
+    expect(commitRes.body.batch.totalDebitCents).toBe(10000000);
+    expect(commitRes.body.batch.totalCreditCents).toBe(10000000);
+    expect(commitRes.body.canPublishFullStatements).toBe(true);
+  });
 });
