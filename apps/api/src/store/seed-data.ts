@@ -34,6 +34,13 @@ import type {
   HrPayrollPeriod,
   HrPayrollReceipt,
   HrPerson,
+  HrPortalAnnouncement,
+  HrPortalCorrectionRequest,
+  HrPortalCourseAssignment,
+  HrPortalDocumentDelivery,
+  HrPortalObjective,
+  HrPortalSession,
+  HrPortalStepUpChallenge,
   HrQrChallenge,
   HrSalaryHistoryEntry,
   HrShiftAssignment,
@@ -184,6 +191,13 @@ export interface PersistedTenantDatabase {
   hrPayrollPeriodsByOrg?: Record<string, HrPayrollPeriod[]>;
   hrPayrollReceiptsByOrg?: Record<string, HrPayrollReceipt[]>;
   hrPayrollPacByRequestId?: Record<string, { uuid: string; stampedAt: string }>;
+  hrPortalSessionsByOrg?: Record<string, HrPortalSession[]>;
+  hrPortalStepUpByOrg?: Record<string, HrPortalStepUpChallenge[]>;
+  hrPortalAnnouncementsByOrg?: Record<string, HrPortalAnnouncement[]>;
+  hrPortalObjectivesByOrg?: Record<string, HrPortalObjective[]>;
+  hrPortalCoursesByOrg?: Record<string, HrPortalCourseAssignment[]>;
+  hrPortalCorrectionsByOrg?: Record<string, HrPortalCorrectionRequest[]>;
+  hrPortalDeliveriesByOrg?: Record<string, HrPortalDocumentDelivery[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

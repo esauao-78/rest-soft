@@ -34,6 +34,7 @@ import {
   getStoredToken,
 } from '@/lib/api-client';
 import { HrOperationsTabs } from '@/components/hr/HrOperationsTabs';
+import { HrPortalAdminTab } from '@/components/hr/HrPortalAdminTab';
 
 type HrTab =
   | 'expedientes'
@@ -41,6 +42,7 @@ type HrTab =
   | 'horarios'
   | 'incidencias'
   | 'nomina'
+  | 'portal'
   | 'patrones'
   | 'documentos';
 
@@ -321,6 +323,7 @@ export default function RecursosHumanosPage() {
                   { id: 'horarios', label: 'Horarios (19)', icon: UserCheck },
                   { id: 'incidencias', label: 'Incidencias y Vacaciones (20)', icon: AlertCircle },
                   { id: 'nomina', label: 'Prenómina, Propinas y Nómina MX (21)', icon: FileText },
+                  { id: 'portal', label: 'Portal Empleado (22)', icon: UserCheck },
                   { id: 'patrones', label: `Patrones / Registro IMSS (${overview.employers.length})`, icon: Building2 },
                   { id: 'documentos', label: `Vencimientos y Bitácora (${overview.expiringDocuments.length})`, icon: FileText },
                 ] as const
@@ -1050,6 +1053,15 @@ export default function RecursosHumanosPage() {
                   onError={(msg) => setError(msg)}
                 />
               )}
+
+            {activeTab === 'portal' && branchId && (
+              <HrPortalAdminTab
+                branchId={branchId}
+                employees={overview.employees}
+                onNotice={(msg) => setNotice(msg)}
+                onError={(msg) => setError(msg)}
+              />
+            )}
 
             {activeTab === 'patrones' && (
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

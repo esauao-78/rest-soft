@@ -146,6 +146,14 @@ import {
   type CreateTipPoolInput,
 } from '../hr/hr-payroll.service';
 import {
+  HrPortalService,
+  type PortalCreateCorrectionInput,
+  type PortalCreateLeaveInput,
+  type PortalCreateSwapInput,
+  type PortalLoginInput,
+  type PortalSensitiveUpdateInput,
+} from '../hr/hr-portal.service';
+import {
   HrSchedulesService,
   type AddShiftAssignmentInput,
   type CreateScheduleInput,
@@ -186,6 +194,7 @@ export class ApiController {
     @Inject(HrSchedulesService) private readonly hrSchedules: HrSchedulesService,
     @Inject(HrIncidentsService) private readonly hrIncidents: HrIncidentsService,
     @Inject(HrPayrollService) private readonly hrPayroll: HrPayrollService,
+    @Inject(HrPortalService) private readonly hrPortal: HrPortalService,
     @Inject(CostingService) private readonly costing: CostingService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(PilotService) private readonly pilot: PilotService,
@@ -3771,6 +3780,310 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-pilot-e2e',
       validation: this.pilot.runEndToEndShiftCheck(this.toActor(session)),
+    };
+  }
+
+  // ---------- Fase 22 · Portal del Empleado PWA (rh.portal) ----------
+
+  @Post('portal-empleado/login')
+  portalEmployeeLogin(
+    @Body() body: PortalLoginInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-login',
+      ...this.hrPortal.login(body),
+    };
+  }
+
+  @Post('portal-empleado/logout')
+  portalEmployeeLogout(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-logout',
+      ...this.hrPortal.logout(portalToken),
+    };
+  }
+
+  @Get('portal-empleado/me')
+  portalEmployeeDashboard(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-me',
+      ...this.hrPortal.getDashboard(portalToken),
+    };
+  }
+
+  @Post('portal-empleado/step-up/request')
+  portalRequestStepUp(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Body() body: { channel?: 'email' | 'sms' },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-stepup-req',
+      ...this.hrPortal.requestStepUp(portalToken, body?.channel ?? 'email'),
+    };
+  }
+
+  @Post('portal-empleado/step-up/verify')
+  portalVerifyStepUp(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Body() body: { challengeId?: string; code?: string },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-stepup-ver',
+      ...this.hrPortal.verifyStepUp(
+        portalToken,
+        body?.challengeId ?? '',
+        body?.code ?? '',
+      ),
+    };
+  }
+
+  @Get('portal-empleado/sensitive-profile')
+  portalGetSensitiveProfile(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-sens-get',
+      profile: this.hrPortal.getSensitiveProfile(portalToken),
+    };
+  }
+
+  @Post('portal-empleado/sensitive-profile')
+  portalUpdateSensitiveProfile(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Body() body: PortalSensitiveUpdateInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-sens-upd',
+      profile: this.hrPortal.updateSensitiveProfile(portalToken, body ?? {}),
+    };
+  }
+
+  @Get('portal-empleado/receipts/:receiptId/download')
+  portalDownloadReceipt(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Param('receiptId') receiptId: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-rec-dl',
+      ...this.hrPortal.downloadOwnReceipt(portalToken, receiptId),
+    };
+  }
+
+  @Get('portal-empleado/documents/:documentId/download')
+  portalDownloadDocument(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Param('documentId') documentId: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-doc-dl',
+      ...this.hrPortal.downloadOwnDocument(portalToken, documentId),
+    };
+  }
+
+  @Get('portal-empleado/offboarding-delivery/:deliveryToken')
+  portalGetOffboardingDelivery(
+    @Param('deliveryToken') deliveryToken: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-offb-get',
+      ...this.hrPortal.getOffboardingDelivery(deliveryToken),
+    };
+  }
+
+  @Get('portal-empleado/offboarding-delivery/:deliveryToken/receipts/:receiptId')
+  portalDownloadOffboardingReceipt(
+    @Param('deliveryToken') deliveryToken: string,
+    @Param('receiptId') receiptId: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-offb-dl',
+      ...this.hrPortal.downloadOffboardingReceipt(deliveryToken, receiptId),
+    };
+  }
+
+  @Post('portal-empleado/leave-requests')
+  portalCreateLeaveRequest(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Body() body: PortalCreateLeaveInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-leave',
+      ...this.hrPortal.createPortalLeaveRequest(portalToken, body),
+    };
+  }
+
+  @Post('portal-empleado/corrections')
+  portalCreateCorrection(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Body() body: PortalCreateCorrectionInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-corr',
+      ...this.hrPortal.createCorrectionRequest(portalToken, body),
+    };
+  }
+
+  @Post('portal-empleado/shift-swaps')
+  portalCreateShiftSwap(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Body() body: PortalCreateSwapInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-swap',
+      ...this.hrPortal.createPortalShiftSwap(portalToken, body),
+    };
+  }
+
+  @Post('portal-empleado/announcements/:announcementId/read')
+  portalReadAnnouncement(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Param('announcementId') announcementId: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-ann-read',
+      ...this.hrPortal.markAnnouncementRead(portalToken, announcementId),
+    };
+  }
+
+  @Post('portal-empleado/courses/:courseId/complete')
+  portalCompleteCourse(
+    @Headers('x-portal-token') portalToken: string | undefined,
+    @Param('courseId') courseId: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-portal-crs-done',
+      ...this.hrPortal.completeCourse(portalToken, courseId),
+    };
+  }
+
+  @Get('branches/:branchId/hr/portal/admin')
+  getHrPortalAdminOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-portal-admin',
+      ...this.hrPortal.getAdminOverview(session, branchId),
+    };
+  }
+
+  @Post('branches/:branchId/hr/portal/announcements')
+  createHrPortalAnnouncement(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      title?: string;
+      body?: string;
+      priority?: 'normal' | 'importante';
+      allBranches?: boolean;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-portal-ann',
+      ...this.hrPortal.createAnnouncement(session, branchId, {
+        title: body?.title ?? '',
+        body: body?.body ?? '',
+        priority: body?.priority,
+        allBranches: body?.allBranches,
+      }),
+    };
+  }
+
+  @Post('branches/:branchId/hr/portal/objectives')
+  createHrPortalObjective(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      employmentId?: string;
+      title?: string;
+      targetLabel?: string;
+      progressPercent?: number;
+      dueDate?: string;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-portal-obj',
+      ...this.hrPortal.createObjective(session, branchId, {
+        employmentId: body?.employmentId ?? '',
+        title: body?.title ?? '',
+        targetLabel: body?.targetLabel ?? '',
+        progressPercent: body?.progressPercent,
+        dueDate: body?.dueDate ?? new Date().toISOString().slice(0, 10),
+      }),
+    };
+  }
+
+  @Post('branches/:branchId/hr/portal/courses')
+  assignHrPortalCourse(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      employmentId?: string;
+      title?: string;
+      category?: string;
+      durationMinutes?: number;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-portal-crs',
+      ...this.hrPortal.assignCourse(session, branchId, {
+        employmentId: body?.employmentId ?? '',
+        title: body?.title ?? '',
+        category: body?.category,
+        durationMinutes: body?.durationMinutes,
+      }),
+    };
+  }
+
+  @Post('branches/:branchId/hr/portal/corrections/:correctionId/review')
+  reviewHrPortalCorrection(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('correctionId') correctionId: string,
+    @Body() body: { decision?: 'aprobada' | 'rechazada'; note?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-hr-portal-corr-rev',
+      ...this.hrPortal.reviewCorrection(
+        session,
+        branchId,
+        correctionId,
+        body?.decision === 'rechazada' ? 'rechazada' : 'aprobada',
+        body?.note,
+      ),
     };
   }
 }

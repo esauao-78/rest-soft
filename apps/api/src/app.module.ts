@@ -10,6 +10,7 @@ import { FinanceService } from './finance/finance.service';
 import { AttendanceService } from './hr/attendance.service';
 import { HrIncidentsService } from './hr/hr-incidents.service';
 import { HrPayrollService } from './hr/hr-payroll.service';
+import { HrPortalService } from './hr/hr-portal.service';
 import { HrSchedulesService } from './hr/hr-schedules.service';
 import { HrService } from './hr/hr.service';
 import { InventoryService } from './inventory/inventory.service';
@@ -43,6 +44,7 @@ import { TenantStoreService } from './store/tenant-store.service';
     HrSchedulesService,
     HrIncidentsService,
     HrPayrollService,
+    HrPortalService,
     CostingService,
     OpsService,
     PilotService,

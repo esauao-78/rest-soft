@@ -684,6 +684,48 @@ export class HrService {
       emp.status = 'baja';
       emp.terminationDate = dateStr;
       emp.terminationReason = reason;
+
+      // Fase 22: revocar sesiones operativas del portal y activar entrega documental autorizada
+      const db = this.store.getRawDatabase();
+      if (!db.hrPortalSessionsByOrg) db.hrPortalSessionsByOrg = {};
+      if (!db.hrPortalDeliveriesByOrg) db.hrPortalDeliveriesByOrg = {};
+      const portalSessions = db.hrPortalSessionsByOrg[orgId] ?? [];
+      for (const s of portalSessions) {
+        if (s.employmentId === emp.id && s.status === 'active') {
+          s.status = 'revoked';
+          s.elevatedUntil = null;
+          s.revokedAt = now;
+          s.revokedReason = `Baja laboral registrada (${reason})`;
+        }
+      }
+
+      const person = (db.hrPeopleByOrg?.[orgId] ?? []).find((p) => p.id === emp.personId);
+      const receipts = (db.hrPayrollReceiptsByOrg?.[orgId] ?? []).filter(
+        (r) => r.employmentId === emp.id,
+      );
+      const docs = (db.hrDocumentsByOrg?.[orgId] ?? []).filter(
+        (d) => d.employmentId === emp.id,
+      );
+      if (!db.hrPortalDeliveriesByOrg[orgId]) db.hrPortalDeliveriesByOrg[orgId] = [];
+      db.hrPortalDeliveriesByOrg[orgId].unshift({
+        id: `hrdel-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+        organizationId: orgId,
+        branchId,
+        employmentId: emp.id,
+        personId: emp.personId,
+        employeeCode: emp.employeeCode,
+        employeeName: person?.fullName ?? emp.employeeCode,
+        deliveryToken: `del_${crypto.randomBytes(18).toString('hex')}`,
+        reason: `Entrega documental por baja laboral: ${reason}`,
+        allowedReceiptIds: receipts.map((r) => r.id),
+        allowedDocumentIds: docs.map((d) => d.id),
+        status: 'activo',
+        authorizedBy: session.user.fullName,
+        expiresAt: new Date(Date.now() + 15 * 24 * 60 * 60_000).toISOString(),
+        downloadedCount: 0,
+        lastDownloadedAt: null,
+        createdAt: now,
+      });
     } else {
       emp.status = 'reingreso';
       emp.terminationDate = null;

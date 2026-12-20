@@ -63,6 +63,10 @@ import type {
   HrPayrollPeriod,
   HrPayrollReceipt,
   HrPayrollType,
+  HrPortalAnnouncement,
+  HrPortalCorrectionRequest,
+  HrPortalCourseAssignment,
+  HrPortalObjective,
   HrQrChallenge,
   HrSalaryHistoryEntry,
   HrSchedulesOverviewResponse,
@@ -72,6 +76,10 @@ import type {
   HrTipPoolRecord,
   HrVacationBalance,
   HrWorkSchedule,
+  PortalAdminOverviewResponse,
+  PortalDashboardResponse,
+  PortalDeviceKind,
+  PortalSensitiveProfile,
   IncidentSeverity,
   IncomeStatementSummary,
   InventoryBaseUnit,
@@ -2957,6 +2965,258 @@ export const apiClient = {
     return apiFetch<{ requestId: string; validation: EndToEndShiftValidationResult }>(
       '/pilot/e2e-shift-check',
       { method: 'POST' },
+    );
+  },
+
+  // ---------- Fase 22 · Portal del Empleado PWA ----------
+
+  portalEmployeeLogin(payload: {
+    organizationSlugOrId: string;
+    branchId?: string;
+    employeeCode: string;
+    pin: string;
+    deviceId: string;
+    deviceName?: string;
+    deviceKind?: PortalDeviceKind;
+  }) {
+    return apiFetch<{
+      requestId: string;
+      portalToken: string;
+      sessionId: string;
+      deviceKind: PortalDeviceKind;
+      isSharedTablet: boolean;
+    }>('/portal-empleado/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  portalEmployeeLogout(portalToken: string) {
+    return apiFetch<{ requestId: string; revoked: boolean }>('/portal-empleado/logout', {
+      method: 'POST',
+      headers: { 'x-portal-token': portalToken },
+    });
+  },
+
+  portalGetDashboard(portalToken: string) {
+    return apiFetch<{ requestId: string } & PortalDashboardResponse>('/portal-empleado/me', {
+      headers: { 'x-portal-token': portalToken },
+    });
+  },
+
+  portalRequestStepUp(portalToken: string, channel: 'email' | 'sms' = 'email') {
+    return apiFetch<{
+      requestId: string;
+      challengeId: string;
+      channel: 'email' | 'sms';
+      maskedDestination: string;
+      expiresAt: string;
+      sandboxCodePreview?: string;
+    }>('/portal-empleado/step-up/request', {
+      method: 'POST',
+      headers: { 'x-portal-token': portalToken },
+      body: JSON.stringify({ channel }),
+    });
+  },
+
+  portalVerifyStepUp(portalToken: string, challengeId: string, code: string) {
+    return apiFetch<{ requestId: string; verified: boolean; elevatedUntil: string }>(
+      '/portal-empleado/step-up/verify',
+      {
+        method: 'POST',
+        headers: { 'x-portal-token': portalToken },
+        body: JSON.stringify({ challengeId, code }),
+      },
+    );
+  },
+
+  portalGetSensitiveProfile(portalToken: string) {
+    return apiFetch<{ requestId: string; profile: PortalSensitiveProfile }>(
+      '/portal-empleado/sensitive-profile',
+      { headers: { 'x-portal-token': portalToken } },
+    );
+  },
+
+  portalUpdateSensitiveProfile(
+    portalToken: string,
+    payload: { bankName?: string; bankClabe?: string; rfc?: string; phone?: string; email?: string },
+  ) {
+    return apiFetch<{ requestId: string; profile: PortalSensitiveProfile }>(
+      '/portal-empleado/sensitive-profile',
+      {
+        method: 'POST',
+        headers: { 'x-portal-token': portalToken },
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  portalDownloadReceipt(portalToken: string, receiptId: string) {
+    return apiFetch<{
+      requestId: string;
+      receipt: HrPayrollReceipt;
+      periodLabel: string;
+      xmlPreview: string | null;
+      downloadedAt: string;
+    }>(`/portal-empleado/receipts/${encodeURIComponent(receiptId)}/download`, {
+      headers: { 'x-portal-token': portalToken },
+    });
+  },
+
+  portalDownloadDocument(portalToken: string, documentId: string) {
+    return apiFetch<{
+      requestId: string;
+      document: HrEmployeeDocument;
+      downloadUrl: string;
+      downloadedAt: string;
+    }>(`/portal-empleado/documents/${encodeURIComponent(documentId)}/download`, {
+      headers: { 'x-portal-token': portalToken },
+    });
+  },
+
+  portalGetOffboardingDelivery(deliveryToken: string) {
+    return apiFetch<{
+      requestId: string;
+      delivery: {
+        id: string;
+        employeeCode: string;
+        employeeName: string;
+        reason: string;
+        status: string;
+        expiresAt: string;
+        authorizedBy: string;
+      };
+      receipts: Array<{
+        id: string;
+        periodId: string;
+        netPayCents: number;
+        cfdiUuid: string | null;
+        status: string;
+      }>;
+      documents: Array<{ id: string; kind: string; title: string; fileName: string }>;
+    }>(`/portal-empleado/offboarding-delivery/${encodeURIComponent(deliveryToken)}`);
+  },
+
+  portalDownloadOffboardingReceipt(deliveryToken: string, receiptId: string) {
+    return apiFetch<{
+      requestId: string;
+      receipt: HrPayrollReceipt;
+      downloadedAt: string;
+    }>(
+      `/portal-empleado/offboarding-delivery/${encodeURIComponent(deliveryToken)}/receipts/${encodeURIComponent(receiptId)}`,
+    );
+  },
+
+  portalCreateLeaveRequest(
+    portalToken: string,
+    payload: {
+      kind: 'vacaciones' | 'permiso_con_goce' | 'permiso_sin_goce';
+      startDate: string;
+      endDate: string;
+      reason: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; request: HrLeaveRequest }>(
+      '/portal-empleado/leave-requests',
+      {
+        method: 'POST',
+        headers: { 'x-portal-token': portalToken },
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  portalCreateCorrection(
+    portalToken: string,
+    payload: {
+      attendanceEventId?: string | null;
+      workDate: string;
+      requestedTime: string;
+      kind: 'entrada' | 'salida' | 'inicio_descanso' | 'fin_descanso';
+      reason: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; correction: HrPortalCorrectionRequest }>(
+      '/portal-empleado/corrections',
+      {
+        method: 'POST',
+        headers: { 'x-portal-token': portalToken },
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  portalMarkAnnouncementRead(portalToken: string, announcementId: string) {
+    return apiFetch<{ requestId: string; announcement: HrPortalAnnouncement }>(
+      `/portal-empleado/announcements/${encodeURIComponent(announcementId)}/read`,
+      {
+        method: 'POST',
+        headers: { 'x-portal-token': portalToken },
+      },
+    );
+  },
+
+  portalCompleteCourse(portalToken: string, courseId: string) {
+    return apiFetch<{ requestId: string; course: HrPortalCourseAssignment }>(
+      `/portal-empleado/courses/${encodeURIComponent(courseId)}/complete`,
+      {
+        method: 'POST',
+        headers: { 'x-portal-token': portalToken },
+      },
+    );
+  },
+
+  getHrPortalAdminOverview(branchId: string) {
+    return apiFetch<{ requestId: string } & PortalAdminOverviewResponse>(
+      `/branches/${encodeURIComponent(branchId)}/hr/portal/admin`,
+    );
+  },
+
+  createHrPortalAnnouncement(
+    branchId: string,
+    payload: { title: string; body: string; priority?: 'normal' | 'importante'; allBranches?: boolean },
+  ) {
+    return apiFetch<{ requestId: string; announcement: HrPortalAnnouncement }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/portal/announcements`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createHrPortalObjective(
+    branchId: string,
+    payload: {
+      employmentId: string;
+      title: string;
+      targetLabel: string;
+      progressPercent?: number;
+      dueDate: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; objective: HrPortalObjective }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/portal/objectives`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  assignHrPortalCourse(
+    branchId: string,
+    payload: { employmentId: string; title: string; category?: string; durationMinutes?: number },
+  ) {
+    return apiFetch<{ requestId: string; course: HrPortalCourseAssignment }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/portal/courses`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  reviewHrPortalCorrection(
+    branchId: string,
+    correctionId: string,
+    decision: 'aprobada' | 'rechazada',
+    note?: string,
+  ) {
+    return apiFetch<{ requestId: string; correction: HrPortalCorrectionRequest }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/portal/corrections/${encodeURIComponent(correctionId)}/review`,
+      { method: 'POST', body: JSON.stringify({ decision, note }) },
     );
   },
 };

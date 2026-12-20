@@ -19,6 +19,7 @@ export * from './costing';
 export * from './hr-schedules';
 export * from './hr-incidents';
 export * from './hr-payroll';
+export * from './hr-portal';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

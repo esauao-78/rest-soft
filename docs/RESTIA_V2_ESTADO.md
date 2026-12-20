@@ -4,9 +4,9 @@
 - **Documento maestro V2:** [RESTIA_MAESTRO_V2.md](../RESTIA_MAESTRO_V2.md)
 - **Historial previo (Fases 01–16, preservado sin sobrescribir):** [docs/ESTADO.md](./ESTADO.md)
 - **Versión base auditada:** Commit `db25ea3` (rama `master` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Fases 19, 20 y 21 (21A/21B/21C) completadas**
-- **Estado de la fase activa:** **Completadas, probadas (`34/34` en verde) y publicadas en `origin/main`**
-- **Siguiente paso propuesto:** `Apruebo 19-21. Inicia 22.` (Portal del empleado PWA) o `Inicia 28B.` (Ingeniería de menú con IA)
+- **Fase activa:** **Fase 22 (Portal del Empleado PWA) completada**
+- **Estado de la fase activa:** **Completada, probada y publicada en `origin/main`**
+- **Siguiente paso propuesto:** `Apruebo 22. Inicia 23.` (Agente RH por WhatsApp) o `Inicia 28B.` (Ingeniería de menú con IA)
 
 ---
 
@@ -22,7 +22,7 @@
 | **21A** | Prenómina y reparto determinista de propinas | 17B, 20, Caja POS | **Completada** | [docs/restia-v2/21.md](./restia-v2/21.md) |
 | **21B** | Motor de nómina fiscal mexicana (ISR, IMSS, INFONAVIT, ISN, finiquito) | 21A + validación fiscal | **Completada (Sandbox)** | [docs/restia-v2/21.md](./restia-v2/21.md) |
 | **21C** | CFDI de nómina 1.2, PAC pruebas, dispersión y conciliación SUA | 21B, Pagos/CFDI | **Completada (Sandbox)** | [docs/restia-v2/21.md](./restia-v2/21.md) |
-| **22** | Portal del empleado PWA (verificación reforzada para recibos/bancos) | 17B, 18–21C | Pendiente | — |
+| **22** | Portal del empleado PWA (verificación reforzada para recibos/bancos) | 17B, 18–21C | **Completada** | [docs/restia-v2/22.md](./restia-v2/22.md) |
 | **23** | Agente RH por WhatsApp (reutilizando Evolution API / Cloud API) | 17B, 22, WhatsApp IA | Pendiente | — |
 | **24** | Talento (vacantes, entrevistas, inducción, cursos, evaluaciones) | 17B | Pendiente | — |
 | **25** | Checklists operativos (apertura, cierre, limpieza, seguridad) | 17B | Pendiente | — |

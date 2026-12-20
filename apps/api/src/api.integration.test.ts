@@ -3055,4 +3055,266 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(200);
     expect(finFinal.body.expenses.length).toBe(expCountBeforeTips + 1);
   });
+
+  it('Fase 22 · Portal del empleado: step-up independiente, bloqueo en tablet compartida, aislamiento de recibos, logout y baja con entrega documental', async () => {
+    // 1. Habilitar rh.base, rh.checador, rh.prenomina, rh.nomina_mx y rh.portal en Brisa del Puerto
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+
+    const platOv = await request(app.getHttpServer())
+      .get('/api/v1/platform/overview')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .expect(200);
+    const premiumPlan = platOv.body.plans.find(
+      (p: { code: string }) => p.code === 'premium_ia',
+    );
+    await request(app.getHttpServer())
+      .patch('/api/v1/platform/plans/premium_ia')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        modules: [
+          ...new Set([
+            ...premiumPlan.modules,
+            'rh.base',
+            'rh.asistencia',
+            'rh.prenomina',
+            'rh.nomina_mx',
+            'rh.portal',
+          ]),
+        ],
+      })
+      .expect(200);
+
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const adminToken = loginRes.body.token as string;
+
+    // 2. Crear dos empleados (A y B) con PIN scrypt y generar periodo de nómina para ambos
+    const empARes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/employees')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        employeeCode: 'EMP-221',
+        fullName: 'Sofía Portal',
+        email: 'sofia@brisadelpuerto.mx',
+        department: 'Salón',
+        position: 'Mesera',
+        dailySalaryCents: 40000,
+      })
+      .expect(201);
+    const empAId = empARes.body.employee.employment.id as string;
+
+    const empBRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/employees')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        employeeCode: 'EMP-222',
+        fullName: 'Diego Portal',
+        email: 'diego@brisadelpuerto.mx',
+        department: 'Cocina',
+        position: 'Cocinero',
+        dailySalaryCents: 45000,
+      })
+      .expect(201);
+    const empBId = empBRes.body.employee.employment.id as string;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/attendance/employees/${empAId}/pin`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ pin: '4321' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/attendance/employees/${empBId}/pin`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ pin: '8765' })
+      .expect(201);
+
+    const periodRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/payroll/periods')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        payrollType: 'ordinaria',
+        frequency: 'quincenal',
+        startDate: '2026-12-01',
+        endDate: '2026-12-15',
+      })
+      .expect(201);
+    const receiptA = periodRes.body.receipts.find(
+      (r: { employmentId: string }) => r.employmentId === empAId,
+    );
+    const receiptB = periodRes.body.receipts.find(
+      (r: { employmentId: string }) => r.employmentId === empBId,
+    );
+    expect(receiptA).toBeDefined();
+    expect(receiptB).toBeDefined();
+
+    // 3. Acceso desde TABLET COMPARTIDA -> bloquea step-up, datos bancarios y recibos (403)
+    const tabletLogin = await request(app.getHttpServer())
+      .post('/api/v1/portal-empleado/login')
+      .send({
+        organizationSlugOrId: 'brisa-del-puerto',
+        employeeCode: 'EMP-221',
+        pin: '4321',
+        deviceId: 'tablet-salon-01',
+        deviceKind: 'shared_tablet',
+      })
+      .expect(201);
+    const tabletToken = tabletLogin.body.portalToken as string;
+    expect(tabletLogin.body.isSharedTablet).toBe(true);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/portal-empleado/step-up/request')
+      .set('x-portal-token', tabletToken)
+      .send({ channel: 'email' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/portal-empleado/receipts/${receiptA.id}/download`)
+      .set('x-portal-token', tabletToken)
+      .expect(403);
+
+    // 4. Acceso desde TELÉFONO PERSONAL -> exige verificación reforzada independiente
+    const mobileLogin = await request(app.getHttpServer())
+      .post('/api/v1/portal-empleado/login')
+      .send({
+        organizationSlugOrId: 'brisa-del-puerto',
+        employeeCode: 'EMP-221',
+        pin: '4321',
+        deviceId: 'iphone-sofia-01',
+        deviceKind: 'personal_mobile',
+      })
+      .expect(201);
+    const sofiaToken = mobileLogin.body.portalToken as string;
+
+    // Sin step-up: bloquea recibo y perfil sensible
+    await request(app.getHttpServer())
+      .get(`/api/v1/portal-empleado/receipts/${receiptA.id}/download`)
+      .set('x-portal-token', sofiaToken)
+      .expect(403);
+
+    // Solicitar y verificar step-up
+    const suReq = await request(app.getHttpServer())
+      .post('/api/v1/portal-empleado/step-up/request')
+      .set('x-portal-token', sofiaToken)
+      .send({ channel: 'email' })
+      .expect(201);
+    expect(suReq.body.sandboxCodePreview).toMatch(/^\d{6}$/);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/portal-empleado/step-up/verify')
+      .set('x-portal-token', sofiaToken)
+      .send({
+        challengeId: suReq.body.challengeId,
+        code: suReq.body.sandboxCodePreview,
+      })
+      .expect(201);
+
+    // Actualizar datos bancarios cifrados con step-up activo
+    const sensUpd = await request(app.getHttpServer())
+      .post('/api/v1/portal-empleado/sensitive-profile')
+      .set('x-portal-token', sofiaToken)
+      .send({ bankName: 'BBVA', bankClabe: '012744015987654321' })
+      .expect(201);
+    expect(sensUpd.body.profile.bankClabeMasked).toContain('****');
+
+    // Descargar su propio recibo -> 200
+    const ownDl = await request(app.getHttpServer())
+      .get(`/api/v1/portal-empleado/receipts/${receiptA.id}/download`)
+      .set('x-portal-token', sofiaToken)
+      .expect(200);
+    expect(ownDl.body.receipt.id).toBe(receiptA.id);
+
+    // Intentar descargar recibo de OTRO empleado (Diego) -> 403 bloqueado
+    await request(app.getHttpServer())
+      .get(`/api/v1/portal-empleado/receipts/${receiptB.id}/download`)
+      .set('x-portal-token', sofiaToken)
+      .expect(403);
+
+    // 5. Logout revoca sesión inmediatamente
+    await request(app.getHttpServer())
+      .post('/api/v1/portal-empleado/logout')
+      .set('x-portal-token', sofiaToken)
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/portal-empleado/me')
+      .set('x-portal-token', sofiaToken)
+      .expect(401);
+
+    // 6. Baja laboral revoca acceso operativo y activa entrega documental autorizada
+    const sofiaLogin2 = await request(app.getHttpServer())
+      .post('/api/v1/portal-empleado/login')
+      .send({
+        organizationSlugOrId: 'brisa-del-puerto',
+        employeeCode: 'EMP-221',
+        pin: '4321',
+        deviceId: 'iphone-sofia-01',
+        deviceKind: 'personal_mobile',
+      })
+      .expect(201);
+    const sofiaToken2 = sofiaLogin2.body.portalToken as string;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/employees/${empAId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ action: 'baja', reason: 'Renuncia voluntaria' })
+      .expect(201);
+
+    // La sesión previa queda revocada y un nuevo login operativo es rechazado
+    await request(app.getHttpServer())
+      .get('/api/v1/portal-empleado/me')
+      .set('x-portal-token', sofiaToken2)
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/portal-empleado/login')
+      .send({
+        organizationSlugOrId: 'brisa-del-puerto',
+        employeeCode: 'EMP-221',
+        pin: '4321',
+        deviceId: 'iphone-sofia-01',
+        deviceKind: 'personal_mobile',
+      })
+      .expect(403);
+
+    // Se activó automáticamente el procedimiento de entrega documental autorizado
+    const portalAdmin = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/hr/portal/admin')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const delivery = portalAdmin.body.documentDeliveries.find(
+      (d: { employmentId: string }) => d.employmentId === empAId,
+    );
+    expect(delivery).toBeDefined();
+    expect(delivery.status).toBe('activo');
+
+    // Excolaboradora descarga su recibo autorizado sin recuperar acceso operativo
+    const offbRes = await request(app.getHttpServer())
+      .get(`/api/v1/portal-empleado/offboarding-delivery/${delivery.deliveryToken}`)
+      .expect(200);
+    expect(offbRes.body.receipts.some((r: { id: string }) => r.id === receiptA.id)).toBe(true);
+
+    await request(app.getHttpServer())
+      .get(
+        `/api/v1/portal-empleado/offboarding-delivery/${delivery.deliveryToken}/receipts/${receiptA.id}`,
+      )
+      .expect(200);
+
+    // No puede descargar recibo ajeno ni por token de entrega
+    await request(app.getHttpServer())
+      .get(
+        `/api/v1/portal-empleado/offboarding-delivery/${delivery.deliveryToken}/receipts/${receiptB.id}`,
+      )
+      .expect(403);
+  });
 });

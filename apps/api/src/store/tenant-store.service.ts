@@ -148,6 +148,13 @@ export class TenantStoreService {
             hrPayrollPeriodsByOrg: parsed.hrPayrollPeriodsByOrg ?? {},
             hrPayrollReceiptsByOrg: parsed.hrPayrollReceiptsByOrg ?? {},
             hrPayrollPacByRequestId: parsed.hrPayrollPacByRequestId ?? {},
+            hrPortalSessionsByOrg: parsed.hrPortalSessionsByOrg ?? {},
+            hrPortalStepUpByOrg: parsed.hrPortalStepUpByOrg ?? {},
+            hrPortalAnnouncementsByOrg: parsed.hrPortalAnnouncementsByOrg ?? {},
+            hrPortalObjectivesByOrg: parsed.hrPortalObjectivesByOrg ?? {},
+            hrPortalCoursesByOrg: parsed.hrPortalCoursesByOrg ?? {},
+            hrPortalCorrectionsByOrg: parsed.hrPortalCorrectionsByOrg ?? {},
+            hrPortalDeliveriesByOrg: parsed.hrPortalDeliveriesByOrg ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };
