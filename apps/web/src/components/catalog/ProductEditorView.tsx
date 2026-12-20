@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  computeIngredientLineCostCents,
   formatBaseQuantity,
   formatMxn,
   normalizeExpenseToMonthlyMxn,
@@ -646,14 +647,8 @@ export function ProductEditorView({
                               );
                             }
                             const ing = invIngredients.find((x) => x.id === line.refId);
-                            const divisor = ing?.baseUnit === 'pza' ? 1 : 1000;
-                            const wastePct = ing?.wastePercent ?? 0;
-                            const effectiveMajor =
-                              ing && wastePct > 0 && wastePct < 100
-                                ? ing.avgCostPerMajorUnitCents / (1 - wastePct / 100)
-                                : (ing?.avgCostPerMajorUnitCents ?? 0);
                             const lineCostCents = ing
-                              ? Math.round((effectiveMajor * line.quantityBase) / divisor)
+                              ? computeIngredientLineCostCents(ing, line.quantityBase)
                               : 0;
                             return (
                               <li key={i} className="flex justify-between gap-2">
