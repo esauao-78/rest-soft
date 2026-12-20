@@ -4,9 +4,9 @@
 - **Documento maestro V2:** [RESTIA_MAESTRO_V2.md](../RESTIA_MAESTRO_V2.md)
 - **Historial previo (Fases 01–16, preservado sin sobrescribir):** [docs/ESTADO.md](./ESTADO.md)
 - **Versión base auditada:** Commit `db25ea3` (rama `master` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Fase 28A · Recetas → Costeo avanzado y rentabilidad**
-- **Estado de la fase activa:** **Completada en rama `feat/restia-v2` — En espera de aprobación del propietario**
-- **Siguiente paso propuesto:** `Apruebo 28A. Inicia 19.` (continuar secuencia RH con Horarios laborales) o `Apruebo 28A. Inicia 28B.` (Ingeniería de menú con IA)
+- **Fase activa:** **Fases 19, 20 y 21 (21A/21B/21C) completadas**
+- **Estado de la fase activa:** **Completadas, probadas (`34/34` en verde) y publicadas en `origin/main`**
+- **Siguiente paso propuesto:** `Apruebo 19-21. Inicia 22.` (Portal del empleado PWA) o `Inicia 28B.` (Ingeniería de menú con IA)
 
 ---
 
@@ -17,11 +17,11 @@
 | **17A** | Auditoría técnica previa (sin cambios a código/BD) | Fases 01–16 aprobadas | **Aprobada** | [docs/restia-v2/17A.md](./restia-v2/17A.md) |
 | **17B** | Catálogo modular V2, planes/complementos, expedientes RH y permisos | 17A aprobada | **Aprobada** | [docs/restia-v2/17B.md](./restia-v2/17B.md) |
 | **18** | Reloj checador (quiosco tablet, PIN hash, QR 30s, modo offline) | 17B | **Aprobada** | [docs/restia-v2/18.md](./restia-v2/18.md) |
-| **19** | Horarios laborales (turnos fijos, nocturnos, partidos, IA cobertura) | 17B, 18 | Pendiente | — |
-| **20** | Incidencias, tolerancias, incapacidades y vacaciones | 17B, 18, 19 | Pendiente | — |
-| **21A** | Prenómina y reparto determinista de propinas | 17B, 20, Caja POS | Pendiente | — |
-| **21B** | Motor de nómina fiscal mexicana (ISR, IMSS, INFONAVIT, ISN, finiquito) | 21A + validación fiscal | Pendiente | — |
-| **21C** | CFDI de nómina 1.2, PAC pruebas, dispersión y conciliación SUA | 21B, Pagos/CFDI | Pendiente | — |
+| **19** | Horarios laborales (turnos fijos, nocturnos, partidos, IA cobertura) | 17B, 18 | **Completada** | [docs/restia-v2/19.md](./restia-v2/19.md) |
+| **20** | Incidencias, tolerancias, incapacidades y vacaciones | 17B, 18, 19 | **Completada** | [docs/restia-v2/20.md](./restia-v2/20.md) |
+| **21A** | Prenómina y reparto determinista de propinas | 17B, 20, Caja POS | **Completada** | [docs/restia-v2/21.md](./restia-v2/21.md) |
+| **21B** | Motor de nómina fiscal mexicana (ISR, IMSS, INFONAVIT, ISN, finiquito) | 21A + validación fiscal | **Completada (Sandbox)** | [docs/restia-v2/21.md](./restia-v2/21.md) |
+| **21C** | CFDI de nómina 1.2, PAC pruebas, dispersión y conciliación SUA | 21B, Pagos/CFDI | **Completada (Sandbox)** | [docs/restia-v2/21.md](./restia-v2/21.md) |
 | **22** | Portal del empleado PWA (verificación reforzada para recibos/bancos) | 17B, 18–21C | Pendiente | — |
 | **23** | Agente RH por WhatsApp (reutilizando Evolution API / Cloud API) | 17B, 22, WhatsApp IA | Pendiente | — |
 | **24** | Talento (vacantes, entrevistas, inducción, cursos, evaluaciones) | 17B | Pendiente | — |

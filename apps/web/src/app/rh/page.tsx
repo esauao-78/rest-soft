@@ -33,8 +33,16 @@ import {
   getStoredBranchId,
   getStoredToken,
 } from '@/lib/api-client';
+import { HrOperationsTabs } from '@/components/hr/HrOperationsTabs';
 
-type HrTab = 'expedientes' | 'asistencia' | 'patrones' | 'documentos';
+type HrTab =
+  | 'expedientes'
+  | 'asistencia'
+  | 'horarios'
+  | 'incidencias'
+  | 'nomina'
+  | 'patrones'
+  | 'documentos';
 
 export default function RecursosHumanosPage() {
   const [session, setSession] = useState<SessionContext | null>(null);
@@ -310,6 +318,9 @@ export default function RecursosHumanosPage() {
                 [
                   { id: 'expedientes', label: `Expedientes (${overview.employees.length})`, icon: Users },
                   { id: 'asistencia', label: `Reloj Checador (${attOverview?.devices.length ?? 0})`, icon: ShieldCheck },
+                  { id: 'horarios', label: 'Horarios (19)', icon: UserCheck },
+                  { id: 'incidencias', label: 'Incidencias y Vacaciones (20)', icon: AlertCircle },
+                  { id: 'nomina', label: 'Prenómina, Propinas y Nómina MX (21)', icon: FileText },
                   { id: 'patrones', label: `Patrones / Registro IMSS (${overview.employers.length})`, icon: Building2 },
                   { id: 'documentos', label: `Vencimientos y Bitácora (${overview.expiringDocuments.length})`, icon: FileText },
                 ] as const
@@ -1026,6 +1037,19 @@ export default function RecursosHumanosPage() {
                 )}
               </div>
             )}
+
+            {(activeTab === 'horarios' ||
+              activeTab === 'incidencias' ||
+              activeTab === 'nomina') &&
+              branchId && (
+                <HrOperationsTabs
+                  branchId={branchId}
+                  tab={activeTab}
+                  employees={overview.employees}
+                  onNotice={(msg) => setNotice(msg)}
+                  onError={(msg) => setError(msg)}
+                />
+              )}
 
             {activeTab === 'patrones' && (
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

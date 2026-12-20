@@ -135,6 +135,23 @@ import {
   type RegisterKioskDeviceInput,
 } from '../hr/attendance.service';
 import {
+  HrIncidentsService,
+  type CreateIncidentInput,
+  type CreateLeaveRequestInput,
+} from '../hr/hr-incidents.service';
+import {
+  HrPayrollService,
+  type CreateLoanAdvanceInput,
+  type CreatePayrollPeriodInput,
+  type CreateTipPoolInput,
+} from '../hr/hr-payroll.service';
+import {
+  HrSchedulesService,
+  type AddShiftAssignmentInput,
+  type CreateScheduleInput,
+  type CreateShiftSwapInput,
+} from '../hr/hr-schedules.service';
+import {
   HrService,
   type AddSalaryChangeInput,
   type CreateHrEmployeeInput,
@@ -166,6 +183,9 @@ export class ApiController {
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
     @Inject(HrService) private readonly hr: HrService,
     @Inject(AttendanceService) private readonly attendance: AttendanceService,
+    @Inject(HrSchedulesService) private readonly hrSchedules: HrSchedulesService,
+    @Inject(HrIncidentsService) private readonly hrIncidents: HrIncidentsService,
+    @Inject(HrPayrollService) private readonly hrPayroll: HrPayrollService,
     @Inject(CostingService) private readonly costing: CostingService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(PilotService) private readonly pilot: PilotService,
@@ -3222,6 +3242,304 @@ export class ApiController {
       body,
       req.requestId ?? 'req-cost-save',
     );
+  }
+
+  // ---------- Fase 19 · Horarios laborales (rh.horarios) ----------
+
+  @Get('branches/:branchId/hr/schedules/overview')
+  getHrSchedulesOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.hrSchedules.getOverview(session, branchId, req.requestId ?? 'req-sch-ov');
+  }
+
+  @Post('branches/:branchId/hr/schedules')
+  createHrSchedule(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateScheduleInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-sch-new',
+      ...this.hrSchedules.createSchedule(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/schedules/assignments')
+  addHrShiftAssignment(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: AddShiftAssignmentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-sch-asg',
+      ...this.hrSchedules.addAssignment(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/schedules/:scheduleId/publish')
+  publishHrSchedule(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('scheduleId') scheduleId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-sch-pub',
+      ...this.hrSchedules.publishSchedule(session, branchId, scheduleId),
+    };
+  }
+
+  @Post('branches/:branchId/hr/schedules/swaps')
+  requestHrShiftSwap(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateShiftSwapInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-sch-swp',
+      ...this.hrSchedules.requestSwap(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/schedules/swaps/:swapId/decide')
+  decideHrShiftSwap(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('swapId') swapId: string,
+    @Body() body: { decision: 'aprobado' | 'rechazado' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-sch-swp-dec',
+      ...this.hrSchedules.decideSwap(session, branchId, swapId, body.decision),
+    };
+  }
+
+  // ---------- Fase 20 · Incidencias y vacaciones (rh.incidencias) ----------
+
+  @Get('branches/:branchId/hr/incidents/overview')
+  getHrIncidentsOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.hrIncidents.getOverview(session, branchId, req.requestId ?? 'req-inc-ov');
+  }
+
+  @Post('branches/:branchId/hr/incidents')
+  createHrIncident(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateIncidentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-inc-new',
+      ...this.hrIncidents.createIncident(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/incidents/:incidentId/decide')
+  decideHrIncident(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('incidentId') incidentId: string,
+    @Body() body: { decision: 'aprobado' | 'rechazado' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-inc-dec',
+      ...this.hrIncidents.decideIncident(session, branchId, incidentId, body.decision),
+    };
+  }
+
+  @Post('branches/:branchId/hr/vacations')
+  requestHrVacation(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateLeaveRequestInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-vac-new',
+      ...this.hrIncidents.requestLeave(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/vacations/:leaveId/action')
+  decideOrCancelHrVacation(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('leaveId') leaveId: string,
+    @Body() body: { action: 'aprobado' | 'rechazado' | 'cancelado' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-vac-act',
+      ...this.hrIncidents.decideOrCancelLeave(session, branchId, leaveId, body.action),
+    };
+  }
+
+  // ---------- Fase 21A / 21B / 21C · Prenómina, Propinas, Nómina MX y CFDI 1.2 ----------
+
+  @Get('branches/:branchId/hr/payroll/overview')
+  getHrPayrollOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.hrPayroll.getOverview(session, branchId, req.requestId ?? 'req-pay-ov');
+  }
+
+  @Post('branches/:branchId/hr/payroll/tip-pools')
+  createTipPool(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateTipPoolInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-tip-new',
+      ...this.hrPayroll.createAndDistributeTipPool(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/payroll/tip-pools/:tipPoolId/deliver')
+  deliverTipPool(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('tipPoolId') tipPoolId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-tip-del',
+      ...this.hrPayroll.markTipPoolDelivered(session, branchId, tipPoolId),
+    };
+  }
+
+  @Post('branches/:branchId/hr/payroll/loans')
+  createLoanAdvance(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreateLoanAdvanceInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-ln-new',
+      ...this.hrPayroll.createLoanAdvance(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/payroll/periods')
+  createPayrollPeriod(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: CreatePayrollPeriodInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-prp-new',
+      ...this.hrPayroll.createAndCalculatePeriod(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/payroll/periods/:periodId/recalculate')
+  recalculatePayrollPeriod(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('periodId') periodId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-prp-rec',
+      ...this.hrPayroll.recalculatePeriod(session, branchId, periodId),
+    };
+  }
+
+  @Post('branches/:branchId/hr/payroll/periods/:periodId/authorize')
+  authorizePayrollPeriod(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('periodId') periodId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-prp-auth',
+      ...this.hrPayroll.authorizePeriod(session, branchId, periodId),
+    };
+  }
+
+  @Post('branches/:branchId/hr/payroll/receipts/:receiptId/stamp-sandbox')
+  stampPayrollReceiptSandbox(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('receiptId') receiptId: string,
+    @Body() body: { pacRequestId?: string; simulateTimeoutFirst?: boolean },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-prp-cfdi',
+      ...this.hrPayroll.stampReceiptSandbox(session, branchId, receiptId, body),
+    };
+  }
+
+  @Post('branches/:branchId/hr/payroll/receipts/:receiptId/substitute-cfdi')
+  substitutePayrollReceiptCfdi(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('receiptId') receiptId: string,
+    @Body() body: { reason?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-prp-sub',
+      ...this.hrPayroll.substituteReceiptCfdi(
+        session,
+        branchId,
+        receiptId,
+        body?.reason || 'Sustitución fiscal documentada',
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/hr/payroll/periods/:periodId/reconcile-finance')
+  reconcilePayrollToFinance(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('periodId') periodId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-prp-fin',
+      ...this.hrPayroll.reconcilePeriodToFinance(session, branchId, periodId),
+    };
   }
 
   @Post('platform/support-access')

@@ -2764,4 +2764,295 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(200);
     expect(finAfter.body.expenses.length).toBe(expensesCountBefore);
   });
+
+  it('Fases 19, 20 y 21A/B/C: turno nocturno 22:00-06:00 = 8h, bloqueo traslape, intercambio pendiente intacto; vacaciones sin doble consumo y cancelación repone 1 vez; propinas $5,000 (50/25/15/10) exactas sin gasto operativo; anticipo no duplica al recalcular; CFDI 1.2 timeout+sustitución 1 UUID vigente y conciliación única en Finanzas', async () => {
+    // 1. Habilitar todos los módulos RH de Fases 19, 20, 21A/B/C en Brisa
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+
+    for (const mod of [
+      'rh.base',
+      'rh.horarios',
+      'rh.incidencias',
+      'rh.propinas',
+      'rh.prenomina',
+      'rh.nomina_mx',
+    ]) {
+      await request(app.getHttpServer())
+        .post('/api/v1/platform/module-entitlements')
+        .set('Authorization', `Bearer ${platformToken}`)
+        .send({
+          organizationId: 'org-brisa',
+          moduleKey: mod,
+          source: 'exception',
+          enabled: true,
+          reason: 'Prueba Fases 19-21',
+        })
+        .expect(201);
+    }
+
+    const brisaLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = brisaLogin.body.token as string;
+
+    // Crear 4 empleados para pruebas de horarios, vacaciones y reparto de propinas 50/25/15/10
+    const empIds: string[] = [];
+    for (const [code, name, daily] of [
+      ['EMP-191', 'Karla Ríos', 40000],
+      ['EMP-192', 'Marco Soto', 38000],
+      ['EMP-193', 'Elena Díaz', 36000],
+      ['EMP-194', 'Hugo Vera', 35000],
+    ] as const) {
+      const r = await request(app.getHttpServer())
+        .post('/api/v1/branches/branch-brisa-centro/hr/employees')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ employeeCode: code, fullName: name, dailySalaryCents: daily })
+        .expect(201);
+      empIds.push(r.body.employee.employment.id as string);
+    }
+
+    // --- FASE 19 · HORARIOS ---
+    const schRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/schedules')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ weekStartDate: '2026-12-21', label: 'Semana Navidad' })
+      .expect(201);
+    const scheduleId = schRes.body.schedule.id as string;
+
+    // Turno nocturno 22:00-06:00 cruza medianoche y conserva exactamente 480 min (8 horas)
+    const nightAsg = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/schedules/assignments')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        scheduleId,
+        employmentId: empIds[0],
+        date: '2026-12-21',
+        shiftKind: 'nocturno',
+        startTime: '22:00',
+        endTime: '06:00',
+        breakMinutes: 0,
+      })
+      .expect(201);
+    expect(nightAsg.body.assignment.crossesMidnight).toBe(true);
+    expect(nightAsg.body.assignment.durationMinutes).toBe(480);
+
+    // Bloquear asignación incompatible (traslape) -> 409
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/schedules/assignments')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        scheduleId,
+        employmentId: empIds[0],
+        date: '2026-12-21',
+        shiftKind: 'fijo',
+        startTime: '23:00',
+        endTime: '03:00',
+      })
+      .expect(409);
+
+    // Publicar horario y crear intercambio pendiente -> NO cambia el calendario publicado
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/schedules/${scheduleId}/publish`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/schedules/swaps')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        assignmentId: nightAsg.body.assignment.id,
+        toEmploymentId: empIds[1],
+        reason: 'Cambio familiar',
+      })
+      .expect(201);
+
+    const schAfterSwap = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/hr/schedules/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const pubAsg = schAfterSwap.body.assignments.find(
+      (a: { id: string }) => a.id === nightAsg.body.assignment.id,
+    );
+    expect(pubAsg.employmentId).toBe(empIds[0]); // Sigue intacto mientras esté pendiente
+
+    // --- FASE 20 · INCIDENCIAS Y VACACIONES ---
+    // Solicitud 3 días -> reserva 3 días (disponibles 12 -> 9)
+    const vac1 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/vacations')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        employmentId: empIds[0],
+        startDate: '2026-12-26',
+        endDate: '2026-12-28',
+        reason: 'Descanso anual',
+      })
+      .expect(201);
+    expect(vac1.body.balance.availableDays).toBe(9);
+
+    // Solicitud superpuesta -> bloqueada (409), no duplica consumo
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/vacations')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        employmentId: empIds[0],
+        startDate: '2026-12-27',
+        endDate: '2026-12-29',
+        reason: 'Duplicada',
+      })
+      .expect(409);
+
+    // Cancelar dos veces -> repone saldo EXACTAMENTE UNA VEZ (vuelve a 12 y no sube a 15)
+    const can1 = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/vacations/${vac1.body.leave.id}/action`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ action: 'cancelado' })
+      .expect(201);
+    expect(can1.body.balance.availableDays).toBe(12);
+
+    const can2 = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/vacations/${vac1.body.leave.id}/action`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ action: 'cancelado' })
+      .expect(201);
+    expect(can2.body.balance.availableDays).toBe(12);
+
+    // --- FASE 21A · PROPINAS $5,000 (50/25/15/10) Y ANTICIPO IDEMPOTENTE ---
+    const finBeforeTips = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/finance/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const expCountBeforeTips = finBeforeTips.body.expenses.length;
+
+    const tipRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/payroll/tip-pools')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        periodLabel: 'Turno Noche 19 Dic',
+        policyName: 'Porcentaje 50/25/15/10',
+        poolTotalCents: 500000, // $5,000.00
+        participants: [
+          { employmentId: empIds[0], weight: 50 },
+          { employmentId: empIds[1], weight: 25 },
+          { employmentId: empIds[2], weight: 15 },
+          { employmentId: empIds[3], weight: 10 },
+        ],
+      })
+      .expect(201);
+    expect(tipRes.body.tipPool.assignedTotalCents).toBe(500000);
+    expect(tipRes.body.tipPool.shares[0].assignedCents).toBe(250000);
+    expect(tipRes.body.tipPool.shares[1].assignedCents).toBe(125000);
+    expect(tipRes.body.tipPool.shares[2].assignedCents).toBe(75000);
+    expect(tipRes.body.tipPool.shares[3].assignedCents).toBe(50000);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/payroll/tip-pools/${tipRes.body.tipPool.id}/deliver`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+
+    // Una propina entregada JAMÁS se registra como gasto operativo en Finanzas
+    const finAfterTips = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/finance/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(finAfterTips.body.expenses.length).toBe(expCountBeforeTips);
+
+    // Anticipo $500 a EMP-191: al recalcular el mismo periodo NO se vuelve a descontar
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/payroll/loans')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        employmentId: empIds[0],
+        kind: 'anticipo',
+        amountCents: 50000,
+        reason: 'Anticipo quincenal',
+      })
+      .expect(201);
+
+    const periodRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/hr/payroll/periods')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        payrollType: 'ordinaria',
+        frequency: 'quincenal',
+        startDate: '2026-12-01',
+        endDate: '2026-12-15',
+      })
+      .expect(201);
+    const periodId = periodRes.body.period.id as string;
+    const rcpEmp0First = periodRes.body.receipts.find(
+      (r: { employmentId: string }) => r.employmentId === empIds[0],
+    );
+    expect(rcpEmp0First.advancesDeductedCents).toBe(50000);
+
+    // Recalcular mismo periodo -> el anticipo sigue en 50000 y NO se descuenta otra vez
+    const recalcRes = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/payroll/periods/${periodId}/recalculate`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    const rcpEmp0Second = recalcRes.body.receipts.find(
+      (r: { employmentId: string }) => r.employmentId === empIds[0],
+    );
+    expect(rcpEmp0Second.advancesDeductedCents).toBe(50000);
+
+    // --- FASE 21B & 21C · AUTORIZAR, TIMBRAR CON TIMEOUT + CONSULTA PREVIA, SUSTITUCIÓN Y CONCILIACIÓN ÚNICA ---
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/payroll/periods/${periodId}/authorize`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+
+    // Simular timeout en PAC en el 1er intento -> devuelve 409; al reintentar con mismo pacRequestId recupera el UUID ya emitido
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/payroll/receipts/${rcpEmp0First.id}/stamp-sandbox`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ pacRequestId: 'pac-timeout-req-1', simulateTimeoutFirst: true })
+      .expect(409);
+
+    const recovered = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/payroll/receipts/${rcpEmp0First.id}/stamp-sandbox`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ pacRequestId: 'pac-timeout-req-1' })
+      .expect(201);
+    expect(recovered.body.queriedExistingOnTimeout).toBe(true);
+    const uuid1 = recovered.body.cfdi.uuid as string;
+
+    // Sustitución válida -> genera nuevo UUID y deja exactamente 1 UUID vigente
+    const subRes = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/payroll/receipts/${rcpEmp0First.id}/substitute-cfdi`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ reason: 'Corrección de bono' })
+      .expect(201);
+    expect(subRes.body.previousUuid).toBe(uuid1);
+    expect(subRes.body.newCfdi.uuid).not.toBe(uuid1);
+    expect(subRes.body.activeCount).toBe(1);
+
+    // Conciliar con Finanzas dos veces -> registra el gasto de nómina UNA SOLA VEZ
+    const rec1 = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/payroll/periods/${periodId}/reconcile-finance`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(rec1.body.alreadyReconciled).toBe(false);
+    expect(rec1.body.dispersionCsv).toContain('EMP-191');
+    expect(rec1.body.suaSummaryText).toContain('SUA_RESUMEN');
+
+    const rec2 = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/hr/payroll/periods/${periodId}/reconcile-finance`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(rec2.body.alreadyReconciled).toBe(true);
+
+    const finFinal = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/finance/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(finFinal.body.expenses.length).toBe(expCountBeforeTips + 1);
+  });
 });

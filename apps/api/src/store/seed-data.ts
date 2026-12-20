@@ -20,15 +20,27 @@ import type {
   GlobalPaymentGatewayConfig,
   HrAttendanceAdjustment,
   HrAttendanceEvent,
+  HrAttendancePolicy,
   HrDocumentAccessLog,
   HrEmployeeCredential,
   HrEmployeeDocument,
   HrEmployer,
   HrEmployment,
+  HrIncidentRecord,
   HrKioskDevice,
+  HrLeaveRequest,
+  HrLoanAdvanceRecord,
+  HrMxFiscalParameters,
+  HrPayrollPeriod,
+  HrPayrollReceipt,
   HrPerson,
   HrQrChallenge,
   HrSalaryHistoryEntry,
+  HrShiftAssignment,
+  HrShiftSwapRequest,
+  HrTipPoolRecord,
+  HrVacationBalance,
+  HrWorkSchedule,
   InventoryIngredient,
   InventoryMovement,
   InventoryTransferRecord,
@@ -159,6 +171,19 @@ export interface PersistedTenantDatabase {
   hrAttendanceEventsByOrg?: Record<string, HrAttendanceEvent[]>;
   hrAttendanceAdjustmentsByOrg?: Record<string, HrAttendanceAdjustment[]>;
   costingBudgetsByBranch?: Record<string, CostingBudgetRecord[]>;
+  hrSchedulesByOrg?: Record<string, HrWorkSchedule[]>;
+  hrShiftAssignmentsByOrg?: Record<string, HrShiftAssignment[]>;
+  hrShiftSwapsByOrg?: Record<string, HrShiftSwapRequest[]>;
+  hrPoliciesByBranch?: Record<string, HrAttendancePolicy>;
+  hrIncidentsByOrg?: Record<string, HrIncidentRecord[]>;
+  hrVacationBalancesByOrg?: Record<string, HrVacationBalance[]>;
+  hrLeaveRequestsByOrg?: Record<string, HrLeaveRequest[]>;
+  hrFiscalParamsByOrg?: Record<string, HrMxFiscalParameters>;
+  hrTipPoolsByOrg?: Record<string, HrTipPoolRecord[]>;
+  hrLoansAdvancesByOrg?: Record<string, HrLoanAdvanceRecord[]>;
+  hrPayrollPeriodsByOrg?: Record<string, HrPayrollPeriod[]>;
+  hrPayrollReceiptsByOrg?: Record<string, HrPayrollReceipt[]>;
+  hrPayrollPacByRequestId?: Record<string, { uuid: string; stampedAt: string }>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

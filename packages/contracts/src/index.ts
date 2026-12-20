@@ -16,6 +16,9 @@ export * from './pilot';
 export * from './hr';
 export * from './attendance';
 export * from './costing';
+export * from './hr-schedules';
+export * from './hr-incidents';
+export * from './hr-payroll';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

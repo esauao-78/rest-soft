@@ -50,10 +50,28 @@ import type {
   HrEmployer,
   HrEmployment,
   HrEmployeeView,
+  HrIncidentKind,
+  HrIncidentRecord,
+  HrIncidentsOverviewResponse,
   HrKioskDevice,
+  HrLeaveRequest,
+  HrLoanAdvanceRecord,
   HrOverviewResponse,
+  HrPayrollCfdiRecord,
+  HrPayrollFrequency,
+  HrPayrollOverviewResponse,
+  HrPayrollPeriod,
+  HrPayrollReceipt,
+  HrPayrollType,
   HrQrChallenge,
   HrSalaryHistoryEntry,
+  HrSchedulesOverviewResponse,
+  HrShiftAssignment,
+  HrShiftKind,
+  HrShiftSwapRequest,
+  HrTipPoolRecord,
+  HrVacationBalance,
+  HrWorkSchedule,
   IncidentSeverity,
   IncomeStatementSummary,
   InventoryBaseUnit,
@@ -2582,6 +2600,228 @@ export const apiClient = {
     return apiFetch<CostingOverviewResponse>(
       `/branches/${encodeURIComponent(branchId)}/costing/budget`,
       { method: 'PUT', body: JSON.stringify(payload) },
+    );
+  },
+
+  // Fase 19 · Horarios laborales
+  getHrSchedulesOverview(branchId: string) {
+    return apiFetch<HrSchedulesOverviewResponse>(
+      `/branches/${encodeURIComponent(branchId)}/hr/schedules/overview`,
+    );
+  },
+
+  createHrSchedule(
+    branchId: string,
+    payload: { weekStartDate: string; label?: string; minCoveragePerShift?: number },
+  ) {
+    return apiFetch<{ requestId: string; schedule: HrWorkSchedule }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/schedules`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  addHrShiftAssignment(
+    branchId: string,
+    payload: {
+      scheduleId: string;
+      employmentId: string;
+      date: string;
+      shiftKind: HrShiftKind;
+      startTime: string;
+      endTime: string;
+      breakMinutes?: number;
+      zone?: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; assignment: HrShiftAssignment }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/schedules/assignments`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  publishHrSchedule(branchId: string, scheduleId: string) {
+    return apiFetch<{ requestId: string; schedule: HrWorkSchedule }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/schedules/${encodeURIComponent(scheduleId)}/publish`,
+      { method: 'POST' },
+    );
+  },
+
+  decideHrShiftSwap(
+    branchId: string,
+    swapId: string,
+    decision: 'aprobado' | 'rechazado',
+  ) {
+    return apiFetch<{
+      requestId: string;
+      swap: HrShiftSwapRequest;
+      assignment: HrShiftAssignment;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/schedules/swaps/${encodeURIComponent(swapId)}/decide`,
+      { method: 'POST', body: JSON.stringify({ decision }) },
+    );
+  },
+
+  // Fase 20 · Incidencias y Vacaciones
+  getHrIncidentsOverview(branchId: string) {
+    return apiFetch<HrIncidentsOverviewResponse>(
+      `/branches/${encodeURIComponent(branchId)}/hr/incidents/overview`,
+    );
+  },
+
+  createHrIncident(
+    branchId: string,
+    payload: {
+      employmentId: string;
+      kind: HrIncidentKind;
+      date: string;
+      hoursOrUnits?: number;
+      notes?: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; incident: HrIncidentRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/incidents`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  decideHrIncident(
+    branchId: string,
+    incidentId: string,
+    decision: 'aprobado' | 'rechazado',
+  ) {
+    return apiFetch<{ requestId: string; incident: HrIncidentRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/incidents/${encodeURIComponent(incidentId)}/decide`,
+      { method: 'POST', body: JSON.stringify({ decision }) },
+    );
+  },
+
+  requestHrVacation(
+    branchId: string,
+    payload: {
+      employmentId: string;
+      startDate: string;
+      endDate: string;
+      reason?: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      leave: HrLeaveRequest;
+      balance: HrVacationBalance;
+    }>(`/branches/${encodeURIComponent(branchId)}/hr/vacations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  decideOrCancelHrVacation(
+    branchId: string,
+    leaveId: string,
+    action: 'aprobado' | 'rechazado' | 'cancelado',
+  ) {
+    return apiFetch<{
+      requestId: string;
+      leave: HrLeaveRequest;
+      balance: HrVacationBalance;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/vacations/${encodeURIComponent(leaveId)}/action`,
+      { method: 'POST', body: JSON.stringify({ action }) },
+    );
+  },
+
+  // Fase 21A / 21B / 21C · Prenómina, Propinas, Nómina MX y CFDI 1.2
+  getHrPayrollOverview(branchId: string) {
+    return apiFetch<HrPayrollOverviewResponse>(
+      `/branches/${encodeURIComponent(branchId)}/hr/payroll/overview`,
+    );
+  },
+
+  createTipPool(
+    branchId: string,
+    payload: {
+      periodLabel: string;
+      policyName: string;
+      poolTotalCents: number;
+      participants: Array<{ employmentId: string; weight: number }>;
+    },
+  ) {
+    return apiFetch<{ requestId: string; tipPool: HrTipPoolRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/payroll/tip-pools`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  deliverTipPool(branchId: string, tipPoolId: string) {
+    return apiFetch<{ requestId: string; tipPool: HrTipPoolRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/payroll/tip-pools/${encodeURIComponent(tipPoolId)}/deliver`,
+      { method: 'POST' },
+    );
+  },
+
+  createLoanAdvance(
+    branchId: string,
+    payload: {
+      employmentId: string;
+      kind: 'anticipo' | 'prestamo';
+      amountCents: number;
+      installmentCents?: number;
+      reason: string;
+    },
+  ) {
+    return apiFetch<{ requestId: string; loan: HrLoanAdvanceRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/payroll/loans`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createPayrollPeriod(
+    branchId: string,
+    payload: {
+      employerId?: string | null;
+      payrollType: HrPayrollType;
+      frequency: HrPayrollFrequency;
+      startDate: string;
+      endDate: string;
+    },
+  ) {
+    return apiFetch<{
+      requestId: string;
+      period: HrPayrollPeriod;
+      receipts: HrPayrollReceipt[];
+    }>(`/branches/${encodeURIComponent(branchId)}/hr/payroll/periods`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  authorizePayrollPeriod(branchId: string, periodId: string) {
+    return apiFetch<{ requestId: string; period: HrPayrollPeriod }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/payroll/periods/${encodeURIComponent(periodId)}/authorize`,
+      { method: 'POST' },
+    );
+  },
+
+  stampPayrollReceiptSandbox(branchId: string, receiptId: string) {
+    return apiFetch<{
+      requestId: string;
+      cfdi: HrPayrollCfdiRecord;
+      queriedExistingOnTimeout: boolean;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/payroll/receipts/${encodeURIComponent(receiptId)}/stamp-sandbox`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  },
+
+  reconcilePayrollToFinance(branchId: string, periodId: string) {
+    return apiFetch<{
+      requestId: string;
+      period: HrPayrollPeriod;
+      alreadyReconciled: boolean;
+      dispersionCsv: string;
+      suaSummaryText: string;
+    }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/payroll/periods/${encodeURIComponent(periodId)}/reconcile-finance`,
+      { method: 'POST' },
     );
   },
 
