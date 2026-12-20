@@ -1452,13 +1452,13 @@ export default function ProductosCatalogoPage() {
       {/* MODAL: BIBLIOTECA DE GRUPOS DE EXTRAS REUTILIZABLES */}
       {showLibraryModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#162A32]/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#162A32]/50 p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="library-modal-title"
         >
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[#DFE5E8] bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between gap-2">
+          <div className="flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#DFE5E8] bg-white shadow-xl">
+            <div className="flex shrink-0 items-start justify-between gap-2 border-b border-[#DFE5E8] px-5 py-4">
               <div>
                 <h2 id="library-modal-title" className="text-lg font-bold">
                   Biblioteca de grupos de extras reutilizables
@@ -1471,85 +1471,218 @@ export default function ProductosCatalogoPage() {
                 type="button"
                 onClick={() => setShowLibraryModal(false)}
                 aria-label="Cerrar biblioteca"
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#48606A] hover:bg-[#F6F7F9]"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#48606A] hover:bg-[#F6F7F9]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* Plantillas guardadas */}
-            <div className="mt-4 space-y-2.5">
-              {modifierTemplates.map((tpl) => (
-                <div
-                  key={tpl.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-[#162A32]">
-                        {tpl.name}
-                      </span>
-                      <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold text-[#103D40]">
-                        {tpl.required ? 'Obligatorio' : 'Opcional'} · Máx. {tpl.maxSelect}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {tpl.options.map((o) => (
-                        <span
-                          key={o.id}
-                          className="rounded-md bg-white px-2 py-0.5 text-xs font-medium text-[#162A32] ring-1 ring-[#DFE5E8] tabular-nums"
-                        >
-                          {o.name}{' '}
-                          {o.priceCents > 0 ? `+${formatMxn(o.priceCents)}` : '(Incluido)'}
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-scroll px-5 py-4">
+              {/* Plantillas guardadas */}
+              <div className="space-y-2.5">
+                {modifierTemplates.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[#162A32]">
+                          {tpl.name}
                         </span>
-                      ))}
+                        <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold text-[#103D40]">
+                          {tpl.required ? 'Obligatorio' : 'Opcional'} · Máx. {tpl.maxSelect}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {tpl.options.map((o) => (
+                          <span
+                            key={o.id}
+                            className="rounded-md bg-white px-2 py-0.5 text-xs font-medium text-[#162A32] ring-1 ring-[#DFE5E8] tabular-nums"
+                          >
+                            {o.name}{' '}
+                            {o.priceCents > 0 ? `+${formatMxn(o.priceCents)}` : '(Incluido)'}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTplId(tpl.id);
+                          setTplName(tpl.name);
+                          setTplRequired(Boolean(tpl.required));
+                          setTplMax(String(tpl.maxSelect || 1));
+                          setTplOptions(
+                            tpl.options.length > 0
+                              ? tpl.options.map((o) => ({
+                                  name: o.name,
+                                  price: o.priceCents > 0 ? String(o.priceCents / 100) : '0',
+                                }))
+                              : [{ name: '', price: '' }],
+                          );
+                        }}
+                        className="rounded-lg border border-[#103D40] bg-white px-2.5 py-1.5 text-xs font-bold text-[#103D40] hover:bg-[#EBF4F4]"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteTemplate(tpl.id)}
+                        aria-label={`Eliminar plantilla ${tpl.name}`}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                ))}
+              </div>
+
+              {/* Crear o editar plantilla reutilizable */}
+              <form
+                id="library-template-form"
+                onSubmit={(e) => void handleCreateTemplateFromModal(e)}
+                className="space-y-3 rounded-xl border border-dashed border-[#103D40]/40 bg-[#F6F7F9] p-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#162A32]">
+                    {editingTplId
+                      ? `Editando grupo «${tplName || 'Extras'}»`
+                      : 'Crear nuevo grupo reutilizable'}
+                  </h3>
+                  {editingTplId && (
                     <button
                       type="button"
                       onClick={() => {
-                        setEditingTplId(tpl.id);
-                        setTplName(tpl.name);
-                        setTplRequired(Boolean(tpl.required));
-                        setTplMax(String(tpl.maxSelect || 1));
-                        setTplOptions(
-                          tpl.options.length > 0
-                            ? tpl.options.map((o) => ({
-                                name: o.name,
-                                price: o.priceCents > 0 ? String(o.priceCents / 100) : '0',
-                              }))
-                            : [{ name: '', price: '' }],
-                        );
+                        setEditingTplId(null);
+                        setTplName('');
+                        setTplRequired(false);
+                        setTplMax('3');
+                        setTplOptions([{ name: '', price: '' }]);
                       }}
-                      className="rounded-lg border border-[#103D40] bg-white px-2.5 py-1.5 text-xs font-bold text-[#103D40] hover:bg-[#EBF4F4]"
+                      className="rounded-lg border border-[#DFE5E8] bg-white px-2.5 py-1 text-xs font-bold text-[#48606A]"
                     >
-                      Editar
+                      Cancelar edición
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteTemplate(tpl.id)}
-                      aria-label={`Eliminar plantilla ${tpl.name}`}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-[#48606A]">
+                      Nombre del grupo *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={tplName}
+                      onChange={(e) => setTplName(e.target.value)}
+                      placeholder="Ej. Proteína, Salsas, Toppings..."
+                      className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="tpl-max-input"
+                      className="block text-[11px] font-bold text-[#48606A]"
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                      Cant. Máx.
+                    </label>
+                    <input
+                      id="tpl-max-input"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={tplMax}
+                      onChange={(e) => setTplMax(e.target.value)}
+                      placeholder="Ej. 3"
+                      aria-label="Cant. Máx. de extras permitidos"
+                      className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs font-bold tabular-nums"
+                    />
                   </div>
                 </div>
-              ))}
+
+                <label className="flex items-center gap-2 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={tplRequired}
+                    onChange={(e) => setTplRequired(e.target.checked)}
+                    className="h-4 w-4 accent-[#103D40]"
+                  />
+                  <span>Selección obligatoria</span>
+                </label>
+
+                <div className="space-y-2">
+                  <span className="block text-xs font-bold text-[#48606A]">
+                    Opciones y precios adicionales:
+                  </span>
+                  {tplOptions.map((opt, idx) => (
+                    <div key={idx} className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={opt.name}
+                        onChange={(e) =>
+                          setTplOptions((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, name: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        placeholder="Ej. Camarón, Pulpo, Res..."
+                        className="h-9 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={opt.price}
+                        onChange={(e) =>
+                          setTplOptions((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, price: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        placeholder="+$ MXN"
+                        className="h-9 w-24 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs tabular-nums"
+                      />
+                      {tplOptions.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTplOptions((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label="Quitar fila"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-white"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTplOptions((prev) => [...prev, { name: '', price: '' }])
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#103D40] hover:underline"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Agregar otra opción</span>
+                  </button>
+                </div>
+              </form>
             </div>
 
-            {/* Crear nueva plantilla reutilizable */}
-            <form
-              onSubmit={(e) => void handleCreateTemplateFromModal(e)}
-              className="mt-5 space-y-3 rounded-xl border border-dashed border-[#103D40]/40 bg-[#F6F7F9] p-4"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-[#162A32]">
-                  {editingTplId
-                    ? `Editando grupo «${tplName || 'Extras'}»`
-                    : 'Crear nuevo grupo reutilizable'}
-                </h3>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#DFE5E8] bg-[#F6F7F9] px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setShowLibraryModal(false)}
+                className="min-h-[40px] rounded-xl border border-[#DFE5E8] bg-white px-4 py-2 text-xs font-bold text-[#48606A] hover:bg-[#EEF2F4]"
+              >
+                Cerrar
+              </button>
+              <div className="flex items-center gap-2">
                 {editingTplId && (
                   <button
                     type="button"
@@ -1560,140 +1693,20 @@ export default function ProductosCatalogoPage() {
                       setTplMax('3');
                       setTplOptions([{ name: '', price: '' }]);
                     }}
-                    className="rounded-lg border border-[#DFE5E8] bg-white px-2.5 py-1 text-xs font-bold text-[#48606A]"
+                    className="min-h-[40px] rounded-xl border border-[#DFE5E8] bg-white px-4 py-2 text-xs font-bold text-[#48606A]"
                   >
                     Cancelar edición
                   </button>
                 )}
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-[#48606A]">
-                    Nombre del grupo *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={tplName}
-                    onChange={(e) => setTplName(e.target.value)}
-                    placeholder="Ej. Proteína, Salsas, Toppings..."
-                    className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs font-semibold"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="tpl-max-input"
-                    className="block text-[11px] font-bold text-[#48606A]"
-                  >
-                    Cant. Máx.
-                  </label>
-                  <input
-                    id="tpl-max-input"
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={tplMax}
-                    onChange={(e) => setTplMax(e.target.value)}
-                    placeholder="Ej. 3"
-                    aria-label="Cant. Máx. de extras permitidos"
-                    className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs font-bold tabular-nums"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-xs font-semibold">
-                <input
-                  type="checkbox"
-                  checked={tplRequired}
-                  onChange={(e) => setTplRequired(e.target.checked)}
-                  className="h-4 w-4 accent-[#103D40]"
-                />
-                <span>Selección obligatoria</span>
-              </label>
-
-              <div className="space-y-2">
-                <span className="block text-xs font-bold text-[#48606A]">
-                  Opciones y precios adicionales:
-                </span>
-                {tplOptions.map((opt, idx) => (
-                  <div key={idx} className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={opt.name}
-                      onChange={(e) =>
-                        setTplOptions((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, name: e.target.value } : item,
-                          ),
-                        )
-                      }
-                      placeholder="Ej. Camarón, Pulpo, Res..."
-                      className="h-9 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      value={opt.price}
-                      onChange={(e) =>
-                        setTplOptions((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, price: e.target.value } : item,
-                          ),
-                        )
-                      }
-                      placeholder="+$ MXN"
-                      className="h-9 w-24 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs tabular-nums"
-                    />
-                    {tplOptions.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setTplOptions((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        aria-label="Quitar fila"
-                        className="flex h-9 w-9 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-white"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTplOptions((prev) => [...prev, { name: '', price: '' }])
-                  }
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[#103D40] hover:underline"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Agregar otra opción</span>
-                </button>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-1">
-                {editingTplId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingTplId(null);
-                      setTplName('');
-                      setTplRequired(false);
-                      setTplMax('3');
-                      setTplOptions([{ name: '', price: '' }]);
-                    }}
-                    className="min-h-[42px] rounded-xl border border-[#DFE5E8] bg-white px-4 py-2 text-xs font-bold text-[#48606A]"
-                  >
-                    Cancelar
-                  </button>
-                )}
                 <button
                   type="submit"
-                  className="min-h-[42px] rounded-xl bg-[#BD400D] px-5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+                  form="library-template-form"
+                  className="min-h-[40px] rounded-xl bg-[#BD400D] px-5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
                 >
                   {editingTplId ? 'Guardar cambios del grupo' : 'Guardar en biblioteca'}
                 </button>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       )}
