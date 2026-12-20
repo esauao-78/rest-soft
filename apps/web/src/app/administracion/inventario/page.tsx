@@ -22,6 +22,7 @@ import {
 import {
   INVENTORY_MOVEMENT_LABELS,
   INVENTORY_UNIT_LABELS,
+  computeIngredientLineCostCents,
   convertToBaseUnit,
   formatBaseQuantity,
   formatMxn,
@@ -364,8 +365,7 @@ export default function InventarioRecetasPage() {
       if (l.kind === 'ingredient') {
         const ing = ingredients.find((i) => i.id === l.refId);
         if (!ing) continue;
-        const divisor = ing.baseUnit === 'pza' ? 1 : 1000;
-        raw += Math.round((ing.avgCostPerMajorUnitCents * l.quantityBase) / divisor);
+        raw += computeIngredientLineCostCents(ing, l.quantityBase);
       }
     }
     const yPct = Math.min(100, Math.max(1, sub.yieldPercent || 100));
@@ -411,8 +411,7 @@ export default function InventarioRecetasPage() {
     }
     const ing = ingredients.find((i) => i.id === line.refId);
     if (!ing) return 0;
-    const divisor = ing.baseUnit === 'pza' ? 1 : 1000;
-    return Math.round((ing.avgCostPerMajorUnitCents * baseQty) / divisor);
+    return computeIngredientLineCostCents(ing, baseQty);
   };
 
   const recipeDraftTotalCostCents = (() => {
@@ -446,8 +445,7 @@ export default function InventarioRecetasPage() {
         Number.parseFloat(l.quantityInput) || 0,
         l.unit,
       );
-      const divisor = ing.baseUnit === 'pza' ? 1 : 1000;
-      return sum + Math.round((ing.avgCostPerMajorUnitCents * baseQty) / divisor);
+      return sum + computeIngredientLineCostCents(ing, baseQty);
     }, 0);
     const yPct = Math.min(100, Math.max(1, Number.parseFloat(subYieldPct) || 100));
     return Math.round((raw * 100) / yPct);
