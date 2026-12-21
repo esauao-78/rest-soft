@@ -28,6 +28,8 @@ export * from './cfdi-vault';
 export * from './bank-reconciliation';
 export * from './tax-workpapers';
 export * from './portfolio';
+export * from './v2-modules';
+export * from './v3-accounting-suite';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

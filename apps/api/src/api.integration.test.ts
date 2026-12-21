@@ -4665,4 +4665,119 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(ov.body.totalUnappliedCents).toBe(50000);
     expect(ov.body.unappliedPayments[0].status).toBe('no_aplicado');
   });
+
+  it('V2 pendientes (23-31) y V3 Fases 40 y 44-50: depreciacion $60,000/60=$1,000, arrendado no capitalizable, baja sin depreciar, Anexo 24 y Contador IA', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+    const branchId = (loginRes.body.session?.allowedBranches?.[0]?.id ??
+      loginRes.body.allowedBranches?.[0]?.id ??
+      'br-brisa-mzt') as string;
+
+    // 1. V2 overview + creación rápida de checklist/encuesta/automatización
+    const v2Ov = await request(app.getHttpServer())
+      .get('/api/v1/v2/overview')
+      .query({ branchId })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(v2Ov.body.summaryV2.completedCount).toBe(10);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/v2/whatsapp-notices')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ branchId, recipientName: 'Juan', message: 'Aviso de turno', kind: 'aviso_turno' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/v2/automations')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Alerta stock', trigger: 'stock_bajo', action: 'alerta_gerente' })
+      .expect(201);
+
+    // 2. Fase 40: equipo propio $60,000 sin residual a 60 meses = $1,000/mes una sola vez
+    const ownAsset = await request(app.getHttpServer())
+      .post('/api/v1/accounting/assets')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        code: 'AF-40-1',
+        name: 'Horno de convección',
+        ownership: 'propio',
+        inServiceDate: '2026-01-01',
+        costCents: 6000000,
+        residualValueCents: 0,
+        usefulLifeMonths: 60,
+      })
+      .expect(201);
+    expect(ownAsset.body.asset.capitalized).toBe(true);
+
+    const dep1 = await request(app.getHttpServer())
+      .post(`/api/v1/accounting/assets/${ownAsset.body.asset.id}/depreciate`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ periodLabel: '2026-12' })
+      .expect(201);
+    expect(dep1.body.skipped).toBe(false);
+    expect(dep1.body.asset.accumulatedAccountingDepCents).toBe(100000); // $1,000.00
+
+    // Repetir el mismo mes es idempotente
+    const depDup = await request(app.getHttpServer())
+      .post(`/api/v1/accounting/assets/${ownAsset.body.asset.id}/depreciate`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ periodLabel: '2026-12' })
+      .expect(201);
+    expect(depDup.body.skipped).toBe(true);
+    expect(depDup.body.asset.accumulatedAccountingDepCents).toBe(100000);
+
+    // Baja -> no depreciar después de baja
+    await request(app.getHttpServer())
+      .post(`/api/v1/accounting/assets/${ownAsset.body.asset.id}/dispose`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'baja' })
+      .expect(201);
+    const depAfter = await request(app.getHttpServer())
+      .post(`/api/v1/accounting/assets/${ownAsset.body.asset.id}/depreciate`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ periodLabel: '2027-01' })
+      .expect(201);
+    expect(depAfter.body.skipped).toBe(true);
+
+    // Equipo arrendado no se capitaliza automáticamente
+    const leased = await request(app.getHttpServer())
+      .post('/api/v1/accounting/assets')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        code: 'AF-40-LEASE',
+        name: 'Cafetera arrendada',
+        ownership: 'arrendado',
+        inServiceDate: '2026-01-01',
+        costCents: 3000000,
+        usefulLifeMonths: 36,
+      })
+      .expect(201);
+    expect(leased.body.asset.capitalized).toBe(false);
+    expect(leased.body.asset.costCents).toBe(0);
+
+    // 3. Fases 44-49: Anexo 24 XML, Despachos solo lectura, Contador IA solo lectura, Exportación CONTPAQi
+    const xmlCat = await request(app.getHttpServer())
+      .get('/api/v1/accounting/annex24/xml')
+      .query({ kind: 'catalogo', periodLabel: '2026-12' })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(xmlCat.body.xml).toContain('catalogocuentas:Catalogo');
+
+    const ai = await request(app.getHttpServer())
+      .post('/api/v1/accounting/ai-assistant')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ question: '¿Cuál es mi efectivo?' })
+      .expect(201);
+    expect(ai.body.readOnly).toBe(true);
+
+    const exp = await request(app.getHttpServer())
+      .get('/api/v1/accounting/export-software')
+      .query({ target: 'contpaqi' })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(exp.body.content).toContain('FORMATO=CONTPAQI');
+  });
 });

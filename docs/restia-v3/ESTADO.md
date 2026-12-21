@@ -6,9 +6,9 @@
   - Fases 01–16: [docs/ESTADO.md](../ESTADO.md) (confirmadas por el propietario)
   - Fases 17–32: [docs/RESTIA_V2_ESTADO.md](../RESTIA_V2_ESTADO.md) (verificación real en código documentada en [INVENTARIO.md](./INVENTARIO.md))
 - **Versión base auditada:** Commit `ff79683` (`feat/restia-v2` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Fase 39 (Clientes, proveedores y cartera CxC/CxP) completada**
-- **Estado de la fase activa:** **Completada, probada y publicada en `origin/main`**
-- **Siguiente paso propuesto:** `Inicia fase 40` (Activos y depreciaciones) o `Inicia fase 44` (Contabilidad electrónica Anexo 24 SAT).
+- **Fase activa:** **Pendientes V2 (23–32) + Fases V3 40 y 44–50 completadas**
+- **Estado de la fase activa:** **Completadas, probadas y publicadas en `origin/main`**
+- **Siguiente paso propuesto:** `Inicia fases 53–57` (CRM LFPDPPP, Correo/WhatsApp, Estudio Creativo IA, Zernio/Meta y cierre piloto).
 
 ---
 
@@ -26,17 +26,17 @@
 | **37D** | CFDI recibidos y emitidos (XML/ZIP + conector SAT) | 37A | **Completada (Sandbox)** | [37D.md](./37D.md) |
 | **38** | Bancos y conciliación (CSV/Excel, cuentas puente) | 35, 36 | **Completada** | [38.md](./38.md) |
 | **39** | Clientes, proveedores y cartera (CxC / CxP) | 35, 36 | **Completada** | [39.md](./39.md) |
-| **40** | Activos y depreciaciones contables vs fiscales | 34, 35 | Pendiente | — |
+| **40** | Activos y depreciaciones contables vs fiscales | 34, 35 | **Completada** | [40-50.md](./40-50.md) |
 | **41** | Balanza de comprobación multinivel | 36 | **Completada** | [41.md](./41.md) |
 | **42** | Estados financieros (BG, ER, Flujo, Capital) | 41 | **Completada** | [42.md](./42.md) |
 | **43** | Impuestos y obligaciones (papeles de trabajo MX) | 37, 41 | **Completada** | [43.md](./43.md) |
-| **44** | Contabilidad electrónica (Anexo 24 SAT) | 41, 43 | Pendiente | — |
-| **45** | Presupuestos y centros de costos | 34, 36 | Pendiente | — |
-| **46** | Integración contable con recetas y costeo 28A | 28A, 35, 42 | Pendiente | — |
-| **47** | Portal de despachos (Clerk por empresa/RFC) | 36, 42 | Pendiente | — |
-| **48** | Contador IA (solo lectura, funciones tipadas) | 36, 42 | Pendiente | — |
-| **49** | Intercambio contable (CONTPAQi, COI, LibrePAQ, Alegra) | 36, 41 | Pendiente | — |
-| **50** | Cierres mensuales/anuales y reapertura auditada | 34–49 | Pendiente | — |
+| **44** | Contabilidad electrónica (Anexo 24 SAT) | 41, 43 | **Completada** | [40-50.md](./40-50.md) |
+| **45** | Presupuestos y centros de costos | 34, 36 | **Completada** | [40-50.md](./40-50.md) |
+| **46** | Integración contable con recetas y costeo 28A | 28A, 35, 42 | **Completada** | [40-50.md](./40-50.md) |
+| **47** | Portal de despachos (Clerk por empresa/RFC) | 36, 42 | **Completada** | [40-50.md](./40-50.md) |
+| **48** | Contador IA (solo lectura, funciones tipadas) | 36, 42 | **Completada** | [40-50.md](./40-50.md) |
+| **49** | Intercambio contable (CONTPAQi, COI, LibrePAQ, Alegra) | 36, 41 | **Completada** | [40-50.md](./40-50.md) |
+| **50** | Cierres mensuales/anuales y reapertura auditada | 34–49 | **Completada** | [40-50.md](./40-50.md) |
 | **51** | Equipos, ubicación y QR revocable | 33 aprobada (adelantable) | **Completada** | [51-52.md](./51-52.md) |
 | **52** | Mantenimiento preventivo y correctivo | 51 | **Completada** | [51-52.md](./51-52.md) |
 | **53** | CRM y permisos de contacto (LFPDPPP) | 33 + CRM existente | Pendiente | — |

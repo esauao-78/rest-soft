@@ -1,5 +1,10 @@
 import type {
   AccountNature,
+  AccountingExportTarget,
+  AccountingSuiteOverviewResponse,
+  BudgetLineRecord,
+  ExternalFirmGrant,
+  FixedAssetRecord,
   AccountType,
   AccountingAccount,
   AccountingBooksResponse,
@@ -3784,6 +3789,85 @@ export const apiClient = {
     return apiFetch<{ requestId: string; payment: PortfolioUnappliedPayment }>(
       '/accounting/portfolio/unapplied-payments',
       { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  // ---------- Fases V3 40 y 44-50 · Activos y suite contable ----------
+
+  getAccountingSuiteOverview(entityId?: string) {
+    const qs = entityId ? `?entityId=${encodeURIComponent(entityId)}` : '';
+    return apiFetch<AccountingSuiteOverviewResponse>(`/accounting/suite/overview${qs}`);
+  },
+
+  createFixedAsset(payload: {
+    code: string;
+    name: string;
+    ownership: 'propio' | 'arrendado';
+    inServiceDate: string;
+    costCents: number;
+    residualValueCents?: number;
+    usefulLifeMonths: number;
+  }) {
+    return apiFetch<{ requestId: string; asset: FixedAssetRecord }>(
+      '/accounting/assets',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  depreciateFixedAsset(assetId: string, periodLabel: string) {
+    return apiFetch<{ requestId: string; asset: FixedAssetRecord; skipped: boolean; reason?: string }>(
+      `/accounting/assets/${encodeURIComponent(assetId)}/depreciate`,
+      { method: 'POST', body: JSON.stringify({ periodLabel }) },
+    );
+  },
+
+  disposeFixedAsset(assetId: string, status: 'baja' | 'vendido' = 'baja') {
+    return apiFetch<{ requestId: string; asset: FixedAssetRecord }>(
+      `/accounting/assets/${encodeURIComponent(assetId)}/dispose`,
+      { method: 'POST', body: JSON.stringify({ status }) },
+    );
+  },
+
+  exportAnnex24Xml(kind: 'catalogo' | 'balanza' | 'polizas', entityId?: string, periodLabel = '2026-12') {
+    const sp = new URLSearchParams({ kind, periodLabel });
+    if (entityId) sp.set('entityId', entityId);
+    return apiFetch<{ requestId: string; fileName: string; xml: string }>(
+      `/accounting/annex24/xml?${sp.toString()}`,
+    );
+  },
+
+  upsertAccountingBudget(payload: {
+    costCenterCode: string;
+    periodLabel: string;
+    accountCode: string;
+    budgetedCents: number;
+    actualCents?: number;
+  }) {
+    return apiFetch<{ requestId: string; budget: BudgetLineRecord }>(
+      '/accounting/budgets',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  grantAccountingFirmAccess(payload: { firmName: string; contactEmail: string; entityRfc: string }) {
+    return apiFetch<{ requestId: string; grant: ExternalFirmGrant }>(
+      '/accounting/firms',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  askAccountingAiReadOnly(question: string, entityId?: string) {
+    return apiFetch<{ requestId: string; readOnly: true; answer: string; metrics: Record<string, number> }>(
+      '/accounting/ai-assistant',
+      { method: 'POST', body: JSON.stringify({ question, entityId }) },
+    );
+  },
+
+  exportAccountingSoftware(target: AccountingExportTarget, entityId?: string) {
+    const sp = new URLSearchParams({ target });
+    if (entityId) sp.set('entityId', entityId);
+    return apiFetch<{ requestId: string; target: AccountingExportTarget; fileName: string; content: string }>(
+      `/accounting/export-software?${sp.toString()}`,
     );
   },
 

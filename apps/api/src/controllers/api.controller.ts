@@ -156,6 +156,9 @@ import {
   type CreatePortfolioDocumentInput,
   type RegisterUnappliedPaymentInput,
 } from '../accounting/portfolio.service';
+import { V2ModulesService } from '../v2/v2-modules.service';
+import { FixedAssetsService, type CreateFixedAssetInput } from '../accounting/fixed-assets.service';
+import { AccountingSuiteV3Service } from '../accounting/accounting-suite-v3.service';
 import {
   FiscalCycleService,
   type CreateCreditNoteInput,
@@ -255,6 +258,9 @@ export class ApiController {
     @Inject(BankReconciliationService) private readonly bankRecon: BankReconciliationService,
     @Inject(TaxWorkpapersService) private readonly taxWorkpapers: TaxWorkpapersService,
     @Inject(PortfolioService) private readonly portfolio: PortfolioService,
+    @Inject(V2ModulesService) private readonly v2Modules: V2ModulesService,
+    @Inject(FixedAssetsService) private readonly fixedAssets: FixedAssetsService,
+    @Inject(AccountingSuiteV3Service) private readonly accountingSuite: AccountingSuiteV3Service,
     @Inject(FiscalCycleService) private readonly fiscalCycle: FiscalCycleService,
     @Inject(CfdiVaultService) private readonly cfdiVault: CfdiVaultService,
     @Inject(OpsService) private readonly ops: OpsService,
@@ -5050,5 +5056,185 @@ export class ApiController {
       requestId: req.requestId ?? 'req-port-unapp',
       ...this.portfolio.registerUnappliedPayment(session, body),
     };
+  }
+
+  // ── Módulos V2 pendientes (23-27, 28B, 29-32) ────────────────────────────
+
+  @Get('v2/overview')
+  getV2Overview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.v2Modules.getOverview(session, branchId, req.requestId ?? 'req-v2-ov');
+  }
+
+  @Post('v2/whatsapp-notices')
+  createV2WhatsappNotice(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { branchId: string; recipientName: string; message: string; kind: 'comunicado' | 'aviso_turno' | 'solicitud_permiso' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-v2-wa', ...this.v2Modules.createWhatsappNotice(session, body) };
+  }
+
+  @Post('v2/candidates')
+  createV2Candidate(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { branchId: string; fullName: string; position: string; score?: number | null },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-v2-cand', ...this.v2Modules.createCandidate(session, body) };
+  }
+
+  @Post('v2/checklists')
+  createV2Checklist(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { branchId: string; shift: 'apertura' | 'intermedio' | 'cierre'; title: string; labels: string[] },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-v2-chk', ...this.v2Modules.createChecklist(session, body) };
+  }
+
+  @Post('v2/checklists/:checklistId/items/:itemId/toggle')
+  toggleV2ChecklistItem(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('checklistId') checklistId: string,
+    @Param('itemId') itemId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-v2-chkt', ...this.v2Modules.toggleChecklistItem(session, checklistId, itemId) };
+  }
+
+  @Post('v2/purchase-orders')
+  createV2PurchaseOrder(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { branchId: string; supplierName: string; items: Array<{ description: string; qtyOrdered: number; unitCostCents: number }> },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-v2-po', ...this.v2Modules.createPurchaseOrder(session, body) };
+  }
+
+  @Post('v2/surveys')
+  createV2Survey(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { branchId: string; guestName: string; score: number; comment: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-v2-nps', ...this.v2Modules.createSurvey(session, body) };
+  }
+
+  @Post('v2/automations')
+  createV2Automation(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { name: string; trigger: 'stock_bajo' | 'retraso_kds' | 'cumpleanos_cliente'; action: 'alerta_gerente' | 'whatsapp_sandbox' | 'cupon_lealtad' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-v2-aut', ...this.v2Modules.createAutomation(session, body) };
+  }
+
+  // ── Fases V3 40 y 44-50 · Activos y suite contable completa ──────────────
+
+  @Get('accounting/suite/overview')
+  getAccountingSuiteOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('entityId') entityId: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.accountingSuite.getOverview(session, entityId, req.requestId ?? 'req-suite-ov');
+  }
+
+  @Post('accounting/assets')
+  createFixedAsset(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: CreateFixedAssetInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-fa-add', ...this.fixedAssets.createAsset(session, body) };
+  }
+
+  @Post('accounting/assets/:assetId/depreciate')
+  depreciateFixedAsset(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('assetId') assetId: string,
+    @Body() body: { periodLabel: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-fa-dep', ...this.fixedAssets.runMonthlyDepreciation(session, assetId, body.periodLabel) };
+  }
+
+  @Post('accounting/assets/:assetId/dispose')
+  disposeFixedAsset(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('assetId') assetId: string,
+    @Body() body: { status?: 'baja' | 'vendido' },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-fa-dis', ...this.fixedAssets.disposeAsset(session, assetId, body?.status ?? 'baja') };
+  }
+
+  @Get('accounting/annex24/xml')
+  exportAnnex24Xml(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('kind') kind: 'catalogo' | 'balanza' | 'polizas' = 'catalogo',
+    @Query('entityId') entityId: string | undefined,
+    @Query('periodLabel') periodLabel: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-a24', ...this.accountingSuite.exportAnnex24Xml(session, kind, entityId, periodLabel) };
+  }
+
+  @Post('accounting/budgets')
+  upsertAccountingBudget(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { costCenterCode: string; periodLabel: string; accountCode: string; budgetedCents: number; actualCents?: number },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-bdg', ...this.accountingSuite.upsertBudget(session, body) };
+  }
+
+  @Post('accounting/firms')
+  grantAccountingFirmAccess(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { firmName: string; contactEmail: string; entityRfc: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-firm', ...this.accountingSuite.grantFirmAccess(session, body) };
+  }
+
+  @Post('accounting/ai-assistant')
+  askAccountingAiReadOnly(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { question: string; entityId?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-ai-acc', ...this.accountingSuite.askReadOnlyAccountant(session, body.question, body.entityId) };
+  }
+
+  @Get('accounting/export-software')
+  exportAccountingSoftware(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('target') target: 'contpaqi' | 'coi' | 'librepaq' | 'alegra' = 'contpaqi',
+    @Query('entityId') entityId: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return { requestId: req.requestId ?? 'req-exp-sw', ...this.accountingSuite.exportForExternalSoftware(session, target, entityId) };
   }
 }

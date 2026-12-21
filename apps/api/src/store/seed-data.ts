@@ -21,8 +21,17 @@ import type {
   CostingBudgetRecord,
   SatDownloadBatchRequest,
   SatDownloadConnectorConfig,
+  BudgetLineRecord,
+  ExternalFirmGrant,
+  FixedAssetRecord,
   PortfolioAccountDocument,
   PortfolioUnappliedPayment,
+  V2AutomationRule,
+  V2CandidateRecord,
+  V2ChecklistTemplate,
+  V2HrWhatsappNotice,
+  V2PurchaseOrderRecord,
+  V2ReputationSurvey,
   TaxRuleConfig,
   TaxWorkpaperRecord,
   CustomerRecord,
@@ -256,6 +265,15 @@ export interface PersistedTenantDatabase {
   taxWorkpapersByOrg?: Record<string, TaxWorkpaperRecord[]>;
   portfolioDocumentsByOrg?: Record<string, PortfolioAccountDocument[]>;
   portfolioUnappliedByOrg?: Record<string, PortfolioUnappliedPayment[]>;
+  v2WhatsappNoticesByOrg?: Record<string, V2HrWhatsappNotice[]>;
+  v2CandidatesByOrg?: Record<string, V2CandidateRecord[]>;
+  v2ChecklistsByOrg?: Record<string, V2ChecklistTemplate[]>;
+  v2PurchaseOrdersByOrg?: Record<string, V2PurchaseOrderRecord[]>;
+  v2SurveysByOrg?: Record<string, V2ReputationSurvey[]>;
+  v2AutomationsByOrg?: Record<string, V2AutomationRule[]>;
+  fixedAssetsByOrg?: Record<string, FixedAssetRecord[]>;
+  accountingBudgetsByOrg?: Record<string, BudgetLineRecord[]>;
+  accountingFirmGrantsByOrg?: Record<string, ExternalFirmGrant[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

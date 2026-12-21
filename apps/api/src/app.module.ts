@@ -3,6 +3,9 @@ import { AccountingService } from './accounting/accounting.service';
 import { BankReconciliationService } from './accounting/bank-reconciliation.service';
 import { TaxWorkpapersService } from './accounting/tax-workpapers.service';
 import { PortfolioService } from './accounting/portfolio.service';
+import { V2ModulesService } from './v2/v2-modules.service';
+import { FixedAssetsService } from './accounting/fixed-assets.service';
+import { AccountingSuiteV3Service } from './accounting/accounting-suite-v3.service';
 import { AiWhatsappService } from './ai/ai-whatsapp.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
@@ -62,6 +65,9 @@ import { TenantStoreService } from './store/tenant-store.service';
     BankReconciliationService,
     TaxWorkpapersService,
     PortfolioService,
+    V2ModulesService,
+    FixedAssetsService,
+    AccountingSuiteV3Service,
     OpsService,
     PilotService,
   ],
