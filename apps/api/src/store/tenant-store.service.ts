@@ -175,6 +175,9 @@ export class TenantStoreService {
             fiscalCancellationWorkflowsByOrg: parsed.fiscalCancellationWorkflowsByOrg ?? {},
             fiscalGlobalCorrectionsByOrg: parsed.fiscalGlobalCorrectionsByOrg ?? {},
             fiscalPayrollStampsByOrg: parsed.fiscalPayrollStampsByOrg ?? {},
+            cfdiVaultRecordsByOrg: parsed.cfdiVaultRecordsByOrg ?? {},
+            satDownloadConfigsByOrg: parsed.satDownloadConfigsByOrg ?? {},
+            satDownloadRequestsByOrg: parsed.satDownloadRequestsByOrg ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

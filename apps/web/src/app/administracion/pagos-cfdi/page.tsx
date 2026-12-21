@@ -41,8 +41,9 @@ import {
 } from '@/lib/api-client';
 import { FacturamaCsdPanel } from '@/components/fiscal/FacturamaCsdPanel';
 import { FiscalCyclePanel } from '@/components/fiscal/FiscalCyclePanel';
+import { CfdiVaultPanel } from '@/components/fiscal/CfdiVaultPanel';
 
-type TabKey = 'mercadopago' | 'cfdi' | 'global' | 'fiscal_saas' | 'ciclo_timbres';
+type TabKey = 'mercadopago' | 'cfdi' | 'global' | 'fiscal_saas' | 'ciclo_timbres' | 'boveda_cfdi';
 
 interface OrderOption {
   id: string;
@@ -513,6 +514,7 @@ export default function PagosCfdiPage() {
               { id: 'global', label: 'Factura Global', icon: Globe },
               { id: 'fiscal_saas', label: 'Fiscal, CSD y Facturas SaaS', icon: ShieldCheck },
               { id: 'ciclo_timbres', label: 'Ciclo fiscal y timbres', icon: FileCode2 },
+              { id: 'boveda_cfdi', label: 'Bóveda CFDI (XML)', icon: FileText },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -1502,6 +1504,12 @@ export default function PagosCfdiPage() {
         {activeTab === 'ciclo_timbres' && branchId && (
           <div className="space-y-4">
             <FiscalCyclePanel branchId={branchId} />
+          </div>
+        )}
+
+        {activeTab === 'boveda_cfdi' && branchId && (
+          <div className="space-y-4">
+            <CfdiVaultPanel branchId={branchId} />
           </div>
         )}
       </main>

@@ -23,6 +23,7 @@ import { PilotService } from './pilot/pilot.service';
 import { PaymentsCfdiService } from './payments-cfdi/payments-cfdi.service';
 import { FacturamaCsdService } from './payments-cfdi/facturama-csd.service';
 import { FiscalCycleService } from './payments-cfdi/fiscal-cycle.service';
+import { CfdiVaultService } from './payments-cfdi/cfdi-vault.service';
 import { PrintingService } from './printing/printing.service';
 import { SaasBillingService } from './saas/saas-billing.service';
 import { TenantStoreService } from './store/tenant-store.service';
@@ -53,6 +54,7 @@ import { TenantStoreService } from './store/tenant-store.service';
     EquipmentService,
     FacturamaCsdService,
     FiscalCycleService,
+    CfdiVaultService,
     AccountingService,
     OpsService,
     PilotService,

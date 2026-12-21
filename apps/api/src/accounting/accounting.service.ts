@@ -29,6 +29,8 @@ import type {
   OpeningBalanceLine,
   OpeningBalanceValidationResult,
   SessionContext,
+  TrialBalanceResponse,
+  TrialBalanceRow,
 } from '@mesa-norte/contracts';
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
@@ -1320,6 +1322,214 @@ export class AccountingService {
     return {
       fileName: `libro-diario-${books.entityRfc}.csv`,
       csv: [header, ...rows].join('\n'),
+    };
+  }
+
+  // ── Fase 41 · Balanza de comprobación multinivel (sin duplicar padres) ───
+
+  getTrialBalance(
+    session: SessionContext,
+    filter: { entityId?: string; dateFrom?: string; dateTo?: string } = {},
+    requestId = 'req-acc-tb',
+  ): TrialBalanceResponse {
+    this.assertAccess(session);
+    const orgId = session.organization.id;
+    const entity = this.resolveEntity(session, filter.entityId);
+    this.ensureEntityBootstrapped(session, entity.id, 2026);
+
+    const { accounts } = this.ensureCollections(orgId);
+    const { entries } = this.ensureJournalCollections(orgId);
+
+    const entityAccounts = accounts
+      .filter((a) => a.entityId === entity.id)
+      .sort((a, b) => a.code.localeCompare(b.code));
+
+    let draftsExcludedCount = 0;
+    const postedLinesByAccount = new Map<string, { debit: number; credit: number }>();
+
+    for (const entry of entries) {
+      if (entry.entityId !== entity.id) continue;
+      if (entry.status === 'borrador') {
+        draftsExcludedCount += 1;
+        continue;
+      }
+      if (filter.dateFrom && entry.entryDate < filter.dateFrom) continue;
+      if (filter.dateTo && entry.entryDate > filter.dateTo) continue;
+
+      for (const line of entry.lines) {
+        const cur = postedLinesByAccount.get(line.accountCode) ?? { debit: 0, credit: 0 };
+        cur.debit += line.debitCents;
+        cur.credit += line.creditCents;
+        postedLinesByAccount.set(line.accountCode, cur);
+      }
+    }
+
+    // 1. Calcular saldos únicamente en cuentas afectables (hojas)
+    const leafMap = new Map<
+      string,
+      {
+        openD: number;
+        openC: number;
+        movD: number;
+        movC: number;
+      }
+    >();
+
+    for (const acct of entityAccounts) {
+      if (!acct.isPostable) continue;
+      const mov = postedLinesByAccount.get(acct.code) ?? { debit: 0, credit: 0 };
+      leafMap.set(acct.code, {
+        openD: acct.openingDebitCents,
+        openC: acct.openingCreditCents,
+        movD: mov.debit,
+        movC: mov.credit,
+      });
+    }
+
+    // 2. Construir filas (las cuentas padre agregan sus hijas para vista jerárquica, sin duplicar totales)
+    const rows: TrialBalanceRow[] = entityAccounts
+      .map((acct) => {
+        let openD = 0;
+        let openC = 0;
+        let movD = 0;
+        let movC = 0;
+
+        if (acct.isPostable) {
+          const leaf = leafMap.get(acct.code);
+          if (leaf) {
+            openD = leaf.openD;
+            openC = leaf.openC;
+            movD = leaf.movD;
+            movC = leaf.movC;
+          }
+        } else {
+          // Roll-up de subcuentas hijas que inician con `<code.>`
+          const prefix = `${acct.code}.`;
+          for (const [childCode, vals] of leafMap.entries()) {
+            if (childCode.startsWith(prefix)) {
+              openD += vals.openD;
+              openC += vals.openC;
+              movD += vals.movD;
+              movC += vals.movC;
+            }
+          }
+        }
+
+        const totalD = openD + movD;
+        const totalC = openC + movC;
+        const endingDebitCents = totalD >= totalC ? totalD - totalC : 0;
+        const endingCreditCents = totalC > totalD ? totalC - totalD : 0;
+        const openingNetCents = acct.nature === 'deudora' ? openD - openC : openC - openD;
+        const endingNetCents = acct.nature === 'deudora' ? totalD - totalC : totalC - totalD;
+        const anomalyInvertedNature = endingNetCents < 0;
+
+        return {
+          accountCode: acct.code,
+          accountName: acct.name,
+          parentCode: acct.parentCode,
+          level: acct.level,
+          type: acct.type,
+          nature: acct.nature,
+          isPostable: acct.isPostable,
+          openingDebitCents: openD,
+          openingCreditCents: openC,
+          openingNetCents,
+          periodDebitCents: movD,
+          periodCreditCents: movC,
+          endingDebitCents,
+          endingCreditCents,
+          endingNetCents,
+          anomalyInvertedNature,
+          includedInGrandTotal: acct.isPostable,
+        };
+      })
+      .filter(
+        (r) =>
+          r.openingDebitCents !== 0 ||
+          r.openingCreditCents !== 0 ||
+          r.periodDebitCents !== 0 ||
+          r.periodCreditCents !== 0,
+      );
+
+    // 3. Totales globales solo desde hojas afectables (jamás sumar padres dos veces)
+    let openingDebitCents = 0;
+    let openingCreditCents = 0;
+    let periodDebitCents = 0;
+    let periodCreditCents = 0;
+    let endingDebitCents = 0;
+    let endingCreditCents = 0;
+    let anomaliesCount = 0;
+
+    for (const r of rows) {
+      if (!r.includedInGrandTotal) continue;
+      openingDebitCents += r.openingDebitCents;
+      openingCreditCents += r.openingCreditCents;
+      periodDebitCents += r.periodDebitCents;
+      periodCreditCents += r.periodCreditCents;
+      endingDebitCents += r.endingDebitCents;
+      endingCreditCents += r.endingCreditCents;
+      if (r.anomalyInvertedNature) anomaliesCount += 1;
+    }
+
+    return {
+      requestId,
+      entityId: entity.id,
+      entityRfc: entity.rfc,
+      dateFrom: filter.dateFrom ?? null,
+      dateTo: filter.dateTo ?? null,
+      rows,
+      totals: {
+        openingDebitCents,
+        openingCreditCents,
+        periodDebitCents,
+        periodCreditCents,
+        endingDebitCents,
+        endingCreditCents,
+        isOpeningBalanced: openingDebitCents === openingCreditCents,
+        isMovementsBalanced: periodDebitCents === periodCreditCents,
+        isEndingBalanced: endingDebitCents === endingCreditCents,
+        draftsExcludedCount,
+        anomaliesCount,
+      },
+    };
+  }
+
+  exportTrialBalanceCsv(
+    session: SessionContext,
+    filter: { entityId?: string; dateFrom?: string; dateTo?: string } = {},
+  ): { fileName: string; csv: string } {
+    const tb = this.getTrialBalance(session, filter);
+    const header = [
+      'Nivel',
+      'Codigo',
+      'Cuenta',
+      'Naturaleza',
+      'Afectable',
+      'SaldoInicialDeudor',
+      'SaldoInicialAcreedor',
+      'Cargos',
+      'Abonos',
+      'SaldoFinalDeudor',
+      'SaldoFinalAcreedor',
+    ].join(',');
+    const lines = tb.rows.map((r) =>
+      [
+        r.level,
+        sanitizeCsvCell(r.accountCode),
+        sanitizeCsvCell(r.accountName),
+        r.nature,
+        r.isPostable ? 'SI' : 'NO',
+        (r.openingDebitCents / 100).toFixed(2),
+        (r.openingCreditCents / 100).toFixed(2),
+        (r.periodDebitCents / 100).toFixed(2),
+        (r.periodCreditCents / 100).toFixed(2),
+        (r.endingDebitCents / 100).toFixed(2),
+        (r.endingCreditCents / 100).toFixed(2),
+      ].join(','),
+    );
+    return {
+      fileName: `balanza-comprobacion-${tb.entityRfc}.csv`,
+      csv: [header, ...lines].join('\n'),
     };
   }
 }

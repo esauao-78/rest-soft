@@ -248,3 +248,49 @@ export interface AccountingBooksResponse {
     pendingExcludedCount: number;
   };
 }
+
+// ── Fase 41 · Balanza de comprobación multinivel ────────────────────────────
+
+export interface TrialBalanceRow {
+  accountCode: string;
+  accountName: string;
+  parentCode: string | null;
+  level: number;
+  type: AccountType;
+  nature: AccountNature;
+  isPostable: boolean;
+  openingDebitCents: number;
+  openingCreditCents: number;
+  openingNetCents: number;
+  periodDebitCents: number;
+  periodCreditCents: number;
+  endingDebitCents: number;
+  endingCreditCents: number;
+  endingNetCents: number;
+  /** Detecta saldo contrario a la naturaleza normal de la cuenta */
+  anomalyInvertedNature: boolean;
+  /** Solo las filas afectables (isPostable = true) se suman en los totales globales */
+  includedInGrandTotal: boolean;
+}
+
+export interface TrialBalanceResponse {
+  requestId: string;
+  entityId: string;
+  entityRfc: string;
+  dateFrom: string | null;
+  dateTo: string | null;
+  rows: TrialBalanceRow[];
+  totals: {
+    openingDebitCents: number;
+    openingCreditCents: number;
+    periodDebitCents: number;
+    periodCreditCents: number;
+    endingDebitCents: number;
+    endingCreditCents: number;
+    isOpeningBalanced: boolean;
+    isMovementsBalanced: boolean;
+    isEndingBalanced: boolean;
+    draftsExcludedCount: number;
+    anomaliesCount: number;
+  };
+}

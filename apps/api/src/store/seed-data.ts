@@ -15,7 +15,10 @@ import type {
   CashSession,
   CatalogCategory,
   CatalogProduct,
+  CfdiVaultRecord,
   CostingBudgetRecord,
+  SatDownloadBatchRequest,
+  SatDownloadConnectorConfig,
   CustomerRecord,
   DeliveryAssignmentRecord,
   DemoCoupon,
@@ -238,6 +241,9 @@ export interface PersistedTenantDatabase {
   fiscalCancellationWorkflowsByOrg?: Record<string, FiscalCancellationWorkflow[]>;
   fiscalGlobalCorrectionsByOrg?: Record<string, GlobalTicketCorrectionRequest[]>;
   fiscalPayrollStampsByOrg?: Record<string, PayrollStampRecord[]>;
+  cfdiVaultRecordsByOrg?: Record<string, CfdiVaultRecord[]>;
+  satDownloadConfigsByOrg?: Record<string, SatDownloadConnectorConfig[]>;
+  satDownloadRequestsByOrg?: Record<string, SatDownloadBatchRequest[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

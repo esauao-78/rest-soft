@@ -51,7 +51,11 @@ import type {
   ExpenseCategory,
   ExpenseRecord,
   ExternalDeliveryConnectorState,
+  CfdiVaultOverviewResponse,
+  CfdiVaultRecord,
   CreditNoteRecord,
+  SatDownloadBatchRequest,
+  SatDownloadConnectorConfig,
   FacturamaCsdUploadResponse,
   FinancePeriodFilter,
   FiscalCancellationWorkflow,
@@ -64,6 +68,7 @@ import type {
   PayrollStampRecord,
   StampLedgerEntry,
   StampPoolAccount,
+  TrialBalanceResponse,
   FloorState,
   GlobalPaymentGatewayConfig,
   HrAttendanceAdjustment,
@@ -3581,6 +3586,28 @@ export const apiClient = {
     );
   },
 
+  // ---------- Fase 41 · Balanza de comprobación multinivel ----------
+
+  getTrialBalance(params: { entityId?: string; dateFrom?: string; dateTo?: string } = {}) {
+    const sp = new URLSearchParams();
+    if (params.entityId) sp.set('entityId', params.entityId);
+    if (params.dateFrom) sp.set('dateFrom', params.dateFrom);
+    if (params.dateTo) sp.set('dateTo', params.dateTo);
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    return apiFetch<TrialBalanceResponse>(`/accounting/trial-balance${qs}`);
+  },
+
+  exportTrialBalanceCsv(params: { entityId?: string; dateFrom?: string; dateTo?: string } = {}) {
+    const sp = new URLSearchParams();
+    if (params.entityId) sp.set('entityId', params.entityId);
+    if (params.dateFrom) sp.set('dateFrom', params.dateFrom);
+    if (params.dateTo) sp.set('dateTo', params.dateTo);
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    return apiFetch<{ requestId: string; fileName: string; csv: string }>(
+      `/accounting/trial-balance/export-csv${qs}`,
+    );
+  },
+
   // ---------- Fase 37C · Ciclo fiscal avanzado, nómina y timbres ----------
 
   getFiscalCycleOverview(branchId: string, entityRfc?: string) {
@@ -3695,6 +3722,73 @@ export const apiClient = {
   }) {
     return apiFetch<{ requestId: string; payrollStamp: PayrollStampRecord; pool: StampPoolAccount }>(
       '/fiscal/cycle/payroll-stamps',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  // ---------- Fase 37D · Bóveda CFDI (XML/ZIP) y conector SAT ------------
+
+  getCfdiVaultOverview(branchId: string, entityRfc?: string) {
+    const sp = new URLSearchParams({ branchId });
+    if (entityRfc) sp.set('entityRfc', entityRfc);
+    return apiFetch<CfdiVaultOverviewResponse>(`/fiscal/vault/overview?${sp.toString()}`);
+  },
+
+  importCfdiVaultXml(payload: {
+    branchId: string;
+    entityRfc?: string;
+    xmlContent: string;
+    reportedSatStatus?: 'vigente' | 'cancelado' | 'desconocido';
+    matchedPurchaseRef?: string | null;
+    expenseCategory?: string;
+  }) {
+    return apiFetch<{ requestId: string; record: CfdiVaultRecord; deduplicated: boolean }>(
+      '/fiscal/vault/import-xml',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  registerMissingCfdiXml(payload: {
+    branchId: string;
+    uuid: string;
+    issuerRfc: string;
+    issuerName: string;
+    totalCents: number;
+    issueDate: string;
+    notes?: string;
+  }) {
+    return apiFetch<{ requestId: string; record: CfdiVaultRecord }>(
+      '/fiscal/vault/missing-xml',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  approveCfdiVaultRecord(recordId: string, notes?: string) {
+    return apiFetch<{ requestId: string; record: CfdiVaultRecord }>(
+      `/fiscal/vault/${encodeURIComponent(recordId)}/approve`,
+      { method: 'POST', body: JSON.stringify({ notes }) },
+    );
+  },
+
+  configureSatDownloadConnector(payload: {
+    branchId: string;
+    consentGranted: boolean;
+    hasSeparateDownloadCredentials?: boolean;
+  }) {
+    return apiFetch<{ requestId: string; satConnector: SatDownloadConnectorConfig }>(
+      '/fiscal/vault/sat-connector',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createSatDownloadBatchRequest(payload: {
+    branchId: string;
+    dateFrom: string;
+    dateTo: string;
+    direction: 'recibido' | 'emitido';
+  }) {
+    return apiFetch<{ requestId: string; request: SatDownloadBatchRequest }>(
+      '/fiscal/vault/sat-requests',
       { method: 'POST', body: JSON.stringify(payload) },
     );
   },

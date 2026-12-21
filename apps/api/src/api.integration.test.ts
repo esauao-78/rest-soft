@@ -4207,4 +4207,189 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(ov.body.stampPool.reserved).toBe(1);
     expect(ov.body.stampPool.consumed).toBe(3);
   });
+
+  it('Fase 37D · Bóveda CFDI XML: bloquea XXE, deduplica XML repetido, detecta ajeno, cancelado, compra previa y faltante', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+    const branchId = (loginRes.body.session?.allowedBranches?.[0]?.id ??
+      loginRes.body.allowedBranches?.[0]?.id ??
+      'br-brisa-mzt') as string;
+    const entityRfc = 'BDP200101AAA';
+
+    const buildXml = (uuid: string, issuerRfc: string, recipientRfc: string, total = '1160.00') =>
+      `<?xml version="1.0" encoding="UTF-8"?>` +
+      `<cfdi:Comprobante Version="4.0" TipoDeComprobante="I" Fecha="2026-12-20T12:00:00" SubTotal="1000.00" Total="${total}">` +
+      `<cfdi:Emisor Rfc="${issuerRfc}" Nombre="PROVEEDOR SA"/>` +
+      `<cfdi:Receptor Rfc="${recipientRfc}" Nombre="BRISA DEL PUERTO"/>` +
+      `<cfdi:Impuestos TotalImpuestosTrasladados="160.00"/>` +
+      `<cfdi:Complemento><tfd:TimbreFiscalDigital UUID="${uuid}"/></cfdi:Complemento>` +
+      `</cfdi:Comprobante>`;
+
+    // 1. Bloqueo XXE
+    await request(app.getHttpServer())
+      .post('/api/v1/fiscal/vault/import-xml')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId,
+        entityRfc,
+        xmlContent: '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><cfdi:Comprobante/>',
+      })
+      .expect(400);
+
+    // 2. XML válido y repetido (no duplica)
+    const xmlOk = buildXml('UUID-37D-OK-0001', 'PRO010101AAA', entityRfc);
+    const first = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/vault/import-xml')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ branchId, entityRfc, xmlContent: xmlOk })
+      .expect(201);
+    expect(first.body.record.classification).toBe('vigente');
+
+    const dup = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/vault/import-xml')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ branchId, entityRfc, xmlContent: xmlOk })
+      .expect(201);
+    expect(dup.body.deduplicated).toBe(true);
+    expect(dup.body.record.classification).toBe('duplicado');
+
+    // 3. CFDI ajeno
+    const foreign = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/vault/import-xml')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId,
+        entityRfc,
+        xmlContent: buildXml('UUID-37D-AJENO-01', 'OTRO010101AAA', 'TERC010101BBB'),
+      })
+      .expect(201);
+    expect(foreign.body.record.classification).toBe('ajeno_rfc_no_coincide');
+
+    // 4. CFDI cancelado
+    const cancelled = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/vault/import-xml')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId,
+        entityRfc,
+        xmlContent: buildXml('UUID-37D-CANC-01', 'PRO010101AAA', entityRfc),
+        reportedSatStatus: 'cancelado',
+      })
+      .expect(201);
+    expect(cancelled.body.record.classification).toBe('cancelado_detectado');
+
+    // 5. Compra previamente recibida
+    const matched = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/vault/import-xml')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId,
+        entityRfc,
+        xmlContent: buildXml('UUID-37D-PREV-01', 'PRO010101AAA', entityRfc),
+        matchedPurchaseRef: 'OC-1001',
+      })
+      .expect(201);
+    expect(matched.body.record.classification).toBe('conciliado_compra_existente');
+
+    // 6. XML faltante queda pendiente
+    const missing = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/vault/missing-xml')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId,
+        entityRfc,
+        uuid: 'UUID-37D-MISS-01',
+        issuerRfc: 'PRO010101AAA',
+        issuerName: 'PROVEEDOR SIN XML',
+        totalCents: 58000,
+        issueDate: '2026-12-20',
+      })
+      .expect(201);
+    expect(missing.body.record.classification).toBe('xml_faltante_pendiente');
+  });
+
+  it('Fase 41 · Balanza multinivel: inventario $39,650, caja $1,160, bancos $60,000 y movimientos $1,510 por lado sin duplicar padres', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+    const store = app.get(TenantStoreService);
+    const db = store.getRawDatabase();
+
+    // Limpiar movimientos previos de la entidad para validar el caso puro exacto de Fase 41
+    const ov = await request(app.getHttpServer())
+      .get('/api/v1/accounting/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const entityId = ov.body.entityId as string;
+
+    const accts = (db.accountingAccountsByOrg?.['org-brisa'] ?? []).filter(
+      (a) => a.entityId === entityId,
+    );
+    for (const a of accts) {
+      a.openingDebitCents = 0;
+      a.openingCreditCents = 0;
+    }
+    const setOpen = (code: string, debit: number, credit: number) => {
+      const target = accts.find((a) => a.code === code);
+      if (target) {
+        target.openingDebitCents = debit;
+        target.openingCreditCents = credit;
+      }
+    };
+    setOpen('102.01', 6000000, 0);
+    setOpen('115.01', 4000000, 0);
+    setOpen('301.01', 0, 10000000);
+    if (db.accountingJournalEntriesByOrg) {
+      db.accountingJournalEntriesByOrg['org-brisa'] = [];
+    }
+
+    // Solo la venta de $1,160 y salida de insumos de $350
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityId,
+        event: 'venta_cobrada',
+        eventDate: '2026-12-20',
+        originRef: 'F41-VENTA-1',
+        amountCents: 116000,
+        ivaRateDecimal: 0.16,
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityId,
+        event: 'salida_insumos',
+        eventDate: '2026-12-20',
+        originRef: 'F41-CONSUMO-1',
+        amountCents: 35000,
+      })
+      .expect(201);
+
+    const tbRes = await request(app.getHttpServer())
+      .get('/api/v1/accounting/trial-balance')
+      .query({ entityId })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    const byCode = (code: string) =>
+      tbRes.body.rows.find((r: { accountCode: string }) => r.accountCode === code);
+
+    expect(byCode('115.01').endingNetCents).toBe(3965000); // $39,650.00
+    expect(byCode('101.01').endingNetCents).toBe(116000);  // $1,160.00
+    expect(byCode('102.01').endingNetCents).toBe(6000000); // $60,000.00
+    expect(tbRes.body.totals.periodDebitCents).toBe(151000);  // $1,510.00
+    expect(tbRes.body.totals.periodCreditCents).toBe(151000); // $1,510.00
+    expect(tbRes.body.totals.isOpeningBalanced).toBe(true);
+    expect(tbRes.body.totals.isMovementsBalanced).toBe(true);
+    expect(tbRes.body.totals.isEndingBalanced).toBe(true);
+  });
 });

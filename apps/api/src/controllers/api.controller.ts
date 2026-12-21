@@ -152,6 +152,13 @@ import {
   type TopUpStampsInput,
 } from '../payments-cfdi/fiscal-cycle.service';
 import {
+  CfdiVaultService,
+  type ConfigureSatDownloadInput,
+  type CreateSatDownloadRequestInput,
+  type ImportCfdiXmlInput,
+  type RegisterMissingXmlInput,
+} from '../payments-cfdi/cfdi-vault.service';
+import {
   FacturamaCsdService,
   type UploadFacturamaCsdInput,
   type UpsertFiscalEntityInput,
@@ -230,6 +237,7 @@ export class ApiController {
     @Inject(FacturamaCsdService) private readonly facturamaCsd: FacturamaCsdService,
     @Inject(AccountingService) private readonly accounting: AccountingService,
     @Inject(FiscalCycleService) private readonly fiscalCycle: FiscalCycleService,
+    @Inject(CfdiVaultService) private readonly cfdiVault: CfdiVaultService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(PilotService) private readonly pilot: PilotService,
   ) {}
@@ -4540,6 +4548,39 @@ export class ApiController {
     };
   }
 
+  // ── Fase 41 · Balanza de comprobación multinivel ─────────────────────────
+
+  @Get('accounting/trial-balance')
+  getTrialBalance(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('entityId') entityId: string | undefined,
+    @Query('dateFrom') dateFrom: string | undefined,
+    @Query('dateTo') dateTo: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.accounting.getTrialBalance(
+      session,
+      { entityId, dateFrom, dateTo },
+      req.requestId ?? 'req-acc-tb',
+    );
+  }
+
+  @Get('accounting/trial-balance/export-csv')
+  exportTrialBalanceCsv(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('entityId') entityId: string | undefined,
+    @Query('dateFrom') dateFrom: string | undefined,
+    @Query('dateTo') dateTo: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-tb-csv',
+      ...this.accounting.exportTrialBalanceCsv(session, { entityId, dateFrom, dateTo }),
+    };
+  }
+
   // ── Fase 37C · Ciclo fiscal avanzado, nómina y libro de timbres ──────────
 
   @Get('fiscal/cycle/overview')
@@ -4696,6 +4737,90 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-fc-nom',
       ...this.fiscalCycle.stampPayrollReceipt(session, body),
+    };
+  }
+
+  // ── Fase 37D · Bóveda CFDI recibidos/emitidos y conector SAT separado ────
+
+  @Get('fiscal/vault/overview')
+  getCfdiVaultOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('branchId') branchId: string,
+    @Query('entityRfc') entityRfc: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.cfdiVault.getOverview(
+      session,
+      branchId,
+      entityRfc,
+      req.requestId ?? 'req-vault-ov',
+    );
+  }
+
+  @Post('fiscal/vault/import-xml')
+  importCfdiVaultXml(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ImportCfdiXmlInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-vault-xml',
+      ...this.cfdiVault.importXml(session, body),
+    };
+  }
+
+  @Post('fiscal/vault/missing-xml')
+  registerMissingCfdiXml(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: RegisterMissingXmlInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-vault-miss',
+      ...this.cfdiVault.registerMissingXml(session, body),
+    };
+  }
+
+  @Post('fiscal/vault/:recordId/approve')
+  approveCfdiVaultRecord(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('recordId') recordId: string,
+    @Body() body: { notes?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-vault-app',
+      ...this.cfdiVault.approveRecord(session, recordId, body?.notes),
+    };
+  }
+
+  @Post('fiscal/vault/sat-connector')
+  configureSatDownloadConnector(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ConfigureSatDownloadInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-vault-satcfg',
+      ...this.cfdiVault.configureSatDownload(session, body),
+    };
+  }
+
+  @Post('fiscal/vault/sat-requests')
+  createSatDownloadBatchRequest(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: CreateSatDownloadRequestInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-vault-satreq',
+      ...this.cfdiVault.createSatDownloadRequest(session, body),
     };
   }
 }

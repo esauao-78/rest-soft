@@ -6,9 +6,9 @@
   - Fases 01–16: [docs/ESTADO.md](../ESTADO.md) (confirmadas por el propietario)
   - Fases 17–32: [docs/RESTIA_V2_ESTADO.md](../RESTIA_V2_ESTADO.md) (verificación real en código documentada en [INVENTARIO.md](./INVENTARIO.md))
 - **Versión base auditada:** Commit `ff79683` (`feat/restia-v2` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Fase 37C (Ciclo fiscal avanzado, nómina y libro de timbres) + Opción 1 en Pólizas completadas**
-- **Estado de la fase activa:** **Completada (Sandbox), probada y publicada en `origin/main`**
-- **Siguiente paso propuesto:** `Inicia fase 41` (Balanza de comprobación y Estados Financieros) o `Inicia fase 37D` (CFDI recibidos y emitidos XML/ZIP).
+- **Fase activa:** **Fases 37D (Bóveda CFDI XML/ZIP) y 41 (Balanza de comprobación multinivel) completadas**
+- **Estado de la fase activa:** **Completadas, probadas y publicadas en `origin/main`**
+- **Siguiente paso propuesto:** `Inicia fase 42` (Estados Financieros: Balance General, Estado de Resultados, Flujo de Efectivo y Cambios en Capital).
 
 ---
 
@@ -23,11 +23,11 @@
 | **37A** | Facturama Multiemisor y alta fiscal (.cer/.key CSD) | 34 + docs proveedor | **Completada (Sandbox)** | [37A.md](./37A.md) |
 | **37B** | CFDI desde POS y autofacturación QR pública | 37A | **Completada (Sandbox)** | [37B.md](./37B.md) |
 | **37C** | Ciclo fiscal avanzado, factura global, nómina y timbres | 37B, 21A–C | **Completada (Sandbox)** | [37C.md](./37C.md) |
-| **37D** | CFDI recibidos y emitidos (XML/ZIP + conector SAT) | 37A | Pendiente | — |
+| **37D** | CFDI recibidos y emitidos (XML/ZIP + conector SAT) | 37A | **Completada (Sandbox)** | [37D.md](./37D.md) |
 | **38** | Bancos y conciliación (CSV/Excel, cuentas puente) | 35, 36 | Pendiente | — |
 | **39** | Clientes, proveedores y cartera (CxC / CxP) | 35, 36 | Pendiente | — |
 | **40** | Activos y depreciaciones contables vs fiscales | 34, 35 | Pendiente | — |
-| **41** | Balanza de comprobación multinivel | 36 | Pendiente | — |
+| **41** | Balanza de comprobación multinivel | 36 | **Completada** | [41.md](./41.md) |
 | **42** | Estados financieros (BG, ER, Flujo, Capital) | 41 | Pendiente | — |
 | **43** | Impuestos y obligaciones (papeles de trabajo MX) | 37, 41 | Pendiente | — |
 | **44** | Contabilidad electrónica (Anexo 24 SAT) | 41, 43 | Pendiente | — |

@@ -19,6 +19,7 @@ import {
 import { apiClient, getStoredToken } from '@/lib/api-client';
 import { JournalEntriesTab } from '@/components/accounting/JournalEntriesTab';
 import { AccountingBooksTab } from '@/components/accounting/AccountingBooksTab';
+import { TrialBalanceTab } from '@/components/accounting/TrialBalanceTab';
 import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
 
 const SAMPLE_OPENING_CSV = `codigo,cargo,abono,rfc,auxiliar
@@ -28,7 +29,7 @@ const SAMPLE_OPENING_CSV = `codigo,cargo,abono,rfc,auxiliar
 
 export default function ContabilidadPage() {
   const [overview, setOverview] = useState<AccountingOverviewResponse | null>(null);
-  const [activeTab, setActiveTab] = useState<'catalogo' | 'polizas' | 'libros' | 'apertura' | 'periodos'>('catalogo');
+  const [activeTab, setActiveTab] = useState<'catalogo' | 'polizas' | 'libros' | 'balanza' | 'apertura' | 'periodos'>('catalogo');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -154,6 +155,7 @@ export default function ContabilidadPage() {
                   { id: 'catalogo', label: `Catálogo jerárquico (${overview.accounts.length})` },
                   { id: 'polizas', label: 'Pólizas y Reglas (35)' },
                   { id: 'libros', label: 'Diario y Mayor (36)' },
+                  { id: 'balanza', label: 'Balanza (41)' },
                   { id: 'apertura', label: `Apertura CSV (${overview.openingBalances.length})` },
                   { id: 'periodos', label: `Periodos 2026 (${overview.periods.length})` },
                 ] as const
@@ -319,6 +321,14 @@ export default function ContabilidadPage() {
 
             {activeTab === 'libros' && overview.entityId && (
               <AccountingBooksTab
+                entityId={overview.entityId}
+                onNotice={(msg) => setNotice(msg)}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
+            {activeTab === 'balanza' && overview.entityId && (
+              <TrialBalanceTab
                 entityId={overview.entityId}
                 onNotice={(msg) => setNotice(msg)}
                 onError={(msg) => setError(msg)}
