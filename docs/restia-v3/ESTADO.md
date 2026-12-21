@@ -6,9 +6,9 @@
   - Fases 01–16: [docs/ESTADO.md](../ESTADO.md) (confirmadas por el propietario)
   - Fases 17–32: [docs/RESTIA_V2_ESTADO.md](../RESTIA_V2_ESTADO.md) (verificación real en código documentada en [INVENTARIO.md](./INVENTARIO.md))
 - **Versión base auditada:** Commit `ff79683` (`feat/restia-v2` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Pendientes V2 (23–32) + Fases V3 40 y 44–50 completadas**
-- **Estado de la fase activa:** **Completadas, probadas y publicadas en `origin/main`**
-- **Siguiente paso propuesto:** `Inicia fases 53–57` (CRM LFPDPPP, Correo/WhatsApp, Estudio Creativo IA, Zernio/Meta y cierre piloto).
+- **Fase activa:** **TODAS las fases de RESTIA V1, V2 y V3 (33–57) completadas**
+- **Estado de la fase activa:** **100% implementadas, probadas y publicadas en `origin/main` (integraciones externas en modo Sandbox)**
+- **Siguiente paso propuesto:** Conectar credenciales reales de producción únicamente cuando el propietario lo autorice (Facturama real, PostgreSQL/Redis, Resend, Zernio/Meta, SAT descarga masiva).
 
 ---
 
@@ -39,11 +39,11 @@
 | **50** | Cierres mensuales/anuales y reapertura auditada | 34–49 | **Completada** | [40-50.md](./40-50.md) |
 | **51** | Equipos, ubicación y QR revocable | 33 aprobada (adelantable) | **Completada** | [51-52.md](./51-52.md) |
 | **52** | Mantenimiento preventivo y correctivo | 51 | **Completada** | [51-52.md](./51-52.md) |
-| **53** | CRM y permisos de contacto (LFPDPPP) | 33 + CRM existente | Pendiente | — |
-| **54** | Correo masivo (Resend) y automatizaciones WhatsApp | 53 + Evolution/Cloud | Pendiente | — |
-| **55** | Estudio creativo con IA desde fotos reales | 53 + catálogo | Pendiente | — |
-| **56** | Calendario y publicación automática (Zernio / Meta) | 55 + diagnóstico Meta | Pendiente | — |
-| **57** | Resultados, atribución, piloto y aceptación final | 34–56 | Pendiente | — |
+| **53** | CRM y permisos de contacto (LFPDPPP) | 33 + CRM existente | **Completada (Sandbox)** | [53-57.md](./53-57.md) |
+| **54** | Correo masivo (Resend) y automatizaciones WhatsApp | 53 + Evolution/Cloud | **Completada (Sandbox)** | [53-57.md](./53-57.md) |
+| **55** | Estudio creativo con IA desde fotos reales | 53 + catálogo | **Completada (Sandbox)** | [53-57.md](./53-57.md) |
+| **56** | Calendario y publicación automática (Zernio / Meta) | 55 + diagnóstico Meta | **Completada (Sandbox)** | [53-57.md](./53-57.md) |
+| **57** | Resultados, atribución, piloto y aceptación final | 34–56 | **Completada (Sandbox)** | [53-57.md](./53-57.md) |
 
 ---
 

@@ -4780,4 +4780,87 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(200);
     expect(exp.body.content).toContain('FORMATO=CONTPAQI');
   });
+
+  it('Fases V3 53-57: LFPDPPP opt-out, campañas sandbox, estudio creativo IA y publicación social con aprobación manual', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+
+    // 1. Fase 53: 1 cliente con opt-in y 1 con opt-out
+    await request(app.getHttpServer())
+      .post('/api/v1/marketing/consents')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        customerId: 'cust-1',
+        customerName: 'Ana OptIn',
+        email: 'ana@example.com',
+        emailOptIn: true,
+        whatsappOptIn: true,
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/marketing/consents')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        customerId: 'cust-2',
+        customerName: 'Luis OptOut',
+        email: 'luis@example.com',
+        emailOptIn: false,
+        whatsappOptIn: false,
+      })
+      .expect(201);
+
+    // 2. Fase 54: campaña respeta baja LFPDPPP (1 enviado sandbox, 1 omitido)
+    const cmp = await request(app.getHttpServer())
+      .post('/api/v1/marketing/campaigns')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Cumpleaños Diciembre',
+        channel: 'email_resend_sandbox',
+        trigger: 'cumpleanos',
+        maxSendsPerContact: 1,
+      })
+      .expect(201);
+    expect(cmp.body.campaign.sentSandboxCount).toBe(1);
+    expect(cmp.body.campaign.skippedOptOutCount).toBe(1);
+
+    // 3. Fase 55: creativo desde catálogo
+    const cre = await request(app.getHttpServer())
+      .post('/api/v1/marketing/creatives')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId: 'prod-california' })
+      .expect(201);
+    expect(cre.body.creative.status).toBe('borrador');
+
+    // 4. Fase 56: post social inicia en borrador y requiere aprobación manual
+    const post = await request(app.getHttpServer())
+      .post('/api/v1/marketing/social-posts')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        provider: 'zernio_sandbox',
+        channel: 'instagram',
+        creativeId: cre.body.creative.id,
+        caption: 'Promoción de temporada',
+        scheduledFor: '2026-12-25T18:00:00.000Z',
+      })
+      .expect(201);
+    expect(post.body.post.status).toBe('borrador');
+
+    const approved = await request(app.getHttpServer())
+      .post(`/api/v1/marketing/social-posts/${post.body.post.id}/approve`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(approved.body.post.status).toBe('programado_sandbox');
+
+    // 5. Fase 57: atribución y cero envíos externos reales
+    const ov = await request(app.getHttpServer())
+      .get('/api/v1/marketing/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(ov.body.attribution.externalRealSends).toBe(0);
+    expect(ov.body.attribution.totalCampaigns).toBe(1);
+  });
 });
