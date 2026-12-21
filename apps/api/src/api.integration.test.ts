@@ -1864,9 +1864,15 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(201);
     const anaToken = loginAna.body.token as string;
 
-    const failPay = await request(app.getHttpServer())
+    await request(app.getHttpServer())
       .post('/api/v1/webhooks/stripe-test')
       .set('Authorization', 'Bearer ' + lauraToken)
+      .send({ organizationId: 'org-brisa', eventId: 'forbidden', type: 'invoice.paid' })
+      .expect(403);
+
+    const failPay = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/stripe-test')
+      .set('Authorization', 'Bearer ' + anaToken)
       .send({
         eventId: 'evt_f14_brisa_failed',
         organizationId: 'org-brisa',
@@ -1884,7 +1890,7 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     // Recuperación de pago
     const recovered = await request(app.getHttpServer())
       .post('/api/v1/webhooks/stripe-test')
-      .set('Authorization', 'Bearer ' + lauraToken)
+      .set('Authorization', 'Bearer ' + anaToken)
       .send({
         eventId: 'evt_f14_brisa_recovered',
         organizationId: 'org-brisa',
@@ -4487,5 +4493,120 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(csvRes.body.csv).toContain('100810.00');
+  });
+
+  it('Fase 38 · Bancos y conciliación: $1,000 bruto - $30 comisión = $970 depósito (puente $0), importación idempotente y 2 candidatos iguales', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+
+    const csv = [
+      'Fecha,Descripcion,Referencia,Tercero,Importe',
+      '2026-12-20,Liquidacion POS,LIQ-38,CLIP,970.00',
+      '2026-12-20,Deposito A,DEP-A,CLIENTE,500.00',
+      '2026-12-20,Deposito B,DEP-B,CLIENTE,500.00',
+    ].join('\n');
+
+    const imp1 = await request(app.getHttpServer())
+      .post('/api/v1/accounting/bank-reconciliation/import-csv')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ bankAccountId: 'bnk-38', csvText: csv })
+      .expect(201);
+    expect(imp1.body.batch.importedCount).toBe(3);
+    expect(imp1.body.batch.duplicatesSkippedCount).toBe(0);
+
+    // Importar dos veces NO duplica el banco
+    const imp2 = await request(app.getHttpServer())
+      .post('/api/v1/accounting/bank-reconciliation/import-csv')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ bankAccountId: 'bnk-38', csvText: csv })
+      .expect(201);
+    expect(imp2.body.batch.importedCount).toBe(0);
+    expect(imp2.body.batch.duplicatesSkippedCount).toBe(3);
+
+    // Liquidación bruta $1,000 - cargo documentado $30 = depósito $970 -> puente en cero
+    const liqLine = imp1.body.importedLines.find((l: { amountCents: number }) => l.amountCents === 97000);
+    const settled = await request(app.getHttpServer())
+      .post('/api/v1/accounting/bank-reconciliation/bridge-settle')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        lineId: liqLine.id,
+        grossAmountCents: 100000,
+        documentedFeeCents: 3000,
+      })
+      .expect(201);
+    expect(settled.body.line.bridgeResidualCents).toBe(0);
+    expect(settled.body.line.status).toBe('conciliado');
+
+    // Dos candidatos iguales ($500) exigen revisión humana
+    const cand = await request(app.getHttpServer())
+      .post('/api/v1/accounting/bank-reconciliation/candidates')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ bankAccountId: 'bnk-38', txDate: '2026-12-20', amountCents: 50000 })
+      .expect(201);
+    expect(cand.body.requiresHumanReview).toBe(true);
+    expect(cand.body.candidateLineIds).toHaveLength(2);
+  });
+
+  it('Fase 43 · Impuestos y obligaciones: bloquea cálculo sin regla vigente y aprueba papel con pago parcial documentado', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+    const entityRfc = 'TAX430101AAA';
+
+    // Sin regla vigente -> bloqueado y no se puede aprobar
+    const blocked = await request(app.getHttpServer())
+      .post('/api/v1/accounting/tax/workpapers')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ entityRfc, periodLabel: '2026-12', ivaTransferredChargedCents: 16000 })
+      .expect(201);
+    expect(blocked.body.workpaper.status).toBe('bloqueado_regla_faltante');
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/accounting/tax/workpapers/${blocked.body.workpaper.id}/approve`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+
+    // Registrar regla vigente -> caso de crédito con pago parcial aprobado por contador
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/tax/rules')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityRfc,
+        regimenFiscal: '601',
+        stateCode: 'SIN',
+        ivaRateDecimal: 0.16,
+        isnRateDecimal: 0.03,
+        validFrom: '2026-01-01',
+        sourceRef: 'LIF/LIVA 2026',
+      })
+      .expect(201);
+
+    const wp = await request(app.getHttpServer())
+      .post('/api/v1/accounting/tax/workpapers')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityRfc,
+        periodLabel: '2026-12',
+        ivaTransferredChargedCents: 9600,
+        ivaTransferredPendingCents: 6400,
+        ivaCreditablePaidCents: 1600,
+        creditOperationTotalCents: 100000,
+        creditPartialPaidCents: 60000,
+      })
+      .expect(201);
+    expect(wp.body.workpaper.status).toBe('borrador');
+    expect(wp.body.workpaper.creditDifferenceCents).toBe(40000);
+    expect(wp.body.workpaper.ruleSource).toBe('LIF/LIVA 2026');
+
+    const approved = await request(app.getHttpServer())
+      .post(`/api/v1/accounting/tax/workpapers/${wp.body.workpaper.id}/approve`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(approved.body.workpaper.status).toBe('aprobado_contador');
   });
 });

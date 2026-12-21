@@ -25,6 +25,8 @@ export * from './facturama-csd';
 export * from './accounting';
 export * from './fiscal-cycle';
 export * from './cfdi-vault';
+export * from './bank-reconciliation';
+export * from './tax-workpapers';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

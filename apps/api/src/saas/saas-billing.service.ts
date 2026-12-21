@@ -683,6 +683,7 @@ export class SaasBillingService {
       subscription,
       usage,
       stripeSandbox: sandboxEnabled(),
+      stripeSimulator: process.env.NODE_ENV !== 'production' && !sandboxEnabled() && session.role === 'owner' && !(subscription as SandboxSubscription).sandbox?.attempt,
       stripeLinked: Boolean((subscription as SandboxSubscription).sandbox?.subscription),
       stripeLocked: Boolean((subscription as SandboxSubscription).sandbox?.attempt),
       plans,

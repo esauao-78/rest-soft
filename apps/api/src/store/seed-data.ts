@@ -15,10 +15,14 @@ import type {
   CashSession,
   CatalogCategory,
   CatalogProduct,
+  BankImportBatchSummary,
+  BankStatementLine,
   CfdiVaultRecord,
   CostingBudgetRecord,
   SatDownloadBatchRequest,
   SatDownloadConnectorConfig,
+  TaxRuleConfig,
+  TaxWorkpaperRecord,
   CustomerRecord,
   DeliveryAssignmentRecord,
   DemoCoupon,
@@ -244,6 +248,10 @@ export interface PersistedTenantDatabase {
   cfdiVaultRecordsByOrg?: Record<string, CfdiVaultRecord[]>;
   satDownloadConfigsByOrg?: Record<string, SatDownloadConnectorConfig[]>;
   satDownloadRequestsByOrg?: Record<string, SatDownloadBatchRequest[]>;
+  bankStatementLinesByOrg?: Record<string, BankStatementLine[]>;
+  bankImportBatchesByOrg?: Record<string, BankImportBatchSummary[]>;
+  taxRulesByOrg?: Record<string, TaxRuleConfig[]>;
+  taxWorkpapersByOrg?: Record<string, TaxWorkpaperRecord[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

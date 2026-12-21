@@ -178,6 +178,10 @@ export class TenantStoreService {
             cfdiVaultRecordsByOrg: parsed.cfdiVaultRecordsByOrg ?? {},
             satDownloadConfigsByOrg: parsed.satDownloadConfigsByOrg ?? {},
             satDownloadRequestsByOrg: parsed.satDownloadRequestsByOrg ?? {},
+            bankStatementLinesByOrg: parsed.bankStatementLinesByOrg ?? {},
+            bankImportBatchesByOrg: parsed.bankImportBatchesByOrg ?? {},
+            taxRulesByOrg: parsed.taxRulesByOrg ?? {},
+            taxWorkpapersByOrg: parsed.taxWorkpapersByOrg ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

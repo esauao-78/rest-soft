@@ -23,6 +23,7 @@ import {
 import { apiClient, ApiClientError, getStoredToken } from '@/lib/api-client';
 
 export default function SuscripcionPage() {
+  const [stripe, setStripe] = useState({ sandbox: false, simulator: false, linked: false, locked: false });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +43,7 @@ export default function SuscripcionPage() {
 
   const loadData = useCallback(async () => {
     const res = await apiClient.getTenantSubscription();
+    setStripe({ sandbox: res.stripeSandbox, simulator: res.stripeSimulator, linked: res.stripeLinked, locked: res.stripeLocked });
     setSubscription(res.subscription);
     setUsage(res.usage);
     setPlans(res.plans);
@@ -83,6 +85,11 @@ export default function SuscripcionPage() {
       setBusy(false);
     }
   };
+
+  const openStripe = (action: 'checkout' | 'portal' | 'connect' | 'direct' | 'discard') => void runAction(async () => {
+    const { url } = await apiClient.openStripe(action);
+    window.location.assign(url);
+  });
 
   const handleChangePlan = () =>
     runAction(async () => {
@@ -322,7 +329,7 @@ export default function SuscripcionPage() {
             <button
               type="button"
               onClick={() => void handleChangePlan()}
-              disabled={busy}
+              disabled={busy || stripe.locked}
               className="min-h-[44px] rounded-xl bg-[#BD400D] px-4 py-2 text-sm font-bold text-white"
             >
               Aplicar cambio con prorrateo
@@ -340,7 +347,7 @@ export default function SuscripcionPage() {
               <button
                 type="button"
                 onClick={() => void handleCancel()}
-                disabled={busy}
+                disabled={busy || stripe.locked}
                 className="min-h-[44px] rounded-xl border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700"
               >
                 Programar cancelación
@@ -349,7 +356,7 @@ export default function SuscripcionPage() {
               <button
                 type="button"
                 onClick={() => void handleReactivate()}
-                disabled={busy}
+                disabled={busy || stripe.locked}
                 className="min-h-[44px] rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white"
               >
                 Reactivar suscripción
@@ -364,14 +371,34 @@ export default function SuscripcionPage() {
           )}
         </section>
 
-        {/* Simulador Stripe Billing modo prueba */}
+        {stripe.sandbox ? (
+          <section className="rounded-xl border border-[#DFE5E8] bg-white p-5">
+            <h2 className="text-base font-bold">Stripe · Entorno de pruebas</h2>
+            <p className="mt-1 text-sm text-[#48606A]">
+              {stripe.linked ? 'Consulta tus facturas y administra tu suscripción en Stripe.'
+                : 'La suscripción de prueba inicia al pagar. Solo el propietario puede continuar.'}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-bold text-white"
+                disabled={busy} onClick={() => openStripe(stripe.linked ? 'portal' : 'checkout')}>
+                {stripe.linked ? 'Suscripción y facturas' : stripe.locked ? 'Continuar pago' : 'Probar pago mensual'}
+              </button>
+              {stripe.locked && !stripe.linked && (
+                <button type="button" className="rounded-lg border px-4 py-2 text-sm font-semibold"
+                  disabled={busy} onClick={() => openStripe('discard')}>Descartar pago pendiente</button>
+              )}
+              <button type="button" className="rounded-lg border px-4 py-2 text-sm font-semibold"
+                disabled={busy} onClick={() => openStripe('connect')}>Vincular restaurante con Connect</button>
+              <button type="button" className="rounded-lg border px-4 py-2 text-sm font-semibold"
+                disabled={busy} onClick={() => openStripe('direct')}>Probar Connect · 20 MXN sin pedido</button>
+            </div>
+          </section>
+        ) : stripe.simulator && (
         <section className="rounded-xl border border-[#DFE5E8] bg-white p-5">
           <h2 className="text-base font-bold">
             Simulador de ciclo de vida Stripe Billing (modo prueba)
           </h2>
-          <p className="mt-1 text-xs text-[#48606A]">
-            Portal cliente Stripe test: <code>{subscription.stripePortalUrl}</code>
-          </p>
+
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
@@ -407,6 +434,7 @@ export default function SuscripcionPage() {
             </button>
           </div>
         </section>
+        )}
 
         {/* Política y eventos */}
         <section className="rounded-xl border border-[#DFE5E8] bg-white p-5">

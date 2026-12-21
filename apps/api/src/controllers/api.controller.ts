@@ -141,6 +141,16 @@ import {
   type ProcessAccountingEventInput,
 } from '../accounting/accounting.service';
 import {
+  BankReconciliationService,
+  type ImportBankCsvInput,
+  type ReconcileBridgeSettlementInput,
+} from '../accounting/bank-reconciliation.service';
+import {
+  TaxWorkpapersService,
+  type GenerateTaxWorkpaperInput,
+  type SaveTaxRuleInput,
+} from '../accounting/tax-workpapers.service';
+import {
   FiscalCycleService,
   type CreateCreditNoteInput,
   type CreatePaymentComplementInput,
@@ -236,6 +246,8 @@ export class ApiController {
     @Inject(EquipmentService) private readonly equipment: EquipmentService,
     @Inject(FacturamaCsdService) private readonly facturamaCsd: FacturamaCsdService,
     @Inject(AccountingService) private readonly accounting: AccountingService,
+    @Inject(BankReconciliationService) private readonly bankRecon: BankReconciliationService,
+    @Inject(TaxWorkpapersService) private readonly taxWorkpapers: TaxWorkpapersService,
     @Inject(FiscalCycleService) private readonly fiscalCycle: FiscalCycleService,
     @Inject(CfdiVaultService) private readonly cfdiVault: CfdiVaultService,
     @Inject(OpsService) private readonly ops: OpsService,
@@ -4865,6 +4877,121 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-vault-satreq',
       ...this.cfdiVault.createSatDownloadRequest(session, body),
+    };
+  }
+
+  // ── Fase 38 · Bancos y conciliación ──────────────────────────────────────
+
+  @Get('accounting/bank-reconciliation/overview')
+  getBankReconciliationOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('bankAccountId') bankAccountId: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.bankRecon.getOverview(
+      session,
+      bankAccountId || 'default',
+      req.requestId ?? 'req-bank-ov',
+    );
+  }
+
+  @Post('accounting/bank-reconciliation/import-csv')
+  importBankCsv(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ImportBankCsvInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-bank-imp',
+      ...this.bankRecon.importCsv(session, body),
+    };
+  }
+
+  @Post('accounting/bank-reconciliation/bridge-settle')
+  reconcileBankBridge(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ReconcileBridgeSettlementInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-bank-br',
+      ...this.bankRecon.reconcileBridgeSettlement(session, body),
+    };
+  }
+
+  @Post('accounting/bank-reconciliation/candidates')
+  findBankCandidates(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { bankAccountId?: string; txDate: string; amountCents: number },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-bank-cand',
+      ...this.bankRecon.findCandidates(
+        session,
+        body.bankAccountId || 'default',
+        body.txDate,
+        body.amountCents,
+      ),
+    };
+  }
+
+  // ── Fase 43 · Impuestos y obligaciones fiscales ──────────────────────────
+
+  @Get('accounting/tax/overview')
+  getTaxObligationsOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('entityRfc') entityRfc: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.taxWorkpapers.getOverview(
+      session,
+      entityRfc,
+      req.requestId ?? 'req-tax-ov',
+    );
+  }
+
+  @Post('accounting/tax/rules')
+  saveTaxRule(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: SaveTaxRuleInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-tax-rule',
+      ...this.taxWorkpapers.saveRule(session, body),
+    };
+  }
+
+  @Post('accounting/tax/workpapers')
+  generateTaxWorkpaper(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: GenerateTaxWorkpaperInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-tax-wp',
+      ...this.taxWorkpapers.generateWorkpaper(session, body),
+    };
+  }
+
+  @Post('accounting/tax/workpapers/:workpaperId/approve')
+  approveTaxWorkpaper(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('workpaperId') workpaperId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-tax-app',
+      ...this.taxWorkpapers.approveWorkpaper(session, workpaperId),
     };
   }
 }

@@ -17,7 +17,14 @@ import type {
   BackupSnapshotRecord,
   BankAccountRecord,
   BankMovementRecord,
+  BankCandidateMatchResult,
+  BankImportBatchSummary,
+  BankReconciliationOverviewResponse,
+  BankStatementLine,
   BranchContingencyPolicy,
+  TaxObligationsOverviewResponse,
+  TaxRuleConfig,
+  TaxWorkpaperRecord,
   BranchFloorResponse,
   BranchOperationalConfig,
   BranchSummary,
@@ -2185,8 +2192,16 @@ export const apiClient = {
     });
   },
 
+  openStripe(action: 'checkout' | 'portal' | 'connect' | 'direct' | 'discard') {
+    return apiFetch<{ url: string }>('/saas/stripe/' + action, { method: 'POST' });
+  },
+
   getTenantSubscription() {
     return apiFetch<{
+      stripeSandbox: boolean;
+      stripeSimulator: boolean;
+      stripeLinked: boolean;
+      stripeLocked: boolean;
       requestId: string;
       subscription: SaasSubscriptionRecord;
       usage: SaasUsageSummary;
@@ -3634,6 +3649,93 @@ export const apiClient = {
     const qs = sp.toString() ? `?${sp.toString()}` : '';
     return apiFetch<{ requestId: string; fileName: string; csv: string }>(
       `/accounting/financial-statements/export-csv${qs}`,
+    );
+  },
+
+  // ---------- Fase 38 · Bancos y conciliación ----------
+
+  getBankReconciliationOverview(bankAccountId = 'default') {
+    return apiFetch<BankReconciliationOverviewResponse>(
+      `/accounting/bank-reconciliation/overview?bankAccountId=${encodeURIComponent(bankAccountId)}`,
+    );
+  },
+
+  importBankCsv(payload: { bankAccountId: string; fileName?: string; csvText: string }) {
+    return apiFetch<{
+      requestId: string;
+      batch: BankImportBatchSummary;
+      importedLines: BankStatementLine[];
+    }>('/accounting/bank-reconciliation/import-csv', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  reconcileBankBridge(payload: {
+    lineId: string;
+    grossAmountCents: number;
+    documentedFeeCents: number;
+    notes?: string;
+  }) {
+    return apiFetch<{ requestId: string; line: BankStatementLine }>(
+      '/accounting/bank-reconciliation/bridge-settle',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  findBankCandidates(payload: { bankAccountId?: string; txDate: string; amountCents: number }) {
+    return apiFetch<{ requestId: string } & BankCandidateMatchResult>(
+      '/accounting/bank-reconciliation/candidates',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  // ---------- Fase 43 · Impuestos y obligaciones fiscales ----------
+
+  getTaxObligationsOverview(entityRfc?: string) {
+    const qs = entityRfc ? `?entityRfc=${encodeURIComponent(entityRfc)}` : '';
+    return apiFetch<TaxObligationsOverviewResponse>(`/accounting/tax/overview${qs}`);
+  },
+
+  saveTaxRule(payload: {
+    entityRfc: string;
+    regimenFiscal: string;
+    stateCode: string;
+    ivaRateDecimal: number;
+    isnRateDecimal: number;
+    validFrom: string;
+    sourceRef: string;
+  }) {
+    return apiFetch<{ requestId: string; rule: TaxRuleConfig }>(
+      '/accounting/tax/rules',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  generateTaxWorkpaper(payload: {
+    entityRfc: string;
+    periodLabel: string;
+    ivaTransferredChargedCents?: number;
+    ivaTransferredPendingCents?: number;
+    ivaCreditablePaidCents?: number;
+    ivaCreditablePendingCents?: number;
+    isrProvisionalCents?: number;
+    withholdingsCents?: number;
+    imssInfonavitCents?: number;
+    payrollBaseCents?: number;
+    creditOperationTotalCents?: number;
+    creditPartialPaidCents?: number;
+  }) {
+    return apiFetch<{ requestId: string; workpaper: TaxWorkpaperRecord }>(
+      '/accounting/tax/workpapers',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  approveTaxWorkpaper(workpaperId: string) {
+    return apiFetch<{ requestId: string; workpaper: TaxWorkpaperRecord }>(
+      `/accounting/tax/workpapers/${encodeURIComponent(workpaperId)}/approve`,
+      { method: 'POST' },
     );
   },
 
