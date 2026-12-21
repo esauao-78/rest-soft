@@ -1072,16 +1072,6 @@ export function FloorWorkspace({
                     </Link>
                   )}
                   <Link
-                    href="/operacion/marketing"
-                    title="Marketing, Estudio Creativo IA y Social (53–57)"
-                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                      sidebarCollapsed ? 'justify-center px-0' : ''
-                    }`}
-                  >
-                    <BookOpen className="h-5 w-5 shrink-0 text-[#48606A]" aria-hidden="true" />
-                    {!sidebarCollapsed && <span>Marketing IA</span>}
-                  </Link>
-                  <Link
                     href="/administracion/modulos-v2"
                     title="Suite Operativa V2 (Fases 23–32)"
                     className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${

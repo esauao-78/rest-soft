@@ -3,13 +3,8 @@ import type {
   AccountingExportTarget,
   AccountingSuiteOverviewResponse,
   BudgetLineRecord,
-  CreativeAssetDraft,
   ExternalFirmGrant,
   FixedAssetRecord,
-  MarketingCampaignRecord,
-  MarketingContactConsent,
-  MarketingOverviewResponse,
-  SocialPostSchedule,
   V2AutomationRule,
   V2CandidateRecord,
   V2ChecklistTemplate,
@@ -3976,66 +3971,6 @@ export const apiClient = {
     return apiFetch<{ requestId: string; rule: V2AutomationRule }>(
       '/v2/automations',
       { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  // ---------- Fases V3 53-57 · Marketing, Creativo IA y Social ----------
-
-  getMarketingV3Overview() {
-    return apiFetch<MarketingOverviewResponse>('/marketing/overview');
-  },
-
-  upsertMarketingConsent(payload: {
-    customerId: string;
-    customerName: string;
-    email?: string | null;
-    phone?: string | null;
-    emailOptIn: boolean;
-    whatsappOptIn: boolean;
-    smsOptIn?: boolean;
-  }) {
-    return apiFetch<{ requestId: string; consent: MarketingContactConsent }>(
-      '/marketing/consents',
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  runMarketingCampaignSandbox(payload: {
-    name: string;
-    channel: 'email_resend_sandbox' | 'whatsapp_sandbox';
-    trigger: 'manual' | 'bienvenida' | 'cumpleanos' | 'recuperacion_30d' | 'carrito_abandonado';
-    maxSendsPerContact?: number;
-  }) {
-    return apiFetch<{ requestId: string; campaign: MarketingCampaignRecord }>(
-      '/marketing/campaigns',
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  generateMarketingCreative(productId: string) {
-    return apiFetch<{ requestId: string; creative: CreativeAssetDraft }>(
-      '/marketing/creatives',
-      { method: 'POST', body: JSON.stringify({ productId }) },
-    );
-  },
-
-  scheduleMarketingSocialPost(payload: {
-    provider: 'zernio_sandbox' | 'meta_sandbox';
-    channel: 'instagram' | 'facebook' | 'tiktok';
-    creativeId?: string | null;
-    caption: string;
-    scheduledFor: string;
-  }) {
-    return apiFetch<{ requestId: string; post: SocialPostSchedule }>(
-      '/marketing/social-posts',
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  approveMarketingSocialPost(postId: string) {
-    return apiFetch<{ requestId: string; post: SocialPostSchedule }>(
-      `/marketing/social-posts/${encodeURIComponent(postId)}/approve`,
-      { method: 'POST' },
     );
   },
 

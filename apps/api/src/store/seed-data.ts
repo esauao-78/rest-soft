@@ -22,12 +22,8 @@ import type {
   SatDownloadBatchRequest,
   SatDownloadConnectorConfig,
   BudgetLineRecord,
-  CreativeAssetDraft,
   ExternalFirmGrant,
   FixedAssetRecord,
-  MarketingCampaignRecord,
-  MarketingContactConsent,
-  SocialPostSchedule,
   PortfolioAccountDocument,
   PortfolioUnappliedPayment,
   V2AutomationRule,
@@ -278,10 +274,6 @@ export interface PersistedTenantDatabase {
   fixedAssetsByOrg?: Record<string, FixedAssetRecord[]>;
   accountingBudgetsByOrg?: Record<string, BudgetLineRecord[]>;
   accountingFirmGrantsByOrg?: Record<string, ExternalFirmGrant[]>;
-  marketingConsentsByOrg?: Record<string, MarketingContactConsent[]>;
-  marketingCampaignsByOrg?: Record<string, MarketingCampaignRecord[]>;
-  marketingCreativesByOrg?: Record<string, CreativeAssetDraft[]>;
-  marketingSocialPostsByOrg?: Record<string, SocialPostSchedule[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

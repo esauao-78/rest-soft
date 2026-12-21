@@ -159,7 +159,6 @@ import {
 import { V2ModulesService } from '../v2/v2-modules.service';
 import { FixedAssetsService, type CreateFixedAssetInput } from '../accounting/fixed-assets.service';
 import { AccountingSuiteV3Service } from '../accounting/accounting-suite-v3.service';
-import { MarketingV3Service } from '../marketing/marketing-v3.service';
 import { PostgresRedisService } from '../store/postgres-redis.service';
 import {
   FiscalCycleService,
@@ -263,7 +262,6 @@ export class ApiController {
     @Inject(V2ModulesService) private readonly v2Modules: V2ModulesService,
     @Inject(FixedAssetsService) private readonly fixedAssets: FixedAssetsService,
     @Inject(AccountingSuiteV3Service) private readonly accountingSuite: AccountingSuiteV3Service,
-    @Inject(MarketingV3Service) private readonly marketingV3: MarketingV3Service,
     @Inject(PostgresRedisService) private readonly infra: PostgresRedisService,
     @Inject(FiscalCycleService) private readonly fiscalCycle: FiscalCycleService,
     @Inject(CfdiVaultService) private readonly cfdiVault: CfdiVaultService,
@@ -5265,86 +5263,6 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     return { requestId: req.requestId ?? 'req-exp-sw', ...this.accountingSuite.exportForExternalSoftware(session, target, entityId) };
-  }
-
-  // ── Fases V3 53-57 · CRM LFPDPPP, Marketing, Creativo IA y Social ────────
-
-  @Get('marketing/overview')
-  getMarketingV3Overview(
-    @Headers('authorization') authHeader: string | undefined,
-    @Req() req: RequestWithId,
-  ) {
-    const session = this.requireSession(authHeader);
-    return this.marketingV3.getOverview(session, req.requestId ?? 'req-mkt-ov');
-  }
-
-  @Post('marketing/consents')
-  upsertMarketingConsent(
-    @Headers('authorization') authHeader: string | undefined,
-    @Body() body: {
-      customerId: string;
-      customerName: string;
-      email?: string | null;
-      phone?: string | null;
-      emailOptIn: boolean;
-      whatsappOptIn: boolean;
-      smsOptIn?: boolean;
-    },
-    @Req() req: RequestWithId,
-  ) {
-    const session = this.requireSession(authHeader);
-    return { requestId: req.requestId ?? 'req-mkt-con', ...this.marketingV3.upsertConsent(session, body) };
-  }
-
-  @Post('marketing/campaigns')
-  runMarketingCampaignSandbox(
-    @Headers('authorization') authHeader: string | undefined,
-    @Body() body: {
-      name: string;
-      channel: 'email_resend_sandbox' | 'whatsapp_sandbox';
-      trigger: 'manual' | 'bienvenida' | 'cumpleanos' | 'recuperacion_30d' | 'carrito_abandonado';
-      maxSendsPerContact?: number;
-    },
-    @Req() req: RequestWithId,
-  ) {
-    const session = this.requireSession(authHeader);
-    return { requestId: req.requestId ?? 'req-mkt-cmp', ...this.marketingV3.runSandboxCampaign(session, body) };
-  }
-
-  @Post('marketing/creatives')
-  generateMarketingCreative(
-    @Headers('authorization') authHeader: string | undefined,
-    @Body() body: { productId: string },
-    @Req() req: RequestWithId,
-  ) {
-    const session = this.requireSession(authHeader);
-    return { requestId: req.requestId ?? 'req-mkt-cre', ...this.marketingV3.generateCreativeDraft(session, body.productId) };
-  }
-
-  @Post('marketing/social-posts')
-  scheduleMarketingSocialPost(
-    @Headers('authorization') authHeader: string | undefined,
-    @Body() body: {
-      provider: 'zernio_sandbox' | 'meta_sandbox';
-      channel: 'instagram' | 'facebook' | 'tiktok';
-      creativeId?: string | null;
-      caption: string;
-      scheduledFor: string;
-    },
-    @Req() req: RequestWithId,
-  ) {
-    const session = this.requireSession(authHeader);
-    return { requestId: req.requestId ?? 'req-mkt-soc', ...this.marketingV3.scheduleSocialPost(session, body) };
-  }
-
-  @Post('marketing/social-posts/:postId/approve')
-  approveMarketingSocialPost(
-    @Headers('authorization') authHeader: string | undefined,
-    @Param('postId') postId: string,
-    @Req() req: RequestWithId,
-  ) {
-    const session = this.requireSession(authHeader);
-    return { requestId: req.requestId ?? 'req-mkt-app', ...this.marketingV3.approveSocialPost(session, postId) };
   }
 
   // ── Infraestructura real PostgreSQL 16 + Redis 7 ─────────────────────────

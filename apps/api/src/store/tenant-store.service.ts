@@ -193,10 +193,6 @@ export class TenantStoreService {
             fixedAssetsByOrg: parsed.fixedAssetsByOrg ?? {},
             accountingBudgetsByOrg: parsed.accountingBudgetsByOrg ?? {},
             accountingFirmGrantsByOrg: parsed.accountingFirmGrantsByOrg ?? {},
-            marketingConsentsByOrg: parsed.marketingConsentsByOrg ?? {},
-            marketingCampaignsByOrg: parsed.marketingCampaignsByOrg ?? {},
-            marketingCreativesByOrg: parsed.marketingCreativesByOrg ?? {},
-            marketingSocialPostsByOrg: parsed.marketingSocialPostsByOrg ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };
