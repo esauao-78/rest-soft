@@ -30,7 +30,7 @@ import {
   type PersistedOrder,
   type StorefrontConfig,
 } from '@mesa-norte/contracts';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, getStoredBranchId, getStoredToken } from '@/lib/api-client';
 
 type ClubTab = 'tarjeta' | 'promos' | 'pedir' | 'mas';
 
@@ -92,7 +92,7 @@ function buildQrMatrix(code: string): boolean[][] {
 const CLUB_STORAGE_KEY = 'mesa-norte:club-phone:v1';
 
 export default function MiClubAppPage() {
-  const slug = 'brisa-del-puerto';
+  const [slug, setSlug] = useState<string>('');
   const [activeTab, setActiveTab] = useState<ClubTab>('tarjeta');
   const [config, setConfig] = useState<StorefrontConfig | null>(null);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
@@ -125,10 +125,12 @@ export default function MiClubAppPage() {
   const [zipCode, setZipCode] = useState('82000');
   const [address, setAddress] = useState('Av. Olas Altas 120');
 
-  const loadClub = useCallback(async (phone?: string) => {
+  const loadClub = useCallback(async (phone?: string, targetSlug?: string) => {
+    const activeSlug = targetSlug ?? slug;
+    if (!activeSlug) return;
     setError(null);
     try {
-      const res = await apiClient.getPublicClub(slug, phone ? { phone } : undefined);
+      const res = await apiClient.getPublicClub(activeSlug, phone ? { phone } : undefined);
       setConfig(res.config);
       setProducts(res.products);
       setCoupons(res.coupons);
@@ -142,14 +144,63 @@ export default function MiClubAppPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
-    const savedPhone =
-      typeof window !== 'undefined' ? window.localStorage.getItem(CLUB_STORAGE_KEY) || '' : '';
-    if (savedPhone) setPhoneInput(savedPhone);
-    void loadClub(savedPhone || undefined);
-  }, [loadClub]);
+    let active = true;
+    async function resolveSlugAndLoad() {
+      let targetSlug = '';
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        targetSlug = (params.get('slug') ?? '').trim();
+      }
+      if (!targetSlug && getStoredToken()) {
+        try {
+          const me = await apiClient.getMe();
+          const stored = getStoredBranchId();
+          const branch =
+            me.session.allowedBranches.find((b) => b.id === stored) ??
+            me.session.allowedBranches[0];
+          if (branch) {
+            const cfgRes = await apiClient.getBranchConfig(branch.id);
+            if (cfgRes.profile?.slug) {
+              targetSlug = cfgRes.profile.slug;
+            }
+          }
+        } catch {
+          // Si expiró sesión, continuar con fallback
+        }
+      }
+      if (!targetSlug) targetSlug = 'brisa-del-puerto';
+      if (!active) return;
+      setSlug(targetSlug);
+      const storageKey = `${CLUB_STORAGE_KEY}:${targetSlug}`;
+      const savedPhone =
+        typeof window !== 'undefined' ? window.localStorage.getItem(storageKey) || '' : '';
+      if (savedPhone) setPhoneInput(savedPhone);
+      try {
+        const res = await apiClient.getPublicClub(targetSlug, savedPhone ? { phone: savedPhone } : undefined);
+        if (!active) return;
+        setConfig(res.config);
+        setProducts(res.products);
+        setCoupons(res.coupons);
+        setPromotions(res.promotions);
+        setLoyaltyConfig(res.loyaltyConfig);
+        setMember(res.member);
+        setLastOrder(res.lastOrder);
+        setDemoHintPhone(res.demoHintPhone);
+      } catch (err) {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'No se pudo cargar Mi Club.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void resolveSlugAndLoad();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleLoginByPhone = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,7 +340,7 @@ export default function MiClubAppPage() {
               <span>Club de Lealtad</span>
             </div>
             <h1 className="text-base font-extrabold leading-tight">
-              {config?.brandTitle ?? 'Brisa del Puerto · Mazatlán'}
+              {config?.brandTitle ?? 'Restia · Club de Lealtad'}
             </h1>
           </div>
           {member && (
