@@ -1,12 +1,13 @@
-// Mesa Norte · Service Worker PWA (Fase 07 · Contingencia offline)
-const CACHE_NAME = 'mesa-norte-pwa-v1';
-const STATIC_ASSETS = ['/manifest.webmanifest'];
+// Service worker ligero para habilitar instalación PWA de Restia Club.
+const CACHE_NAME = 'restia-club-shell-v1';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {}),
-  );
   self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.addAll(['/manifest.json', '/restia-club-icon.svg']).catch(() => undefined),
+    ),
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -14,10 +15,12 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const req = event.request;
-  if (req.method !== 'GET') return;
-  if (req.url.includes('/api/v1/')) return;
-  event.respondWith(
-    fetch(req).catch(() => caches.match(req).then((r) => r || Response.error())),
-  );
+  // Solo cachear activos estáticos del icono/manifest; siempre priorizar red para datos reales.
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.pathname === '/manifest.json' || url.pathname === '/restia-club-icon.svg') {
+    event.respondWith(
+      caches.match(event.request).then((cached) => cached || fetch(event.request)),
+    );
+  }
 });

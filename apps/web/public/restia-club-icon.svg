@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#103D40"/>
+  <rect x="44" y="44" width="424" height="424" rx="84" fill="none" stroke="#BD400D" stroke-width="18"/>
+  <text x="256" y="295" text-anchor="middle" font-family="Arial, sans-serif" font-size="220" font-weight="800" fill="#FFFFFF">R</text>
+  <text x="256" y="388" text-anchor="middle" font-family="Arial, sans-serif" font-size="52" font-weight="700" letter-spacing="8" fill="#FCD34D">CLUB</text>
+</svg>

@@ -1,0 +1,20 @@
+{
+  "name": "Restia Club · Lealtad y Pedidos",
+  "short_name": "Restia Club",
+  "description": "Acumula puntos, canjea premios y aprovecha promociones exclusivas en tus restaurantes Restia.",
+  "start_url": "/mi-club",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F7F9",
+  "theme_color": "#103D40",
+  "lang": "es-MX",
+  "icons": [
+    {
+      "src": "/restia-club-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

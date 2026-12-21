@@ -31,6 +31,7 @@ import {
   type StorefrontConfig,
 } from '@mesa-norte/contracts';
 import { apiClient, getStoredBranchId, getStoredToken } from '@/lib/api-client';
+import { PwaInstallShareBar } from '@/components/club/PwaInstallShareBar';
 
 type ClubTab = 'tarjeta' | 'promos' | 'pedir' | 'mas';
 
@@ -354,6 +355,13 @@ export default function MiClubAppPage() {
             </button>
           )}
         </header>
+
+        {slug && (
+          <PwaInstallShareBar
+            slug={slug}
+            brandTitle={config?.brandTitle ?? 'Restia Club'}
+          />
+        )}
 
         <main className="space-y-4 p-4">
           {error && (

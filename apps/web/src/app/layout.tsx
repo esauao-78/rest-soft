@@ -13,7 +13,16 @@ export const metadata: Metadata = {
   title: 'Restia · Plataforma SaaS para Restaurantes',
   description:
     'Plataforma SaaS profesional de administración para restaurantes en México.',
-  manifest: '/manifest.webmanifest',
+  manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Restia Club',
+  },
+  icons: {
+    icon: '/restia-club-icon.svg',
+    apple: '/restia-club-icon.svg',
+  },
 };
 
 export const viewport: Viewport = {
