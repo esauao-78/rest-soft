@@ -20,10 +20,18 @@ import type {
   DeliveryAssignmentRecord,
   DemoCoupon,
   DemoPromotion,
+  CreditNoteRecord,
   EquipmentAsset,
   EquipmentTransferRecord,
   ExpenseRecord,
+  FiscalCancellationWorkflow,
   FiscalEntityCsdRecord,
+  GlobalTicketCorrectionRequest,
+  PaymentComplementRecord,
+  PayrollStampRecord,
+  StampLedgerEntry,
+  StampPoolAccount,
+  StampReservationRecord,
   FloorState,
   GlobalPaymentGatewayConfig,
   HrAttendanceAdjustment,
@@ -222,6 +230,14 @@ export interface PersistedTenantDatabase {
   accountingOpeningBatchesByOrg?: Record<string, OpeningBalanceBatch[]>;
   accountingJournalEntriesByOrg?: Record<string, JournalEntry[]>;
   accountingRuleExceptionsByOrg?: Record<string, AccountingRuleException[]>;
+  fiscalStampPoolsByOrg?: Record<string, StampPoolAccount[]>;
+  fiscalStampLedgerByOrg?: Record<string, StampLedgerEntry[]>;
+  fiscalStampReservationsByOrg?: Record<string, StampReservationRecord[]>;
+  fiscalPaymentComplementsByOrg?: Record<string, PaymentComplementRecord[]>;
+  fiscalCreditNotesByOrg?: Record<string, CreditNoteRecord[]>;
+  fiscalCancellationWorkflowsByOrg?: Record<string, FiscalCancellationWorkflow[]>;
+  fiscalGlobalCorrectionsByOrg?: Record<string, GlobalTicketCorrectionRequest[]>;
+  fiscalPayrollStampsByOrg?: Record<string, PayrollStampRecord[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

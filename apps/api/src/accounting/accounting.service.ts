@@ -876,6 +876,34 @@ export class AccountingService {
     return { entry };
   }
 
+  deleteDraftJournalEntry(
+    session: SessionContext,
+    entryId: string,
+  ): { deletedId: string; folio: string } {
+    this.assertAccess(session);
+    const { entries } = this.ensureJournalCollections(session.organization.id);
+    const idx = entries.findIndex((e) => e.id === entryId);
+    if (idx < 0) throw new NotFoundException('Póliza no encontrada.');
+    const entry = entries[idx]!;
+    if (entry.status !== 'borrador') {
+      throw new ForbiddenException(
+        'Inmutabilidad contable: solo se pueden eliminar pólizas en borrador. Las contabilizadas se corrigen mediante póliza de reversión.',
+      );
+    }
+    entries.splice(idx, 1);
+    this.store.persistAndAudit({
+      organizationId: session.organization.id,
+      branchId: 'org',
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'accounting.journal_draft_deleted',
+      targetType: 'accounting_journal_entry',
+      targetId: entry.id,
+      reason: `Borrador de póliza ${entry.folio} eliminado (${entry.concept})`,
+    });
+    return { deletedId: entry.id, folio: entry.folio };
+  }
+
   reverseJournalEntry(
     session: SessionContext,
     entryId: string,

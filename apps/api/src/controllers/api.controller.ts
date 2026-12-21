@@ -141,6 +141,17 @@ import {
   type ProcessAccountingEventInput,
 } from '../accounting/accounting.service';
 import {
+  FiscalCycleService,
+  type CreateCreditNoteInput,
+  type CreatePaymentComplementInput,
+  type ReconcileStampsInput,
+  type RequestCancellationWorkflowInput,
+  type RequestGlobalCorrectionInput,
+  type ReserveStampInput,
+  type StampPayrollReceiptInput,
+  type TopUpStampsInput,
+} from '../payments-cfdi/fiscal-cycle.service';
+import {
   FacturamaCsdService,
   type UploadFacturamaCsdInput,
   type UpsertFiscalEntityInput,
@@ -218,6 +229,7 @@ export class ApiController {
     @Inject(EquipmentService) private readonly equipment: EquipmentService,
     @Inject(FacturamaCsdService) private readonly facturamaCsd: FacturamaCsdService,
     @Inject(AccountingService) private readonly accounting: AccountingService,
+    @Inject(FiscalCycleService) private readonly fiscalCycle: FiscalCycleService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(PilotService) private readonly pilot: PilotService,
   ) {}
@@ -4448,6 +4460,19 @@ export class ApiController {
     };
   }
 
+  @Delete('accounting/journals/:entryId')
+  deleteDraftJournalEntry(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('entryId') entryId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-je-del',
+      ...this.accounting.deleteDraftJournalEntry(session, entryId),
+    };
+  }
+
   @Post('accounting/journals/:entryId/reverse')
   reverseJournalEntry(
     @Headers('authorization') authHeader: string | undefined,
@@ -4512,6 +4537,165 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-acc-csv',
       ...this.accounting.exportBooksCsv(session, { entityId, dateFrom, dateTo, accountCode }),
+    };
+  }
+
+  // ── Fase 37C · Ciclo fiscal avanzado, nómina y libro de timbres ──────────
+
+  @Get('fiscal/cycle/overview')
+  getFiscalCycleOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('branchId') branchId: string,
+    @Query('entityRfc') entityRfc: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.fiscalCycle.getOverview(
+      session,
+      branchId,
+      entityRfc,
+      req.requestId ?? 'req-fc-ov',
+    );
+  }
+
+  @Post('fiscal/cycle/stamps/top-up')
+  topUpFiscalStamps(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: TopUpStampsInput & { branchId: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fc-topup',
+      ...this.fiscalCycle.topUpStamps(session, body.branchId, body),
+    };
+  }
+
+  @Post('fiscal/cycle/stamps/reconcile')
+  reconcileFiscalStamps(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ReconcileStampsInput & { branchId: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fc-rec',
+      ...this.fiscalCycle.reconcileStamps(session, body.branchId, body),
+    };
+  }
+
+  @Post('fiscal/cycle/stamps/reserve')
+  reserveFiscalStamp(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ReserveStampInput & { branchId: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fc-res',
+      ...this.fiscalCycle.reserveOneStamp(session, body.branchId, body),
+    };
+  }
+
+  @Post('fiscal/cycle/stamps/reservations/:reservationId/release')
+  releaseFiscalStampReservation(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('reservationId') reservationId: string,
+    @Body() body: { branchId: string; notes?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fc-rel',
+      ...this.fiscalCycle.releaseReservation(
+        session,
+        body.branchId,
+        reservationId,
+        body.notes,
+      ),
+    };
+  }
+
+  @Get('fiscal/cycle/global-preview')
+  previewFiscalGlobalV3(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('branchId') branchId: string,
+    @Query('periodicity') periodicity: '01' | '02' | '03' | '04' = '01',
+    @Query('periodLabel') periodLabel = '',
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.fiscalCycle.previewGlobalV3(
+      session,
+      branchId,
+      periodicity,
+      periodLabel,
+      req.requestId ?? 'req-fc-gprev',
+    );
+  }
+
+  @Post('fiscal/cycle/global-corrections')
+  requestGlobalTicketCorrection(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: RequestGlobalCorrectionInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fc-gcor',
+      ...this.fiscalCycle.requestGlobalTicketCorrection(session, body),
+    };
+  }
+
+  @Post('fiscal/cycle/payment-complements')
+  createFiscalPaymentComplement(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: CreatePaymentComplementInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fc-pc',
+      ...this.fiscalCycle.createPaymentComplement(session, body),
+    };
+  }
+
+  @Post('fiscal/cycle/credit-notes')
+  createFiscalCreditNote(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: CreateCreditNoteInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fc-nc',
+      ...this.fiscalCycle.createCreditNote(session, body),
+    };
+  }
+
+  @Post('fiscal/cycle/cancellations')
+  requestFiscalCancellationWorkflow(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: RequestCancellationWorkflowInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fc-can',
+      ...this.fiscalCycle.requestCancellationWorkflow(session, body),
+    };
+  }
+
+  @Post('fiscal/cycle/payroll-stamps')
+  stampFiscalPayrollReceipt(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: StampPayrollReceiptInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-fc-nom',
+      ...this.fiscalCycle.stampPayrollReceipt(session, body),
     };
   }
 }

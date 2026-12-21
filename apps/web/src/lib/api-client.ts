@@ -51,10 +51,19 @@ import type {
   ExpenseCategory,
   ExpenseRecord,
   ExternalDeliveryConnectorState,
+  CreditNoteRecord,
   FacturamaCsdUploadResponse,
   FinancePeriodFilter,
+  FiscalCancellationWorkflow,
+  FiscalCycleOverviewResponse,
   FiscalEntityCsdRecord,
   FiscalEntityOverviewResponse,
+  GlobalPreviewV3Response,
+  GlobalTicketCorrectionRequest,
+  PaymentComplementRecord,
+  PayrollStampRecord,
+  StampLedgerEntry,
+  StampPoolAccount,
   FloorState,
   GlobalPaymentGatewayConfig,
   HrAttendanceAdjustment,
@@ -3501,6 +3510,13 @@ export const apiClient = {
     );
   },
 
+  deleteDraftJournalEntry(entryId: string) {
+    return apiFetch<{ requestId: string; deletedId: string; folio: string }>(
+      `/accounting/journals/${encodeURIComponent(entryId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
   reverseJournalEntry(entryId: string, reason: string) {
     return apiFetch<{ requestId: string; original: JournalEntry; reversal: JournalEntry }>(
       `/accounting/journals/${encodeURIComponent(entryId)}/reverse`,
@@ -3562,6 +3578,124 @@ export const apiClient = {
     const qs = sp.toString() ? `?${sp.toString()}` : '';
     return apiFetch<{ requestId: string; fileName: string; csv: string }>(
       `/accounting/books/export-csv${qs}`,
+    );
+  },
+
+  // ---------- Fase 37C · Ciclo fiscal avanzado, nómina y timbres ----------
+
+  getFiscalCycleOverview(branchId: string, entityRfc?: string) {
+    const sp = new URLSearchParams({ branchId });
+    if (entityRfc) sp.set('entityRfc', entityRfc);
+    return apiFetch<FiscalCycleOverviewResponse>(`/fiscal/cycle/overview?${sp.toString()}`);
+  },
+
+  topUpFiscalStamps(payload: {
+    branchId: string;
+    entityRfc?: string;
+    quantity: number;
+    providerCostCents?: number;
+    salePriceCents?: number;
+    lowBalanceThreshold?: number;
+    notes?: string;
+    idempotencyKey?: string;
+  }) {
+    return apiFetch<{
+      requestId: string;
+      pool: StampPoolAccount;
+      ledgerEntry: StampLedgerEntry;
+      deduplicated: boolean;
+    }>('/fiscal/cycle/stamps/top-up', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  reconcileFiscalStamps(payload: {
+    branchId: string;
+    entityRfc?: string;
+    providerReportedBalance: number;
+    notes?: string;
+  }) {
+    return apiFetch<{ requestId: string; pool: StampPoolAccount; diff: number }>(
+      '/fiscal/cycle/stamps/reconcile',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  getFiscalGlobalPreviewV3(branchId: string, periodicity: '01' | '02' | '03' | '04', periodLabel: string) {
+    const sp = new URLSearchParams({ branchId, periodicity, periodLabel });
+    return apiFetch<GlobalPreviewV3Response>(`/fiscal/cycle/global-preview?${sp.toString()}`);
+  },
+
+  requestGlobalTicketCorrection(payload: {
+    branchId: string;
+    orderId: string;
+    recipientRfc: string;
+    recipientName: string;
+    reason: string;
+  }) {
+    return apiFetch<{ requestId: string; correction: GlobalTicketCorrectionRequest }>(
+      '/fiscal/cycle/global-corrections',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createFiscalPaymentComplement(payload: {
+    branchId: string;
+    originRef: string;
+    totalOperationCents: number;
+    paidAmountCents: number;
+    paymentForm?: string;
+    paymentDate: string;
+    simulateRejection?: boolean;
+  }) {
+    return apiFetch<{ requestId: string; complement: PaymentComplementRecord; pool: StampPoolAccount }>(
+      '/fiscal/cycle/payment-complements',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createFiscalCreditNote(payload: {
+    branchId: string;
+    originUuid?: string | null;
+    recipientRfc: string;
+    amountCents: number;
+    reason: string;
+    refundMoneyExecuted?: boolean;
+    accountingReversalExecuted?: boolean;
+  }) {
+    return apiFetch<{ requestId: string; creditNote: CreditNoteRecord; pool: StampPoolAccount }>(
+      '/fiscal/cycle/credit-notes',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  requestFiscalCancellationWorkflow(payload: {
+    branchId: string;
+    invoiceId: string;
+    reason: '01' | '02' | '03' | '04';
+    requiresReceiverAcceptance?: boolean;
+    replacementUuid?: string | null;
+    actionCancelCfdi?: boolean;
+    actionRefundMoney?: boolean;
+    actionReverseAccounting?: boolean;
+    notes?: string;
+  }) {
+    return apiFetch<{ requestId: string; workflow: FiscalCancellationWorkflow }>(
+      '/fiscal/cycle/cancellations',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  stampFiscalPayrollReceipt(payload: {
+    branchId: string;
+    payrollPeriodId: string;
+    payrollReceiptId: string;
+    simulateRejection?: boolean;
+  }) {
+    return apiFetch<{ requestId: string; payrollStamp: PayrollStampRecord; pool: StampPoolAccount }>(
+      '/fiscal/cycle/payroll-stamps',
+      { method: 'POST', body: JSON.stringify(payload) },
     );
   },
 };

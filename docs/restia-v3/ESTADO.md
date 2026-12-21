@@ -6,9 +6,9 @@
   - Fases 01–16: [docs/ESTADO.md](../ESTADO.md) (confirmadas por el propietario)
   - Fases 17–32: [docs/RESTIA_V2_ESTADO.md](../RESTIA_V2_ESTADO.md) (verificación real en código documentada en [INVENTARIO.md](./INVENTARIO.md))
 - **Versión base auditada:** Commit `ff79683` (`feat/restia-v2` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Fase 37B (CFDI desde POS y Autofacturación QR) + Formato fecha MX (20/12/2026) completados**
+- **Fase activa:** **Fase 37C (Ciclo fiscal avanzado, nómina y libro de timbres) + Opción 1 en Pólizas completadas**
 - **Estado de la fase activa:** **Completada (Sandbox), probada y publicada en `origin/main`**
-- **Siguiente paso propuesto:** `Inicia fase 41` (Balanza de comprobación y Estados Financieros) o `Inicia fase 37C` (Ciclo fiscal avanzado y libro de timbres).
+- **Siguiente paso propuesto:** `Inicia fase 41` (Balanza de comprobación y Estados Financieros) o `Inicia fase 37D` (CFDI recibidos y emitidos XML/ZIP).
 
 ---
 
@@ -22,7 +22,7 @@
 | **36** | Libro diario, mayor y auxiliares | 35 | **Completada** | [36.md](./36.md) |
 | **37A** | Facturama Multiemisor y alta fiscal (.cer/.key CSD) | 34 + docs proveedor | **Completada (Sandbox)** | [37A.md](./37A.md) |
 | **37B** | CFDI desde POS y autofacturación QR pública | 37A | **Completada (Sandbox)** | [37B.md](./37B.md) |
-| **37C** | Ciclo fiscal avanzado, factura global, nómina y timbres | 37B, 21A–C | Pendiente | — |
+| **37C** | Ciclo fiscal avanzado, factura global, nómina y timbres | 37B, 21A–C | **Completada (Sandbox)** | [37C.md](./37C.md) |
 | **37D** | CFDI recibidos y emitidos (XML/ZIP + conector SAT) | 37A | Pendiente | — |
 | **38** | Bancos y conciliación (CSV/Excel, cuentas puente) | 35, 36 | Pendiente | — |
 | **39** | Clientes, proveedores y cartera (CxC / CxP) | 35, 36 | Pendiente | — |

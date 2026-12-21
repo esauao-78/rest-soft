@@ -3933,4 +3933,278 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(200);
     expect(csvRes.body.csv).toContain("'=SUM(1+1)");
   });
+
+  it('Opción 1 Pólizas: permite eliminar borrador pero bloquea eliminar póliza contabilizada', async () => {
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const pToken = step2.body.platformToken as string;
+    const platOv = await request(app.getHttpServer())
+      .get('/api/v1/platform/overview')
+      .set('Authorization', `Bearer ${pToken}`)
+      .expect(200);
+    const premiumPlan = platOv.body.plans.find((p: { code: string }) => p.code === 'premium_ia');
+    await request(app.getHttpServer())
+      .patch('/api/v1/platform/plans/premium_ia')
+      .set('Authorization', `Bearer ${pToken}`)
+      .send({
+        modules: [...new Set([...premiumPlan.modules, 'contabilidad.asistida', 'contabilidad.integral'])],
+      })
+      .expect(200);
+
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+
+    const draft = await request(app.getHttpServer())
+      .post('/api/v1/accounting/journals')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entryDate: '2026-12-20',
+        type: 'diario',
+        concept: 'Borrador eliminable',
+        autoPost: false,
+        lines: [
+          { accountCode: '101.01', debitCents: 10000, creditCents: 0 },
+          { accountCode: '301.01', debitCents: 0, creditCents: 10000 },
+        ],
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/accounting/journals/${draft.body.entry.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    const posted = await request(app.getHttpServer())
+      .post('/api/v1/accounting/journals')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entryDate: '2026-12-20',
+        type: 'diario',
+        concept: 'Póliza contabilizada inmutable',
+        autoPost: true,
+        lines: [
+          { accountCode: '101.01', debitCents: 10000, creditCents: 0 },
+          { accountCode: '301.01', debitCents: 0, creditCents: 10000 },
+        ],
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/accounting/journals/${posted.body.entry.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+  });
+
+  it('Fase 37C: 10 tickets/3 facturados (7 elegibles), complementos $600+$400, rechazo sin cobro y concurrencia de 1 timbre sin sobregiro', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+    const branchId = (loginRes.body.session?.allowedBranches?.[0]?.id ??
+      loginRes.body.allowedBranches?.[0]?.id ??
+      'br-brisa-mzt') as string;
+    const store = app.get(TenantStoreService);
+    const db = store.getRawDatabase();
+
+    // Preparar exactamente 10 tickets pagados, 3 ya facturados individualmente -> 7 elegibles
+    db.ordersByBranch[branchId] = Array.from({ length: 10 }, (_, idx) => ({
+      id: `ord-37c-${idx + 1}`,
+      folio: `F37C-${String(idx + 1).padStart(2, '0')}`,
+      organizationId: 'org-brisa',
+      branchId,
+      channel: 'mesa',
+      tableId: null,
+      tableNumber: null,
+      guests: 2,
+      waiterName: 'Mesero Test',
+      customer: null,
+      version: 1,
+      elaborationStatus: 'entregado',
+      paymentStatus: 'pagado',
+      roundsSent: 1,
+      items: [
+        {
+          id: `it-37c-${idx + 1}`,
+          productId: 'prod-1',
+          name: 'Platillo prueba',
+          unitPriceCents: 11600,
+          quantity: 1,
+          note: '',
+          prepAreaName: 'Cocina',
+          isDraft: false,
+          roundNumber: 1,
+          elaborationStatus: 'entregado',
+          sentAt: '2026-12-20T12:00:00.000Z',
+          canceledAt: null,
+          cancelReason: null,
+          canceledBy: null,
+        },
+      ],
+      kitchenTickets: [],
+      corrections: [],
+      discountCents: 0,
+      createdAt: '2026-12-20T12:00:00.000Z',
+      updatedAt: '2026-12-20T12:00:00.000Z',
+    }));
+
+    db.cfdiInvoicesByOrg['org-brisa'] = [0, 1, 2].map((i) => ({
+      id: `inv-37c-${i + 1}`,
+      organizationId: 'org-brisa',
+      branchId,
+      scope: 'restaurant_to_guest',
+      invoiceKind: 'individual',
+      status: 'timbrado',
+      uuid: `UUID-37C-000${i + 1}`,
+      pacRequestId: `pac-37c-${i + 1}`,
+      pacProvider: 'facturama_sandbox',
+      series: 'A',
+      folio: `${i + 1}`,
+      orderIds: [`ord-37c-${i + 1}`],
+      ticketTokens: [`tok-37c-${i + 1}`],
+      issuerRfc: 'XAXX010101000',
+      issuerName: 'RESTAURANTE PRUEBA',
+      recipientRfc: 'XAXX010101000',
+      recipientName: 'PUBLICO',
+      recipientPostalCode: '82000',
+      recipientRegimenFiscal: '601',
+      usoCfdi: 'G03',
+      currency: 'MXN',
+      paymentForm: '01',
+      subtotalCents: 10000,
+      ivaCents: 1600,
+      totalCents: 11600,
+      xmlContent: '',
+      pdfSummaryText: '',
+      substitutesUuid: null,
+      substitutedByInvoiceId: null,
+      cancellationReason: null,
+      cancelledAt: null,
+      globalPeriodicity: null,
+      pacAttempts: 1,
+      lastPacMessage: 'ok',
+      issuedAt: '2026-12-20T12:00:00.000Z',
+      updatedAt: '2026-12-20T12:00:00.000Z',
+    }));
+
+    const preview = await request(app.getHttpServer())
+      .get('/api/v1/fiscal/cycle/global-preview')
+      .query({ branchId, periodicity: '01', periodLabel: '2026-12' })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(preview.body.totalTicketsEvaluated).toBe(10);
+    expect(preview.body.eligibleCount).toBe(7);
+    expect(preview.body.excludedCount).toBe(3);
+
+    // Recargar 4 timbres: 2 para complementos, 1 para nota de crédito, 1 para carrera de concurrencia
+    const topUp = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/cycle/stamps/top-up')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ branchId, quantity: 4, idempotencyKey: 'topup-37c-test' })
+      .expect(201);
+    expect(topUp.body.pool.available).toBe(4);
+
+    // Idempotencia: repetir la misma recarga no duplica saldo
+    const topUpDup = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/cycle/stamps/top-up')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ branchId, quantity: 4, idempotencyKey: 'topup-37c-test' })
+      .expect(201);
+    expect(topUpDup.body.deduplicated).toBe(true);
+    expect(topUpDup.body.pool.available).toBe(4);
+
+    // Rechazo simulado en complemento libera el timbre sin cobro
+    const rej = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/cycle/payment-complements')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId,
+        originRef: 'FAC-PPD-TEST',
+        totalOperationCents: 100000,
+        paidAmountCents: 60000,
+        paymentDate: '2026-12-20',
+        simulateRejection: true,
+        idempotencyKey: 'cp-rej-37c',
+      })
+      .expect(201);
+    expect(rej.body.complement.status).toBe('rechazado_sandbox');
+    expect(rej.body.pool.available).toBe(4);
+
+    // Complementos de $600 y $400 liquidan operación de $1,000
+    const pc1 = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/cycle/payment-complements')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId,
+        originRef: 'FAC-PPD-TEST',
+        totalOperationCents: 100000,
+        paidAmountCents: 60000,
+        paymentDate: '2026-12-20',
+      })
+      .expect(201);
+    expect(pc1.body.complement.remainingBalanceCents).toBe(40000);
+
+    const pc2 = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/cycle/payment-complements')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId,
+        originRef: 'FAC-PPD-TEST',
+        totalOperationCents: 100000,
+        paidAmountCents: 40000,
+        paymentDate: '2026-12-20',
+      })
+      .expect(201);
+    expect(pc2.body.complement.remainingBalanceCents).toBe(0);
+    expect(pc2.body.pool.available).toBe(2);
+
+    // Nota de crédito distinguiendo dinero vs contabilidad
+    const nc = await request(app.getHttpServer())
+      .post('/api/v1/fiscal/cycle/credit-notes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId,
+        recipientRfc: 'XAXX010101000',
+        amountCents: 20000,
+        reason: 'Descuento acordado',
+        refundMoneyExecuted: false,
+        accountingReversalExecuted: true,
+      })
+      .expect(201);
+    expect(nc.body.creditNote.refundMoneyExecuted).toBe(false);
+    expect(nc.body.creditNote.accountingReversalExecuted).toBe(true);
+    expect(nc.body.pool.available).toBe(1);
+
+    // Concurrencia: 2 trabajadores compiten por 1 único timbre disponible -> 1 gana (201) y 1 recibe 409
+    const [w1, w2] = await Promise.all([
+      request(app.getHttpServer())
+        .post('/api/v1/fiscal/cycle/stamps/reserve')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ branchId, operationKey: 'race-op-1', workerId: 'worker-A' }),
+      request(app.getHttpServer())
+        .post('/api/v1/fiscal/cycle/stamps/reserve')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ branchId, operationKey: 'race-op-2', workerId: 'worker-B' }),
+    ]);
+    const statuses = [w1.status, w2.status].sort();
+    expect(statuses).toEqual([201, 409]);
+
+    const ov = await request(app.getHttpServer())
+      .get('/api/v1/fiscal/cycle/overview')
+      .query({ branchId })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(ov.body.stampPool.available).toBe(0);
+    expect(ov.body.stampPool.reserved).toBe(1);
+    expect(ov.body.stampPool.consumed).toBe(3);
+  });
 });
