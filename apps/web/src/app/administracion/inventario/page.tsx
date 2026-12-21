@@ -1848,44 +1848,59 @@ export default function InventarioRecetasPage() {
                     )}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-3">
-                    <input
-                      type="text"
-                      required
-                      value={subName}
-                      onChange={(e) => setSubName(e.target.value)}
-                      placeholder="Nombre subreceta *"
-                      className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs sm:col-span-3"
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="1"
-                      value={subYieldQty}
-                      onChange={(e) => setSubYieldQty(e.target.value)}
-                      placeholder="Rinde (ej. 1000)"
-                      className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
-                    />
-                    <select
-                      value={subYieldUnit}
-                      onChange={(e) => setSubYieldUnit(e.target.value as InventoryInputUnit)}
-                      className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
-                    >
-                      {(Object.keys(INVENTORY_UNIT_LABELS) as InventoryInputUnit[]).map((u) => (
-                        <option key={u} value={u}>
-                          {INVENTORY_UNIT_LABELS[u]}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      min="1"
-                      max="100"
-                      value={subYieldPct}
-                      onChange={(e) => setSubYieldPct(e.target.value)}
-                      placeholder="Rend. %"
-                      title="Rendimiento %"
-                      className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
-                    />
+                    <div className="sm:col-span-3">
+                      <input
+                        type="text"
+                        required
+                        value={subName}
+                        onChange={(e) => setSubName(e.target.value)}
+                        placeholder="Nombre subreceta *"
+                        className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
+                      />
+                    </div>
+                    <label className="space-y-1">
+                      <span className="block text-[11px] font-bold text-[#103D40]">
+                        Cantidad ya preparada
+                      </span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={subYieldQty}
+                        onChange={(e) => setSubYieldQty(e.target.value)}
+                        placeholder="Ej. 2"
+                        className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[11px] font-bold text-[#48606A]">Unidad</span>
+                      <select
+                        value={subYieldUnit}
+                        onChange={(e) => setSubYieldUnit(e.target.value as InventoryInputUnit)}
+                        className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
+                      >
+                        {(Object.keys(INVENTORY_UNIT_LABELS) as InventoryInputUnit[]).map((u) => (
+                          <option key={u} value={u}>
+                            {INVENTORY_UNIT_LABELS[u]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[11px] font-bold text-[#48606A]">
+                        Rendimiento %
+                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={subYieldPct}
+                        onChange={(e) => setSubYieldPct(e.target.value)}
+                        placeholder="100"
+                        title="Rendimiento %"
+                        className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
+                      />
+                    </label>
                   </div>
 
                   <div className="grid grid-cols-12 gap-1.5">
@@ -1971,21 +1986,55 @@ export default function InventarioRecetasPage() {
                     </ul>
                   )}
 
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#48606A]">
-                      Costo total subreceta:{' '}
-                      <strong className="font-mono text-[#103D40]">
-                        {formatMxn(subDraftTotalCostCents)}
-                      </strong>
-                    </span>
-                    <button
-                      type="submit"
-                      disabled={busy || subLines.length === 0}
-                      className="h-9 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white disabled:opacity-50"
-                    >
-                      Guardar subreceta
-                    </button>
-                  </div>
+                  {(() => {
+                    const draftYield = convertToBaseUnit(
+                      Number.parseFloat(subYieldQty) || 0,
+                      subYieldUnit,
+                    );
+                    const costPerBaseUnitMxn =
+                      draftYield.baseQty > 0
+                        ? subDraftTotalCostCents / 100 / draftYield.baseQty
+                        : 0;
+                    const majorLabel =
+                      draftYield.baseUnit === 'g'
+                        ? 'kg'
+                        : draftYield.baseUnit === 'ml'
+                          ? 'L'
+                          : null;
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="space-y-0.5 text-[#48606A]">
+                          <div>
+                            Costo total subreceta:{' '}
+                            <strong className="font-mono text-[#103D40]">
+                              {formatMxn(subDraftTotalCostCents)}
+                            </strong>
+                          </div>
+                          <div className="text-[11px]">
+                            Costo por {draftYield.baseUnit}:{' '}
+                            <strong className="font-mono text-[#103D40]">
+                              ${costPerBaseUnitMxn.toFixed(4)} / {draftYield.baseUnit}
+                            </strong>
+                            {majorLabel && draftYield.baseQty > 0 && (
+                              <span className="ml-1 font-mono text-[#48606A]">
+                                (${(costPerBaseUnitMxn * 1000).toFixed(2)} / {majorLabel})
+                              </span>
+                            )}
+                            <span className="ml-1 text-[10px] text-[#64748B]">
+                              (Total ÷ cantidad ya preparada)
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={busy || subLines.length === 0}
+                          className="h-9 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white disabled:opacity-50"
+                        >
+                          Guardar subreceta
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </form>
 
                 <div className="relative">
@@ -2012,6 +2061,9 @@ export default function InventarioRecetasPage() {
                     )
                     .map((s) => {
                       const isOpen = expandedSubRecipeIds.includes(s.id);
+                      const subTotalCents = computeSubRecipeTotalCostCents(s);
+                      const subCostPerBaseMxn =
+                        s.yieldBaseQty > 0 ? subTotalCents / 100 / s.yieldBaseQty : 0;
                       return (
                         <div
                           key={s.id}
@@ -2033,12 +2085,15 @@ export default function InventarioRecetasPage() {
                               <div className="truncate font-extrabold text-[#162A32]">{s.name}</div>
                               <div className="text-[11px] text-[#48606A]">
                                 Rinde {formatBaseQuantity(s.yieldBaseQty, s.yieldUnit)} ({s.yieldPercent}
-                                %) · {s.lines.length} insumo(s)
+                                %) · {s.lines.length} insumo(s) ·{' '}
+                                <span className="font-mono font-bold text-[#103D40]">
+                                  ${subCostPerBaseMxn.toFixed(4)} / {s.yieldUnit}
+                                </span>
                               </div>
                             </div>
                             <div className="flex shrink-0 items-center gap-2">
                               <span className="rounded-md bg-white px-2 py-0.5 font-mono text-xs font-bold text-[#103D40]">
-                                {formatMxn(computeSubRecipeTotalCostCents(s))}
+                                {formatMxn(subTotalCents)}
                               </span>
                               <ChevronDown
                                 className={`h-4 w-4 text-[#48606A] transition-transform ${
