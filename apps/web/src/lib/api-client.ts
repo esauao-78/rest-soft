@@ -3,8 +3,20 @@ import type {
   AccountingExportTarget,
   AccountingSuiteOverviewResponse,
   BudgetLineRecord,
+  CreativeAssetDraft,
   ExternalFirmGrant,
   FixedAssetRecord,
+  MarketingCampaignRecord,
+  MarketingContactConsent,
+  MarketingOverviewResponse,
+  SocialPostSchedule,
+  V2AutomationRule,
+  V2CandidateRecord,
+  V2ChecklistTemplate,
+  V2HrWhatsappNotice,
+  V2ModulesOverviewResponse,
+  V2PurchaseOrderRecord,
+  V2ReputationSurvey,
   AccountType,
   AccountingAccount,
   AccountingBooksResponse,
@@ -3868,6 +3880,141 @@ export const apiClient = {
     if (entityId) sp.set('entityId', entityId);
     return apiFetch<{ requestId: string; target: AccountingExportTarget; fileName: string; content: string }>(
       `/accounting/export-software?${sp.toString()}`,
+    );
+  },
+
+  // ---------- Módulos V2 (23-32) ----------
+
+  getV2Overview(branchId: string) {
+    return apiFetch<V2ModulesOverviewResponse>(
+      `/v2/overview?branchId=${encodeURIComponent(branchId)}`,
+    );
+  },
+
+  createV2WhatsappNotice(payload: {
+    branchId: string;
+    recipientName: string;
+    message: string;
+    kind: 'comunicado' | 'aviso_turno' | 'solicitud_permiso';
+  }) {
+    return apiFetch<{ requestId: string; notice: V2HrWhatsappNotice }>(
+      '/v2/whatsapp-notices',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createV2Candidate(payload: { branchId: string; fullName: string; position: string; score?: number | null }) {
+    return apiFetch<{ requestId: string; candidate: V2CandidateRecord }>(
+      '/v2/candidates',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createV2Checklist(payload: {
+    branchId: string;
+    shift: 'apertura' | 'intermedio' | 'cierre';
+    title: string;
+    labels: string[];
+  }) {
+    return apiFetch<{ requestId: string; checklist: V2ChecklistTemplate }>(
+      '/v2/checklists',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  toggleV2ChecklistItem(checklistId: string, itemId: string) {
+    return apiFetch<{ requestId: string; checklist: V2ChecklistTemplate }>(
+      `/v2/checklists/${encodeURIComponent(checklistId)}/items/${encodeURIComponent(itemId)}/toggle`,
+      { method: 'POST' },
+    );
+  },
+
+  createV2PurchaseOrder(payload: {
+    branchId: string;
+    supplierName: string;
+    items: Array<{ description: string; qtyOrdered: number; unitCostCents: number }>;
+  }) {
+    return apiFetch<{ requestId: string; purchaseOrder: V2PurchaseOrderRecord }>(
+      '/v2/purchase-orders',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createV2Survey(payload: { branchId: string; guestName: string; score: number; comment: string }) {
+    return apiFetch<{ requestId: string; survey: V2ReputationSurvey }>(
+      '/v2/surveys',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  createV2Automation(payload: {
+    name: string;
+    trigger: 'stock_bajo' | 'retraso_kds' | 'cumpleanos_cliente';
+    action: 'alerta_gerente' | 'whatsapp_sandbox' | 'cupon_lealtad';
+  }) {
+    return apiFetch<{ requestId: string; rule: V2AutomationRule }>(
+      '/v2/automations',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  // ---------- Fases V3 53-57 · Marketing, Creativo IA y Social ----------
+
+  getMarketingV3Overview() {
+    return apiFetch<MarketingOverviewResponse>('/marketing/overview');
+  },
+
+  upsertMarketingConsent(payload: {
+    customerId: string;
+    customerName: string;
+    email?: string | null;
+    phone?: string | null;
+    emailOptIn: boolean;
+    whatsappOptIn: boolean;
+    smsOptIn?: boolean;
+  }) {
+    return apiFetch<{ requestId: string; consent: MarketingContactConsent }>(
+      '/marketing/consents',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  runMarketingCampaignSandbox(payload: {
+    name: string;
+    channel: 'email_resend_sandbox' | 'whatsapp_sandbox';
+    trigger: 'manual' | 'bienvenida' | 'cumpleanos' | 'recuperacion_30d' | 'carrito_abandonado';
+    maxSendsPerContact?: number;
+  }) {
+    return apiFetch<{ requestId: string; campaign: MarketingCampaignRecord }>(
+      '/marketing/campaigns',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  generateMarketingCreative(productId: string) {
+    return apiFetch<{ requestId: string; creative: CreativeAssetDraft }>(
+      '/marketing/creatives',
+      { method: 'POST', body: JSON.stringify({ productId }) },
+    );
+  },
+
+  scheduleMarketingSocialPost(payload: {
+    provider: 'zernio_sandbox' | 'meta_sandbox';
+    channel: 'instagram' | 'facebook' | 'tiktok';
+    creativeId?: string | null;
+    caption: string;
+    scheduledFor: string;
+  }) {
+    return apiFetch<{ requestId: string; post: SocialPostSchedule }>(
+      '/marketing/social-posts',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  approveMarketingSocialPost(postId: string) {
+    return apiFetch<{ requestId: string; post: SocialPostSchedule }>(
+      `/marketing/social-posts/${encodeURIComponent(postId)}/approve`,
+      { method: 'POST' },
     );
   },
 

@@ -160,6 +160,7 @@ import { V2ModulesService } from '../v2/v2-modules.service';
 import { FixedAssetsService, type CreateFixedAssetInput } from '../accounting/fixed-assets.service';
 import { AccountingSuiteV3Service } from '../accounting/accounting-suite-v3.service';
 import { MarketingV3Service } from '../marketing/marketing-v3.service';
+import { PostgresRedisService } from '../store/postgres-redis.service';
 import {
   FiscalCycleService,
   type CreateCreditNoteInput,
@@ -263,6 +264,7 @@ export class ApiController {
     @Inject(FixedAssetsService) private readonly fixedAssets: FixedAssetsService,
     @Inject(AccountingSuiteV3Service) private readonly accountingSuite: AccountingSuiteV3Service,
     @Inject(MarketingV3Service) private readonly marketingV3: MarketingV3Service,
+    @Inject(PostgresRedisService) private readonly infra: PostgresRedisService,
     @Inject(FiscalCycleService) private readonly fiscalCycle: FiscalCycleService,
     @Inject(CfdiVaultService) private readonly cfdiVault: CfdiVaultService,
     @Inject(OpsService) private readonly ops: OpsService,
@@ -5318,5 +5320,12 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     return { requestId: req.requestId ?? 'req-mkt-app', ...this.marketingV3.approveSocialPost(session, postId) };
+  }
+
+  // ── Infraestructura real PostgreSQL 16 + Redis 7 ─────────────────────────
+
+  @Get('health/infra')
+  async getInfraHealth() {
+    return this.infra.healthCheck();
   }
 }

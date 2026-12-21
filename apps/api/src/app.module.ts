@@ -34,11 +34,13 @@ import { CfdiVaultService } from './payments-cfdi/cfdi-vault.service';
 import { PrintingService } from './printing/printing.service';
 import { SaasBillingService } from './saas/saas-billing.service';
 import { TenantStoreService } from './store/tenant-store.service';
+import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
   controllers: [ApiController],
   providers: [
     TenantStoreService,
+    PostgresRedisService,
     AuthService,
     KdsService,
     OrdersService,
