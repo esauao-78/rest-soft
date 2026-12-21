@@ -4,11 +4,39 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pencil, Tag, Trash2 } from 'lucide-react';
 import {
   formatMxn,
+  isPromotionActiveOnDate,
   type DemoCoupon,
   type DemoPromotion,
   type FloorState,
+  type PromotionScheduleMode,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
+
+const WEEKDAY_LABELS = [
+  { day: 1, short: 'L' },
+  { day: 2, short: 'M' },
+  { day: 3, short: 'X' },
+  { day: 4, short: 'J' },
+  { day: 5, short: 'V' },
+  { day: 6, short: 'S' },
+  { day: 0, short: 'D' },
+] as const;
+
+function describeSchedule(p: DemoPromotion): string {
+  const mode = p.scheduleMode ?? 'always';
+  if (mode === 'weekly') {
+    const names = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    const days = (p.daysOfWeek ?? []).map((d) => names[d] ?? '').filter(Boolean).join(', ');
+    return `${days || 'Todos los días'}${p.repeatWeekly !== false ? ' (cada semana)' : ''}`;
+  }
+  if (mode === 'dates') {
+    if (p.startDate && p.endDate) return `${formatDateMx(p.startDate)} – ${formatDateMx(p.endDate)}`;
+    if (p.startDate) return `Desde ${formatDateMx(p.startDate)}`;
+    if (p.endDate) return `Hasta ${formatDateMx(p.endDate)}`;
+  }
+  return 'Todos los días';
+}
 
 interface Props {
   branchId: string;
@@ -29,6 +57,12 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
   const [promoValue, setPromoValue] = useState('15');
   const [promoBuyQty, setPromoBuyQty] = useState('3');
   const [promoPayQty, setPromoPayQty] = useState('2');
+  const [promoScheduleMode, setPromoScheduleMode] = useState<PromotionScheduleMode>('always');
+  const [promoDaysOfWeek, setPromoDaysOfWeek] = useState<number[]>([3]);
+  const [promoRepeatWeekly, setPromoRepeatWeekly] = useState(true);
+  const [promoStartDate, setPromoStartDate] = useState('');
+  const [promoEndDate, setPromoEndDate] = useState('');
+  const [promoAutoApply, setPromoAutoApply] = useState(true);
 
   // Cupón
   const [editingCouponCode, setEditingCouponCode] = useState<string | null>(null);
@@ -118,6 +152,12 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
           `Lleva ${buyQty} y paga ${payQty} (el más barato gratis en cada grupo).`,
         buyQty,
         payQty,
+        scheduleMode: promoScheduleMode,
+        daysOfWeek: promoScheduleMode === 'weekly' ? promoDaysOfWeek : undefined,
+        repeatWeekly: promoScheduleMode === 'weekly' ? promoRepeatWeekly : undefined,
+        startDate: promoStartDate || undefined,
+        endDate: promoEndDate || undefined,
+        autoApply: promoAutoApply,
       };
     } else {
       const num = Number.parseFloat(promoValue) || 0;
@@ -134,16 +174,25 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
         ...(promoMode === 'percent'
           ? { percent: Math.min(100, Math.round(num)) }
           : { fixedCents: Math.round(num * 100) }),
+        scheduleMode: promoScheduleMode,
+        daysOfWeek: promoScheduleMode === 'weekly' ? promoDaysOfWeek : undefined,
+        repeatWeekly: promoScheduleMode === 'weekly' ? promoRepeatWeekly : undefined,
+        startDate: promoStartDate || undefined,
+        endDate: promoEndDate || undefined,
+        autoApply: promoAutoApply,
       };
     }
     const next = editingPromoId
       ? promotions.map((p) => (p.id === editingPromoId ? item : p))
       : [item, ...promotions];
-    await saveFloorLists(next, coupons, editingPromoId ? 'Promoción actualizada.' : 'Promoción agregada y publicada en Mi Club.');
+    await saveFloorLists(next, coupons, editingPromoId ? 'Promoción actualizada.' : 'Promoción agregada y publicada en Caja y Mi Club.');
     setEditingPromoId(null);
     setPromoLabel('');
     setPromoDesc('');
     setPromoValue('15');
+    setPromoScheduleMode('always');
+    setPromoStartDate('');
+    setPromoEndDate('');
   };
 
   const handleSaveCoupon = async (e: React.FormEvent) => {
@@ -266,6 +315,81 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                 </div>
               )}
             </div>
+            {/* Programación: siempre, días de la semana recurrentes o fechas de calendario */}
+            <div className="space-y-2 rounded-lg border border-[#DFE5E8] bg-white p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#103D40]">¿Cuándo aplica?</span>
+                <select
+                  value={promoScheduleMode}
+                  onChange={(e) => setPromoScheduleMode(e.target.value as PromotionScheduleMode)}
+                  className="h-8 rounded-md border border-[#DFE5E8] bg-white px-2 text-[11px]"
+                >
+                  <option value="always">Todos los días</option>
+                  <option value="weekly">Días de la semana (recurrente)</option>
+                  <option value="dates">Fecha específica / rango</option>
+                </select>
+              </div>
+
+              {promoScheduleMode === 'weekly' && (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap gap-1">
+                    {WEEKDAY_LABELS.map((w) => {
+                      const active = promoDaysOfWeek.includes(w.day);
+                      return (
+                        <button
+                          key={w.day}
+                          type="button"
+                          onClick={() =>
+                            setPromoDaysOfWeek((prev) =>
+                              prev.includes(w.day)
+                                ? prev.filter((d) => d !== w.day)
+                                : [...prev, w.day],
+                            )
+                          }
+                          className={`h-8 w-8 rounded-lg text-[11px] font-bold ${
+                            active
+                              ? 'bg-[#103D40] text-white'
+                              : 'border border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A]'
+                          }`}
+                        >
+                          {w.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[#48606A]">
+                    <input
+                      type="checkbox"
+                      checked={promoRepeatWeekly}
+                      onChange={(e) => setPromoRepeatWeekly(e.target.checked)}
+                    />
+                    Repetir todas las semanas
+                  </label>
+                </div>
+              )}
+
+              {promoScheduleMode === 'dates' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <p className="mb-0.5 text-[10px] text-[#48606A]">Desde (calendario)</p>
+                    <DateInputMx value={promoStartDate} onChange={setPromoStartDate} />
+                  </div>
+                  <div>
+                    <p className="mb-0.5 text-[10px] text-[#48606A]">Hasta (calendario)</p>
+                    <DateInputMx value={promoEndDate} onChange={setPromoEndDate} />
+                  </div>
+                </div>
+              )}
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 pt-1 text-[11px] font-semibold text-[#103D40]">
+                <input
+                  type="checkbox"
+                  checked={promoAutoApply}
+                  onChange={(e) => setPromoAutoApply(e.target.checked)}
+                />
+                Aplicar automáticamente en Caja cuando esté vigente
+              </label>
+            </div>
             <div className="flex gap-2">
               <button
                 type="submit"
@@ -313,6 +437,23 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                             ? `-${formatMxn(p.fixedCents)}`
                             : ''}
                     </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-bold ${
+                          isPromotionActiveOnDate(p)
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : 'bg-[#F0F2F4] text-[#48606A]'
+                        }`}
+                      >
+                        {isPromotionActiveOnDate(p) ? 'Vigente hoy' : 'Programada'}
+                      </span>
+                      <span className="text-[#48606A]">{describeSchedule(p)}</span>
+                      {p.autoApply && (
+                        <span className="rounded-full bg-orange-100 px-2 py-0.5 font-bold text-[#BD400D]">
+                          Auto en Caja
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="flex gap-1.5">
                     <button
@@ -336,6 +477,12 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                           setPromoMode('fixed');
                           setPromoValue(String(p.fixedCents / 100));
                         }
+                        setPromoScheduleMode(p.scheduleMode ?? 'always');
+                        setPromoDaysOfWeek(p.daysOfWeek ?? [3]);
+                        setPromoRepeatWeekly(p.repeatWeekly ?? true);
+                        setPromoStartDate(p.startDate ?? '');
+                        setPromoEndDate(p.endDate ?? '');
+                        setPromoAutoApply(p.autoApply ?? true);
                       }}
                       className="rounded border border-[#DFE5E8] p-1.5 text-[#103D40]"
                       title="Editar promoción"

@@ -67,6 +67,8 @@ export interface DemoCoupon {
   fixedCents?: number;
 }
 
+export type PromotionScheduleMode = 'always' | 'weekly' | 'dates';
+
 export interface DemoPromotion {
   id: string;
   label: string;
@@ -76,6 +78,43 @@ export interface DemoPromotion {
   /** Promociones de cantidad tipo 2x1 o 3x2 (lleva N, paga M) */
   buyQty?: number;
   payQty?: number;
+  /** Vigencia / programación de la promoción */
+  scheduleMode?: PromotionScheduleMode;
+  /** 0=Dom, 1=Lun, 2=Mar, 3=Mié, 4=Jue, 5=Vie, 6=Sáb */
+  daysOfWeek?: number[];
+  /** true = se repite todas las semanas */
+  repeatWeekly?: boolean;
+  /** YYYY-MM-DD */
+  startDate?: string;
+  /** YYYY-MM-DD */
+  endDate?: string;
+  /** true = sugerir/aplicar automáticamente en Caja cuando esté vigente */
+  autoApply?: boolean;
+}
+
+/**
+ * Indica si una promoción aplica en la fecha indicada (por defecto hoy).
+ */
+export function isPromotionActiveOnDate(
+  promo: DemoPromotion,
+  refDate: Date = new Date(),
+): boolean {
+  const mode = promo.scheduleMode ?? 'always';
+  const y = refDate.getFullYear();
+  const m = String(refDate.getMonth() + 1).padStart(2, '0');
+  const d = String(refDate.getDate()).padStart(2, '0');
+  const todayIso = `${y}-${m}-${d}`;
+
+  if (promo.startDate && todayIso < promo.startDate) return false;
+  if (promo.endDate && todayIso > promo.endDate) return false;
+
+  if (mode === 'weekly') {
+    const days = promo.daysOfWeek ?? [];
+    if (days.length === 0) return true;
+    return days.includes(refDate.getDay());
+  }
+
+  return true;
 }
 
 export interface BranchInfo {

@@ -26,12 +26,15 @@ import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
   buildLoyaltyCardCode,
+  calculateDiscountCents,
   calculatePersistedOrderTotalCents,
   formatMxn,
+  isPromotionActiveOnDate,
   type CashMovementType,
   type CashRegisterConfig,
   type CashSessionView,
   type CustomerRecord,
+  type DemoPromotion,
   type LoyaltyProgramConfig,
   type OrderPaymentEntry,
   type OrderRefundEntry,
@@ -94,6 +97,8 @@ export default function CajaVentasPage() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [paymentLines, setPaymentLines] = useState<PaymentDraftLine[]>([]);
   const [extraDiscountMxn, setExtraDiscountMxn] = useState('');
+  const [branchPromotions, setBranchPromotions] = useState<DemoPromotion[]>([]);
+  const [appliedPromoId, setAppliedPromoId] = useState<string | null>(null);
   const [selectedPartialItemIds, setSelectedPartialItemIds] = useState<string[]>([]);
 
   // Ticket y reembolso
@@ -120,11 +125,15 @@ export default function CajaVentasPage() {
   const [adjReason, setAdjReason] = useState('');
 
   const loadAll = useCallback(async (targetBranchId: string) => {
-    const [cashRes, ordersRes, crmRes] = await Promise.all([
+    const [cashRes, ordersRes, crmRes, floorRes] = await Promise.all([
       apiClient.getCashState(targetBranchId),
       apiClient.listOrders(targetBranchId),
       apiClient.getBranchCrm(targetBranchId).catch(() => null),
+      apiClient.getBranchFloor(targetBranchId).catch(() => null),
     ]);
+    if (floorRes?.floor?.promotions) {
+      setBranchPromotions(floorRes.floor.promotions);
+    }
     setRegisters(cashRes.registers);
     setOpenSessions(cashRes.openSessions);
     setClosedSessions(cashRes.closedSessions);
@@ -227,32 +236,79 @@ export default function CajaVentasPage() {
     return Math.max(0, baseBalance - extraDisc);
   }, [selectedOrder, getOrderBalanceCents, extraDiscountMxn]);
 
-  // Inicializar línea de pago al cambiar de pedido
+  const activeTodayPromotions = useMemo(
+    () => branchPromotions.filter((p) => isPromotionActiveOnDate(p)),
+    [branchPromotions],
+  );
+
+  const computePromoDiscountForOrder = useCallback(
+    (order: PersistedOrder, promo: DemoPromotion) =>
+      calculateDiscountCents({
+        orderItems: order.items
+          .filter((it) => !it.canceledAt)
+          .map((it) => ({
+            id: it.id,
+            productId: it.productId,
+            name: it.name,
+            unitPriceCents: it.unitPriceCents,
+            quantity: it.quantity,
+            note: it.note,
+            isDraft: it.isDraft,
+          })),
+        discountCents: 0,
+        appliedBenefit: {
+          type: 'promocion',
+          label: promo.label,
+          percent: promo.percent,
+          fixedCents: promo.fixedCents,
+          buyQty: promo.buyQty,
+          payQty: promo.payQty,
+        },
+      }),
+    [],
+  );
+
+  // Inicializar línea de pago al cambiar de pedido (y auto-aplicar promo vigente si aplica)
   useEffect(() => {
     if (!selectedOrder) {
       setPaymentLines([]);
       setSelectedPartialItemIds([]);
+      setAppliedPromoId(null);
       return;
     }
     const bal = getOrderBalanceCents(selectedOrder);
-    setExtraDiscountMxn('');
+    let autoDiscCents = 0;
+    let chosenPromoId: string | null = null;
+    if (selectedOrder.discountCents === 0 && bal > 0) {
+      for (const promo of activeTodayPromotions) {
+        if (!promo.autoApply) continue;
+        const d = computePromoDiscountForOrder(selectedOrder, promo);
+        if (d > autoDiscCents) {
+          autoDiscCents = d;
+          chosenPromoId = promo.id;
+        }
+      }
+    }
+    const netBal = Math.max(0, bal - autoDiscCents);
+    setAppliedPromoId(chosenPromoId);
+    setExtraDiscountMxn(autoDiscCents > 0 ? centsToInput(autoDiscCents) : '');
     setSelectedPartialItemIds([]);
     setSelectedCustomerId('');
     setPaymentLines(
-      bal > 0
+      netBal > 0
         ? [
             {
               id: 'line-1',
               method: 'efectivo',
-              amountMxn: centsToInput(bal),
-              tenderedMxn: centsToInput(bal),
+              amountMxn: centsToInput(netBal),
+              tenderedMxn: centsToInput(netBal),
               tipMxn: '0.00',
               externalReference: '',
             },
           ]
         : [],
     );
-  }, [selectedOrder, getOrderBalanceCents]);
+  }, [selectedOrder, getOrderBalanceCents, activeTodayPromotions, computePromoDiscountForOrder]);
 
   const totalDraftAppliedCents = useMemo(
     () => paymentLines.reduce((s, l) => s + pesosToCents(l.amountMxn), 0),
@@ -988,6 +1044,79 @@ export default function CajaVentasPage() {
                           </div>
                         );
                       })()}
+
+                      {/* Promociones vigentes hoy (auto-aplicables en caja) */}
+                      {activeTodayPromotions.length > 0 && selectedOrder && (
+                        <div className="space-y-2 rounded-xl border border-orange-200 bg-orange-50 p-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-extrabold text-[#BD400D]">
+                              Promociones vigentes hoy ({activeTodayPromotions.length})
+                            </span>
+                            {appliedPromoId && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const baseBal = getOrderBalanceCents(selectedOrder);
+                                  setAppliedPromoId(null);
+                                  setExtraDiscountMxn('');
+                                  setPaymentLines([
+                                    {
+                                      id: `line-${Date.now()}`,
+                                      method: paymentLines[0]?.method ?? 'efectivo',
+                                      amountMxn: centsToInput(baseBal),
+                                      tenderedMxn: centsToInput(baseBal),
+                                      tipMxn: paymentLines[0]?.tipMxn ?? '0.00',
+                                      externalReference: '',
+                                    },
+                                  ]);
+                                }}
+                                className="text-[11px] font-bold text-[#103D40] underline"
+                              >
+                                Quitar promo
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {activeTodayPromotions.map((promo) => {
+                              const disc = computePromoDiscountForOrder(selectedOrder, promo);
+                              const isApplied = appliedPromoId === promo.id;
+                              return (
+                                <button
+                                  key={promo.id}
+                                  type="button"
+                                  onClick={() => {
+                                    const baseBal = getOrderBalanceCents(selectedOrder);
+                                    const netBal = Math.max(0, baseBal - disc);
+                                    setAppliedPromoId(promo.id);
+                                    setExtraDiscountMxn(disc > 0 ? centsToInput(disc) : '');
+                                    setPaymentLines([
+                                      {
+                                        id: `line-${Date.now()}`,
+                                        method: paymentLines[0]?.method ?? 'efectivo',
+                                        amountMxn: centsToInput(netBal),
+                                        tenderedMxn: centsToInput(netBal),
+                                        tipMxn: paymentLines[0]?.tipMxn ?? '0.00',
+                                        externalReference: '',
+                                      },
+                                    ]);
+                                  }}
+                                  className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-bold ${
+                                    isApplied
+                                      ? 'border-emerald-500 bg-emerald-100 text-emerald-950'
+                                      : 'border-orange-300 bg-white text-[#103D40]'
+                                  }`}
+                                >
+                                  {promo.label}{' '}
+                                  <span className="font-mono text-[#BD400D]">
+                                    (−{formatMxn(disc)})
+                                  </span>
+                                  {isApplied ? ' ✓' : ''}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
 
                       {/* Descuento adicional previo al cobro */}
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F6F7F9] p-3">
