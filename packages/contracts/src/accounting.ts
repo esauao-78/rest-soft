@@ -294,3 +294,61 @@ export interface TrialBalanceResponse {
     anomaliesCount: number;
   };
 }
+
+// ── Fase 42 · Estados financieros (BG, ER, Flujo, Capital) ──────────────────
+
+export type FinancialStatementStatus = 'preliminar' | 'revisado';
+
+export interface FinancialStatementLine {
+  accountCode: string;
+  accountName: string;
+  amountCents: number;
+}
+
+export interface FinancialStatementsResponse {
+  requestId: string;
+  entityId: string;
+  entityRfc: string;
+  dateFrom: string | null;
+  dateTo: string | null;
+  label: FinancialStatementStatus;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  coverageNote: string;
+  bookScope: 'libro_fiscal_separado';
+  balanceSheet: {
+    assets: FinancialStatementLine[];
+    liabilities: FinancialStatementLine[];
+    equityInitial: FinancialStatementLine[];
+    currentPeriodResultCents: number;
+    totalAssetsCents: number;
+    totalLiabilitiesCents: number;
+    totalInitialEquityCents: number;
+    totalEquityCents: number;
+    totalLiabilitiesPlusEquityCents: number;
+    isBalanced: boolean;
+  };
+  incomeStatement: {
+    revenue: FinancialStatementLine[];
+    costs: FinancialStatementLine[];
+    expenses: FinancialStatementLine[];
+    totalRevenueCents: number;
+    totalCostsCents: number;
+    grossProfitCents: number;
+    totalExpensesCents: number;
+    netIncomeCents: number;
+  };
+  cashFlow: {
+    cashAccounts: string[];
+    openingCashCents: number;
+    endingCashCents: number;
+    netCashChangeCents: number;
+    /** Distingue explícitamente resultado contable vs flujo de efectivo */
+    diffResultVsCashCents: number;
+  };
+  equityChanges: {
+    openingEquityCents: number;
+    netIncomeCents: number;
+    endingEquityCents: number;
+  };
+}

@@ -1825,6 +1825,7 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     // 2. Expiración de prueba -> Renovación pagada -> Webhook duplicado no duplica licencias
     const expired = await request(app.getHttpServer())
       .post('/api/v1/webhooks/stripe-test')
+      .set('Authorization', 'Bearer ' + lauraToken)
       .send({
         eventId: 'evt_f14_trial_exp',
         organizationId: newOrgId,
@@ -1835,6 +1836,7 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
 
     const paid = await request(app.getHttpServer())
       .post('/api/v1/webhooks/stripe-test')
+      .set('Authorization', 'Bearer ' + lauraToken)
       .send({
         eventId: 'evt_f14_paid_1',
         organizationId: newOrgId,
@@ -1846,6 +1848,7 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
 
     const paidDup = await request(app.getHttpServer())
       .post('/api/v1/webhooks/stripe-test')
+      .set('Authorization', 'Bearer ' + lauraToken)
       .send({
         eventId: 'evt_f14_paid_1',
         organizationId: newOrgId,
@@ -1863,6 +1866,7 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
 
     const failPay = await request(app.getHttpServer())
       .post('/api/v1/webhooks/stripe-test')
+      .set('Authorization', 'Bearer ' + lauraToken)
       .send({
         eventId: 'evt_f14_brisa_failed',
         organizationId: 'org-brisa',
@@ -1880,6 +1884,7 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     // Recuperación de pago
     const recovered = await request(app.getHttpServer())
       .post('/api/v1/webhooks/stripe-test')
+      .set('Authorization', 'Bearer ' + lauraToken)
       .send({
         eventId: 'evt_f14_brisa_recovered',
         organizationId: 'org-brisa',
@@ -4391,5 +4396,96 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(tbRes.body.totals.isOpeningBalanced).toBe(true);
     expect(tbRes.body.totals.isMovementsBalanced).toBe(true);
     expect(tbRes.body.totals.isEndingBalanced).toBe(true);
+  });
+
+  it('Fase 42 · Estados financieros: activo $100,810 = pasivo $160 + capital inicial $100,000 + resultado $650; efectivo aumenta $1,160', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+    const store = app.get(TenantStoreService);
+    const db = store.getRawDatabase();
+
+    const ov = await request(app.getHttpServer())
+      .get('/api/v1/accounting/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const entityId = ov.body.entityId as string;
+
+    const accts = (db.accountingAccountsByOrg?.['org-brisa'] ?? []).filter(
+      (a) => a.entityId === entityId,
+    );
+    for (const a of accts) {
+      a.openingDebitCents = 0;
+      a.openingCreditCents = 0;
+    }
+    const setOpen = (code: string, debit: number, credit: number) => {
+      const target = accts.find((a) => a.code === code);
+      if (target) {
+        target.openingDebitCents = debit;
+        target.openingCreditCents = credit;
+      }
+    };
+    setOpen('102.01', 6000000, 0);
+    setOpen('115.01', 4000000, 0);
+    setOpen('301.01', 0, 10000000);
+    if (db.accountingJournalEntriesByOrg) {
+      db.accountingJournalEntriesByOrg['org-brisa'] = [];
+    }
+
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityId,
+        event: 'venta_cobrada',
+        eventDate: '2026-12-20',
+        originRef: 'F42-VENTA-1',
+        amountCents: 116000,
+        ivaRateDecimal: 0.16,
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entityId,
+        event: 'salida_insumos',
+        eventDate: '2026-12-20',
+        originRef: 'F42-CONSUMO-1',
+        amountCents: 35000,
+      })
+      .expect(201);
+
+    const fsRes = await request(app.getHttpServer())
+      .get('/api/v1/accounting/financial-statements')
+      .query({ entityId })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    expect(fsRes.body.label).toBe('preliminar');
+    expect(fsRes.body.balanceSheet.totalAssetsCents).toBe(10081000); // $100,810.00
+    expect(fsRes.body.balanceSheet.totalLiabilitiesCents).toBe(16000); // $160.00
+    expect(fsRes.body.balanceSheet.totalInitialEquityCents).toBe(10000000); // $100,000.00
+    expect(fsRes.body.balanceSheet.currentPeriodResultCents).toBe(65000); // $650.00
+    expect(fsRes.body.balanceSheet.isBalanced).toBe(true);
+    expect(fsRes.body.cashFlow.netCashChangeCents).toBe(116000); // +$1,160.00
+
+    const revRes = await request(app.getHttpServer())
+      .get('/api/v1/accounting/financial-statements')
+      .query({ entityId, markReviewed: 'true' })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(revRes.body.label).toBe('revisado');
+    expect(revRes.body.reviewedBy).toBeTruthy();
+
+    const csvRes = await request(app.getHttpServer())
+      .get('/api/v1/accounting/financial-statements/export-csv')
+      .query({ entityId })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(csvRes.body.csv).toContain('100810.00');
   });
 });

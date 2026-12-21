@@ -1,3 +1,4 @@
+import { currentBillingEvent, openStripe, sandboxClient, sandboxEnabled, verifyEvent, type SandboxSubscription } from './stripe-sandbox';
 import {
   BadRequestException,
   ConflictException,
@@ -681,6 +682,9 @@ export class SaasBillingService {
     return {
       subscription,
       usage,
+      stripeSandbox: sandboxEnabled(),
+      stripeLinked: Boolean((subscription as SandboxSubscription).sandbox?.subscription),
+      stripeLocked: Boolean((subscription as SandboxSubscription).sandbox?.attempt),
       plans,
       coupons: db.saasCoupons.filter((c) => c.active),
       events,
@@ -697,6 +701,7 @@ export class SaasBillingService {
     }
     const db = this.store.getRawDatabase();
     const sub = this.getOrganizationSubscription(session.organization.id);
+    this.assertLocalBilling(sub);
     const newPlan = this.getLatestPlanVersion(input.planCode);
     const nextBranches = Math.max(
       1,
@@ -765,6 +770,7 @@ export class SaasBillingService {
     }
     const db = this.store.getRawDatabase();
     const sub = this.getOrganizationSubscription(session.organization.id);
+    this.assertLocalBilling(sub);
     const now = new Date();
     const nowIso = now.toISOString();
     const retentionUntil = new Date(
@@ -813,6 +819,7 @@ export class SaasBillingService {
     }
     const db = this.store.getRawDatabase();
     const sub = this.getOrganizationSubscription(session.organization.id);
+    this.assertLocalBilling(sub);
     const nowIso = new Date().toISOString();
 
     sub.status = 'active';
@@ -875,7 +882,63 @@ export class SaasBillingService {
 
   // ==================== WEBHOOK STRIPE BILLING (MODO PRUEBA) ====================
 
-  processStripeTestWebhook(input: StripeTestWebhookInput): {
+  async openSandbox(session: SessionContext, action: string) {
+    if (session.role !== 'owner') throw new ForbiddenException('Solo el dueño puede abrir Stripe.');
+    const sub = this.getOrganizationSubscription(session.organization.id);
+    return openStripe(sandboxClient(), sub, action, () => this.store.persistAndAudit());
+  }
+
+  private assertLocalBilling(sub: SandboxSubscription) {
+    if (sub.sandbox?.attempt || sub.sandbox?.subscription) {
+      throw new ConflictException('Gestiona la suscripción en Stripe mientras exista un Checkout o contrato vinculado.');
+    }
+  }
+
+  simulateStripe(session: SessionContext, input: StripeTestWebhookInput) {
+    if (process.env.NODE_ENV === 'production' || sandboxEnabled() ||
+        session.role !== 'owner' || input.organizationId !== session.organization.id) {
+      throw new ForbiddenException('Simulador no disponible.');
+    }
+    this.assertLocalBilling(this.getOrganizationSubscription(session.organization.id));
+    return this.processStripeTestWebhook({ ...input, eventId: 'sim:' + session.organization.id + ':' + input.eventId });
+  }
+
+  async receiveStripe(raw?: Buffer, signature?: string) {
+    const client = sandboxClient();
+    const event = verifyEvent(client, raw, signature);
+    const db = this.store.getRawDatabase();
+    if (db.processedStripeEventIds[event.id]) return { received: true };
+    const result = await currentBillingEvent(client, event);
+    if (!result || db.processedStripeEventIds[event.id]) return { received: true };
+    const { remote, customer, invoice } = result;
+    const org = remote.metadata.restia_org!;
+    const sub: SandboxSubscription | undefined = db.saasSubscriptionsByOrg[org];
+    const state = sub?.sandbox;
+    if (!sub || !state || state.customer !== customer || state.attempt !== remote.metadata.restia_attempt ||
+        (state.subscription && state.subscription !== remote.id)) return { received: true };
+    state.subscription = sub.stripeSubscriptionId = remote.id;
+    delete state.checkout;
+    const item = remote.items.data[0];
+    if (item) {
+      sub.currentPeriodStart = new Date(item.current_period_start * 1000).toISOString();
+      sub.currentPeriodEnd = new Date(item.current_period_end * 1000).toISOString();
+    }
+    sub.cancelAtPeriodEnd = remote.cancel_at_period_end;
+    if (remote.status === 'canceled' || remote.status === 'incomplete_expired') {
+      delete state.attempt;
+      delete state.subscription;
+      this.processStripeTestWebhook({ organizationId: org, eventId: event.id, type: 'customer.subscription.deleted' });
+    } else if (invoice && (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed')) {
+      this.processStripeTestWebhook({ organizationId: org, eventId: event.id, type: event.type,
+        amountCents: event.type === 'invoice.paid' ? invoice.amount_paid : invoice.amount_due }, true);
+    } else {
+      db.processedStripeEventIds[event.id] = { type: event.type, receivedAt: new Date().toISOString() };
+      this.store.persistAndAudit();
+    }
+    return { received: true };
+  }
+
+  private processStripeTestWebhook(input: StripeTestWebhookInput, fromStripe = false): {
     duplicateIgnored: boolean;
     subscription: SaasSubscriptionRecord;
     event: SaasBillingEvent | null;
@@ -904,9 +967,11 @@ export class SaasBillingService {
       sub.paymentRetryCount = 0;
       sub.gracePeriodEndsAt = null;
       sub.trialEndsAt = null;
-      sub.cancelAtPeriodEnd = false;
-      sub.currentPeriodStart = nowIso;
-      sub.currentPeriodEnd = new Date(now.getTime() + 30 * 86400000).toISOString();
+      if (!fromStripe) {
+        sub.cancelAtPeriodEnd = false;
+        sub.currentPeriodStart = nowIso;
+        sub.currentPeriodEnd = new Date(now.getTime() + 30 * 86400000).toISOString();
+      }
       eventType = 'invoice.paid';
       detail = `Pago Stripe modo prueba confirmado (${formatMxn(input.amountCents ?? sub.totalWithIvaCents)}). Suscripción activa/renovada.`;
     } else if (input.type === 'invoice.payment_failed') {

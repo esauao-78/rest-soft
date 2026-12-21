@@ -6,9 +6,9 @@
   - Fases 01–16: [docs/ESTADO.md](../ESTADO.md) (confirmadas por el propietario)
   - Fases 17–32: [docs/RESTIA_V2_ESTADO.md](../RESTIA_V2_ESTADO.md) (verificación real en código documentada en [INVENTARIO.md](./INVENTARIO.md))
 - **Versión base auditada:** Commit `ff79683` (`feat/restia-v2` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Fases 37D (Bóveda CFDI XML/ZIP) y 41 (Balanza de comprobación multinivel) completadas**
-- **Estado de la fase activa:** **Completadas, probadas y publicadas en `origin/main`**
-- **Siguiente paso propuesto:** `Inicia fase 42` (Estados Financieros: Balance General, Estado de Resultados, Flujo de Efectivo y Cambios en Capital).
+- **Fase activa:** **Fase 42 (Estados financieros: BG, ER, Flujo, Capital) completada**
+- **Estado de la fase activa:** **Completada, probada y publicada en `origin/main`**
+- **Siguiente paso propuesto:** `Inicia fase 43` (Impuestos y obligaciones fiscales) o `Inicia fase 38` (Bancos y conciliación).
 
 ---
 
@@ -28,7 +28,7 @@
 | **39** | Clientes, proveedores y cartera (CxC / CxP) | 35, 36 | Pendiente | — |
 | **40** | Activos y depreciaciones contables vs fiscales | 34, 35 | Pendiente | — |
 | **41** | Balanza de comprobación multinivel | 36 | **Completada** | [41.md](./41.md) |
-| **42** | Estados financieros (BG, ER, Flujo, Capital) | 41 | Pendiente | — |
+| **42** | Estados financieros (BG, ER, Flujo, Capital) | 41 | **Completada** | [42.md](./42.md) |
 | **43** | Impuestos y obligaciones (papeles de trabajo MX) | 37, 41 | Pendiente | — |
 | **44** | Contabilidad electrónica (Anexo 24 SAT) | 41, 43 | Pendiente | — |
 | **45** | Presupuestos y centros de costos | 34, 36 | Pendiente | — |

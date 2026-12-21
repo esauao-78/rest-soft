@@ -2946,6 +2946,16 @@ export class ApiController {
     };
   }
 
+  @Post('saas/stripe/:action')
+  openSandboxStripe(@Headers('authorization') auth: string | undefined, @Param('action') action: string) {
+    return this.saas.openSandbox(this.requireSession(auth), action);
+  }
+
+  @Post('webhooks/stripe')
+  receiveSandboxStripe(@Req() req: RequestWithId & { rawBody?: Buffer }, @Headers('stripe-signature') signature?: string) {
+    return this.saas.receiveStripe(req.rawBody, signature);
+  }
+
   @Post('webhooks/stripe-test')
   handleStripeTestWebhook(
     @Body() body: StripeTestWebhookInput,
@@ -2953,7 +2963,7 @@ export class ApiController {
   ) {
     return {
       requestId: req.requestId ?? 'req-stripe-wh',
-      ...this.saas.processStripeTestWebhook(body),
+      ...this.saas.simulateStripe(this.requireSession(req.headers.authorization), body),
     };
   }
 
@@ -4578,6 +4588,40 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-acc-tb-csv',
       ...this.accounting.exportTrialBalanceCsv(session, { entityId, dateFrom, dateTo }),
+    };
+  }
+
+  // ── Fase 42 · Estados financieros (BG, ER, Flujo, Capital) ───────────────
+
+  @Get('accounting/financial-statements')
+  getFinancialStatements(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('entityId') entityId: string | undefined,
+    @Query('dateFrom') dateFrom: string | undefined,
+    @Query('dateTo') dateTo: string | undefined,
+    @Query('markReviewed') markReviewed: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.accounting.getFinancialStatements(
+      session,
+      { entityId, dateFrom, dateTo, markReviewed: markReviewed === 'true' },
+      req.requestId ?? 'req-acc-fs',
+    );
+  }
+
+  @Get('accounting/financial-statements/export-csv')
+  exportFinancialStatementsCsv(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('entityId') entityId: string | undefined,
+    @Query('dateFrom') dateFrom: string | undefined,
+    @Query('dateTo') dateTo: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-fs-csv',
+      ...this.accounting.exportFinancialStatementsCsv(session, { entityId, dateFrom, dateTo }),
     };
   }
 

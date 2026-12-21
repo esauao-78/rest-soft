@@ -8,6 +8,7 @@ import { ApiExceptionFilter } from './common/api-exception.filter';
 
 export async function createConfiguredApp() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
     logger: ['error', 'warn'],
   });
 

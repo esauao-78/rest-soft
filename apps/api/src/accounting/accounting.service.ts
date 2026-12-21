@@ -20,6 +20,8 @@ import type {
   AccountingOverviewResponse,
   AccountingPeriod,
   AccountingRuleException,
+  FinancialStatementLine,
+  FinancialStatementsResponse,
   GeneralLedgerAccountSummary,
   JournalEntry,
   JournalEntryLine,
@@ -1530,6 +1532,144 @@ export class AccountingService {
     return {
       fileName: `balanza-comprobacion-${tb.entityRfc}.csv`,
       csv: [header, ...lines].join('\n'),
+    };
+  }
+
+  // ── Fase 42 · Estados financieros (BG, ER, Flujo, Capital) ───────────────
+
+  getFinancialStatements(
+    session: SessionContext,
+    filter: {
+      entityId?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      markReviewed?: boolean;
+    } = {},
+    requestId = 'req-acc-fs',
+  ): FinancialStatementsResponse {
+    this.assertAccess(session);
+    const tb = this.getTrialBalance(session, filter, requestId);
+    const postable = tb.rows.filter((r) => r.isPostable);
+
+    const toLine = (r: TrialBalanceRow, usePeriod = false): FinancialStatementLine => ({
+      accountCode: r.accountCode,
+      accountName: r.accountName,
+      amountCents: usePeriod
+        ? r.nature === 'acreedora'
+          ? r.periodCreditCents - r.periodDebitCents
+          : r.periodDebitCents - r.periodCreditCents
+        : r.endingNetCents,
+    });
+
+    const assets = postable.filter((r) => r.type === 'activo').map((r) => toLine(r));
+    const liabilities = postable.filter((r) => r.type === 'pasivo').map((r) => toLine(r));
+    const equityInitial = postable.filter((r) => r.type === 'capital').map((r) => toLine(r));
+
+    const revenue = postable.filter((r) => r.type === 'ingreso').map((r) => toLine(r, true));
+    const costs = postable.filter((r) => r.type === 'costo').map((r) => toLine(r, true));
+    const expenses = postable.filter((r) => r.type === 'gasto').map((r) => toLine(r, true));
+
+    const sum = (items: FinancialStatementLine[]) =>
+      items.reduce((s, i) => s + i.amountCents, 0);
+
+    const totalRevenueCents = sum(revenue);
+    const totalCostsCents = sum(costs);
+    const grossProfitCents = totalRevenueCents - totalCostsCents;
+    const totalExpensesCents = sum(expenses);
+    const netIncomeCents = grossProfitCents - totalExpensesCents;
+
+    const totalAssetsCents = sum(assets);
+    const totalLiabilitiesCents = sum(liabilities);
+    const totalInitialEquityCents = sum(equityInitial);
+    const totalEquityCents = totalInitialEquityCents + netIncomeCents;
+    const totalLiabilitiesPlusEquityCents = totalLiabilitiesCents + totalEquityCents;
+
+    // Flujo de efectivo sobre cuentas de Caja (101.*) y Bancos (102.*)
+    const cashRows = postable.filter(
+      (r) => r.accountCode.startsWith('101') || r.accountCode.startsWith('102'),
+    );
+    const openingCashCents = cashRows.reduce((s, r) => s + r.openingNetCents, 0);
+    const endingCashCents = cashRows.reduce((s, r) => s + r.endingNetCents, 0);
+    const netCashChangeCents = endingCashCents - openingCashCents;
+
+    const isReviewed = Boolean(filter.markReviewed);
+    const reviewedAt = isReviewed ? new Date().toISOString() : null;
+
+    return {
+      requestId,
+      entityId: tb.entityId,
+      entityRfc: tb.entityRfc,
+      dateFrom: tb.dateFrom,
+      dateTo: tb.dateTo,
+      label: isReviewed ? 'revisado' : 'preliminar',
+      reviewedBy: isReviewed ? session.user.fullName : null,
+      reviewedAt,
+      coverageNote:
+        tb.totals.draftsExcludedCount > 0
+          ? `Excluye ${tb.totals.draftsExcludedCount} póliza(s) en borrador. Libro fiscal separado por RFC.`
+          : '100% de pólizas contabilizadas incluidas. Libro fiscal separado por RFC.',
+      bookScope: 'libro_fiscal_separado',
+      balanceSheet: {
+        assets,
+        liabilities,
+        equityInitial,
+        currentPeriodResultCents: netIncomeCents,
+        totalAssetsCents,
+        totalLiabilitiesCents,
+        totalInitialEquityCents,
+        totalEquityCents,
+        totalLiabilitiesPlusEquityCents,
+        isBalanced: totalAssetsCents === totalLiabilitiesPlusEquityCents,
+      },
+      incomeStatement: {
+        revenue,
+        costs,
+        expenses,
+        totalRevenueCents,
+        totalCostsCents,
+        grossProfitCents,
+        totalExpensesCents,
+        netIncomeCents,
+      },
+      cashFlow: {
+        cashAccounts: cashRows.map((r) => r.accountCode),
+        openingCashCents,
+        endingCashCents,
+        netCashChangeCents,
+        diffResultVsCashCents: netCashChangeCents - netIncomeCents,
+      },
+      equityChanges: {
+        openingEquityCents: totalInitialEquityCents,
+        netIncomeCents,
+        endingEquityCents: totalEquityCents,
+      },
+    };
+  }
+
+  exportFinancialStatementsCsv(
+    session: SessionContext,
+    filter: { entityId?: string; dateFrom?: string; dateTo?: string } = {},
+  ): { fileName: string; csv: string } {
+    const fs = this.getFinancialStatements(session, filter);
+    const rows: string[] = ['Seccion,Codigo,Concepto,ImporteMXN'];
+    const push = (sec: string, code: string, label: string, cents: number) => {
+      rows.push(
+        [sanitizeCsvCell(sec), sanitizeCsvCell(code), sanitizeCsvCell(label), (cents / 100).toFixed(2)].join(','),
+      );
+    };
+    for (const a of fs.balanceSheet.assets) push('Activo', a.accountCode, a.accountName, a.amountCents);
+    push('Resumen', '', 'Total Activo', fs.balanceSheet.totalAssetsCents);
+    for (const l of fs.balanceSheet.liabilities) push('Pasivo', l.accountCode, l.accountName, l.amountCents);
+    push('Resumen', '', 'Total Pasivo', fs.balanceSheet.totalLiabilitiesCents);
+    for (const e of fs.balanceSheet.equityInitial) push('Capital', e.accountCode, e.accountName, e.amountCents);
+    push('Capital', '', 'Resultado del ejercicio', fs.balanceSheet.currentPeriodResultCents);
+    push('Resumen', '', 'Total Pasivo + Capital', fs.balanceSheet.totalLiabilitiesPlusEquityCents);
+    push('Flujo', '', 'Efectivo inicial', fs.cashFlow.openingCashCents);
+    push('Flujo', '', 'Efectivo final', fs.cashFlow.endingCashCents);
+    push('Flujo', '', 'Cambio neto en efectivo', fs.cashFlow.netCashChangeCents);
+    return {
+      fileName: `estados-financieros-${fs.entityRfc}.csv`,
+      csv: rows.join('\n'),
     };
   }
 }
