@@ -925,21 +925,6 @@ export function FloorWorkspace({
                         {!sidebarCollapsed && <span>Caja y ventas</span>}
                       </Link>
                     )}
-                    {canView('impresion') && (
-                      <Link
-                        href="/operacion/impresion"
-                        title="Impresión ESC/POS y contingencia offline"
-                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                          sidebarCollapsed ? 'justify-center px-0' : ''
-                        }`}
-                      >
-                        <Printer
-                          className="h-5 w-5 shrink-0 text-[#48606A]"
-                          aria-hidden="true"
-                        />
-                        {!sidebarCollapsed && <span>Impresión y contingencia</span>}
-                      </Link>
-                    )}
                     {canView('clientes') && (
                       <Link
                         href="/operacion/clientes"
@@ -1188,6 +1173,21 @@ export function FloorWorkspace({
                       />
                       {!sidebarCollapsed && <span>Equipo y accesos</span>}
                     </Link>
+                    {canView('impresion') && (
+                      <Link
+                        href="/operacion/impresion"
+                        title="Impresión ESC/POS y contingencia offline"
+                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                          sidebarCollapsed ? 'justify-center px-0' : ''
+                        }`}
+                      >
+                        <Printer
+                          className="h-5 w-5 shrink-0 text-[#48606A]"
+                          aria-hidden="true"
+                        />
+                        {!sidebarCollapsed && <span>Impresión y contingencia</span>}
+                      </Link>
+                    )}
                     <Link
                       href="/configuracion/alta-guiada"
                       title="Alta guiada"
