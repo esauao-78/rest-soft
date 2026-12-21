@@ -25,8 +25,10 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
   const [editingPromoId, setEditingPromoId] = useState<string | null>(null);
   const [promoLabel, setPromoLabel] = useState('');
   const [promoDesc, setPromoDesc] = useState('');
-  const [promoMode, setPromoMode] = useState<'percent' | 'fixed'>('percent');
+  const [promoMode, setPromoMode] = useState<'percent' | 'fixed' | '2x1' | '3x2' | 'nxm'>('percent');
   const [promoValue, setPromoValue] = useState('15');
+  const [promoBuyQty, setPromoBuyQty] = useState('3');
+  const [promoPayQty, setPromoPayQty] = useState('2');
 
   // Cupón
   const [editingCouponCode, setEditingCouponCode] = useState<string | null>(null);
@@ -89,19 +91,52 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
 
   const handleSavePromo = async (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number.parseFloat(promoValue) || 0;
-    if (!promoLabel.trim() || num <= 0) {
-      onError('Captura el nombre y un valor mayor a 0.');
+    if (!promoLabel.trim()) {
+      onError('Captura el nombre de la promoción.');
       return;
     }
-    const item: DemoPromotion = {
-      id: editingPromoId ?? `promo-${Date.now().toString(36)}`,
-      label: promoLabel.trim(),
-      description: promoDesc.trim() || (promoMode === 'percent' ? `${num}% de descuento.` : `$${num.toFixed(2)} MXN de descuento.`),
-      ...(promoMode === 'percent'
-        ? { percent: Math.min(100, Math.round(num)) }
-        : { fixedCents: Math.round(num * 100) }),
-    };
+
+    let item: DemoPromotion;
+    if (promoMode === '2x1' || promoMode === '3x2' || promoMode === 'nxm') {
+      const buyQty =
+        promoMode === '2x1'
+          ? 2
+          : promoMode === '3x2'
+            ? 3
+            : Math.max(2, Math.floor(Number.parseInt(promoBuyQty, 10) || 3));
+      const payQty =
+        promoMode === '2x1'
+          ? 1
+          : promoMode === '3x2'
+            ? 2
+            : Math.min(buyQty - 1, Math.max(1, Math.floor(Number.parseInt(promoPayQty, 10) || 2)));
+      const equivPct = Math.round(((buyQty - payQty) / buyQty) * 100);
+      item = {
+        id: editingPromoId ?? `promo-${Date.now().toString(36)}`,
+        label: promoLabel.trim(),
+        description:
+          promoDesc.trim() || `Lleva ${buyQty} y paga ${payQty} (-${equivPct}% equiv. en grupo).`,
+        buyQty,
+        payQty,
+        percent: equivPct,
+      };
+    } else {
+      const num = Number.parseFloat(promoValue) || 0;
+      if (num <= 0) {
+        onError('Captura un valor mayor a 0.');
+        return;
+      }
+      item = {
+        id: editingPromoId ?? `promo-${Date.now().toString(36)}`,
+        label: promoLabel.trim(),
+        description:
+          promoDesc.trim() ||
+          (promoMode === 'percent' ? `${num}% de descuento.` : `$${num.toFixed(2)} MXN de descuento.`),
+        ...(promoMode === 'percent'
+          ? { percent: Math.min(100, Math.round(num)) }
+          : { fixedCents: Math.round(num * 100) }),
+      };
+    }
     const next = editingPromoId
       ? promotions.map((p) => (p.id === editingPromoId ? item : p))
       : [item, ...promotions];
@@ -183,20 +218,52 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
             <div className="grid grid-cols-2 gap-2">
               <select
                 value={promoMode}
-                onChange={(e) => setPromoMode(e.target.value as 'percent' | 'fixed')}
+                onChange={(e) =>
+                  setPromoMode(e.target.value as 'percent' | 'fixed' | '2x1' | '3x2' | 'nxm')
+                }
                 className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2"
               >
                 <option value="percent">Porcentaje (%)</option>
                 <option value="fixed">Monto fijo ($ MXN)</option>
+                <option value="2x1">2x1 (Lleva 2, paga 1)</option>
+                <option value="3x2">3x2 (Lleva 3, paga 2)</option>
+                <option value="nxm">Personalizado (N x M)</option>
               </select>
-              <input
-                type="number"
-                step="0.01"
-                min="1"
-                value={promoValue}
-                onChange={(e) => setPromoValue(e.target.value)}
-                className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2.5"
-              />
+              {promoMode === 'percent' || promoMode === 'fixed' ? (
+                <input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  value={promoValue}
+                  onChange={(e) => setPromoValue(e.target.value)}
+                  className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2.5"
+                />
+              ) : promoMode === 'nxm' ? (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="number"
+                    min="2"
+                    value={promoBuyQty}
+                    onChange={(e) => setPromoBuyQty(e.target.value)}
+                    placeholder="Lleva"
+                    title="Cantidad que lleva"
+                    className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2"
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    value={promoPayQty}
+                    onChange={(e) => setPromoPayQty(e.target.value)}
+                    placeholder="Paga"
+                    title="Cantidad que paga"
+                    className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2"
+                  />
+                </div>
+              ) : (
+                <div className="flex h-9 items-center justify-center rounded-lg border border-dashed border-[#BD400D]/40 bg-orange-50 font-mono text-xs font-bold text-[#BD400D]">
+                  {promoMode === '2x1' ? 'Lleva 2 · Paga 1 (-50%)' : 'Lleva 3 · Paga 2 (-33%)'}
+                </div>
+              )}
             </div>
             <div className="flex gap-2">
               <button
@@ -237,11 +304,13 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                     <p className="font-bold text-[#103D40]">{p.label}</p>
                     <p className="text-[11px] text-[#48606A]">{p.description}</p>
                     <p className="mt-0.5 font-mono text-[10px] font-bold text-[#BD400D]">
-                      {typeof p.percent === 'number'
-                        ? `-${p.percent}%`
-                        : typeof p.fixedCents === 'number'
-                          ? `-${formatMxn(p.fixedCents)}`
-                          : ''}
+                      {p.buyQty && p.payQty
+                        ? `${p.buyQty}x${p.payQty} (Lleva ${p.buyQty}, paga ${p.payQty}${typeof p.percent === 'number' ? ` · -${p.percent}% equiv.` : ''})`
+                        : typeof p.percent === 'number'
+                          ? `-${p.percent}%`
+                          : typeof p.fixedCents === 'number'
+                            ? `-${formatMxn(p.fixedCents)}`
+                            : ''}
                     </p>
                   </div>
                   <div className="flex gap-1.5">
@@ -251,7 +320,15 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                         setEditingPromoId(p.id);
                         setPromoLabel(p.label);
                         setPromoDesc(p.description);
-                        if (typeof p.percent === 'number') {
+                        if (p.buyQty === 2 && p.payQty === 1) {
+                          setPromoMode('2x1');
+                        } else if (p.buyQty === 3 && p.payQty === 2) {
+                          setPromoMode('3x2');
+                        } else if (p.buyQty && p.payQty) {
+                          setPromoMode('nxm');
+                          setPromoBuyQty(String(p.buyQty));
+                          setPromoPayQty(String(p.payQty));
+                        } else if (typeof p.percent === 'number') {
                           setPromoMode('percent');
                           setPromoValue(String(p.percent));
                         } else if (typeof p.fixedCents === 'number') {

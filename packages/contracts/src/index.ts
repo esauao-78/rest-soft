@@ -70,6 +70,9 @@ export interface DemoPromotion {
   description: string;
   percent?: number;
   fixedCents?: number;
+  /** Promociones de cantidad tipo 2x1 o 3x2 (lleva N, paga M) */
+  buyQty?: number;
+  payQty?: number;
 }
 
 export interface BranchInfo {
