@@ -138,6 +138,7 @@ export function ProductEditorView({
   const [invIngredients, setInvIngredients] = useState<InventoryIngredient[]>([]);
   const [invSubRecipes, setInvSubRecipes] = useState<SubRecipe[]>([]);
   const [costingOverview, setCostingOverview] = useState<CostingOverviewResponse | null>(null);
+  const [selectedScenarioKey, setSelectedScenarioKey] = useState<'bajo' | 'base' | 'alto'>('base');
   const [loadingCosting, setLoadingCosting] = useState(true);
 
   useEffect(() => {
@@ -175,7 +176,7 @@ export function ProductEditorView({
   const costingBreakdown = useMemo(() => {
     if (!costingOverview) return null;
     const { budget, scenarios } = costingOverview;
-    const baseScenario = scenarios.base;
+    const baseScenario = scenarios[selectedScenarioKey] ?? scenarios.base;
     const evalItem =
       baseScenario.recipes.find((r) => r.productId === product.id) ??
       baseScenario.recipes.find(
@@ -229,7 +230,7 @@ export function ProductEditorView({
       mixedTotalMonthlyMxn: mixedFixedMonthlyMxn + mixedVariableMonthlyMxn,
       variablePoolPerUnitMxn,
     };
-  }, [costingOverview, product.id, product.name]);
+  }, [costingOverview, selectedScenarioKey, product.id, product.name]);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupRequired, setNewGroupRequired] = useState(false);
   const [newGroupMax, setNewGroupMax] = useState('2');
@@ -711,14 +712,44 @@ export function ProductEditorView({
                     {costingBreakdown ? (
                       <>
                         <div className="rounded-lg border border-[#DFE5E8] bg-white p-3 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="font-bold text-[#162A32]">
-                              2. Gastos de Operación (Costeo Avanzado · Escenario Base)
+                              2. Gastos de Operación (Costeo Avanzado · Escenario{' '}
+                              {selectedScenarioKey === 'bajo'
+                                ? 'Bajo'
+                                : selectedScenarioKey === 'alto'
+                                  ? 'Alto'
+                                  : 'Medio / Base'}
+                              )
                             </span>
-                            <span className="rounded bg-[#F6F7F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#48606A]">
-                              {costingBreakdown.baseScenario.monthlyUnits} u/mes ·{' '}
-                              {costingBreakdown.budget.allocationMethod}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="inline-flex rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-0.5 text-[10px] font-bold">
+                                {(
+                                  [
+                                    { key: 'bajo', label: 'Bajo' },
+                                    { key: 'base', label: 'Medio' },
+                                    { key: 'alto', label: 'Alto' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.key}
+                                    type="button"
+                                    onClick={() => setSelectedScenarioKey(opt.key)}
+                                    className={`rounded-md px-2 py-0.5 transition ${
+                                      selectedScenarioKey === opt.key
+                                        ? 'bg-[#103D40] text-white'
+                                        : 'text-[#48606A] hover:text-[#162A32]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                              <span className="rounded bg-[#F6F7F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#48606A]">
+                                {costingBreakdown.baseScenario.monthlyUnits} u/mes ·{' '}
+                                {costingBreakdown.budget.allocationMethod}
+                              </span>
+                            </div>
                           </div>
 
                           <div className="grid grid-cols-3 gap-2 text-[11px]">
