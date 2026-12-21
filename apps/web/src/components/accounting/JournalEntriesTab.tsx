@@ -6,6 +6,7 @@ import {
   type AccountingJournalsOverviewResponse,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
 
 interface Props {
   entityId: string;
@@ -109,11 +110,10 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
             placeholder="Propina $"
             className="h-9 rounded-lg border border-[#DFE5E8] px-2.5"
           />
-          <input
-            type="date"
+          <DateInputMx
             value={eventDate}
-            onChange={(e) => setEventDate(e.target.value)}
-            className="h-9 rounded-lg border border-[#DFE5E8] px-2"
+            onChange={setEventDate}
+            title="Fecha del evento (DD/MM/AAAA)"
           />
         </div>
         <button
@@ -144,7 +144,7 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
                   <span className="font-mono font-bold text-[#103D40]">{entry.folio}</span> ·{' '}
                   <span className="font-semibold">{entry.concept}</span>
                   <p className="text-[11px] text-[#48606A]">
-                    {entry.entryDate} · {entry.type} · Estado: <strong>{entry.status}</strong>
+                    {formatDateMx(entry.entryDate)} · {entry.type} · Estado: <strong>{entry.status}</strong>
                     {entry.cfdiUuid ? ` · UUID ${entry.cfdiUuid}` : ''}
                   </p>
                 </div>

@@ -18,6 +18,7 @@ import {
   type EquipmentOwnership,
 } from '@mesa-norte/contracts';
 import { apiClient, getStoredBranchId, getStoredToken } from '@/lib/api-client';
+import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
 
 export default function EquiposMantenimientoPage() {
   const [branchId, setBranchId] = useState<string | null>(null);
@@ -500,11 +501,10 @@ export default function EquiposMantenimientoPage() {
                     placeholder="Ej. Limpieza de condensador"
                     className="h-9 w-full rounded-lg border border-[#DFE5E8] px-2.5"
                   />
-                  <input
-                    type="date"
+                  <DateInputMx
                     value={planDueDate}
-                    onChange={(e) => setPlanDueDate(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-[#DFE5E8] px-2.5"
+                    onChange={setPlanDueDate}
+                    title="Próximo vencimiento (DD/MM/AAAA)"
                   />
                   <button
                     type="submit"
@@ -536,7 +536,7 @@ export default function EquiposMantenimientoPage() {
                     >
                       <p className="font-bold text-[#103D40]">{p.title}</p>
                       <p className="text-[#48606A]">
-                        Próximo vencimiento: <strong>{p.nextDueDate}</strong> · Cada{' '}
+                        Próximo vencimiento: <strong>{formatDateMx(p.nextDueDate)}</strong> · Cada{' '}
                         {p.intervalValue} {p.triggerKind}
                       </p>
                     </div>

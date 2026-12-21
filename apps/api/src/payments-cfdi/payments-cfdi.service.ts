@@ -1837,6 +1837,10 @@ export class PaymentsCfdiService {
     const totalCents = calculatePersistedOrderTotalCents(found.order);
     const { subtotalCents, ivaCents } = this.splitSubtotalAndIva(totalCents);
 
+    const windowHours = Math.max(1, cfg.selfInvoiceWindowHours || 72);
+    const ageHours = (Date.now() - new Date(found.order.createdAt).getTime()) / 3_600_000;
+    const isExpired = Number.isFinite(ageHours) && ageHours > windowHours;
+
     let eligible = true;
     let reasonIfIneligible: string | null = null;
     if (found.order.paymentStatus !== 'pagado') {
@@ -1848,6 +1852,9 @@ export class PaymentsCfdiService {
         activeInv.invoiceKind === 'global'
           ? `Este ticket ya fue incluido en una Factura Global (UUID ${activeInv.uuid}). Solicita refacturación en caja.`
           : `Este ticket ya fue facturado anteriormente (UUID ${activeInv.uuid}).`;
+    } else if (isExpired) {
+      eligible = false;
+      reasonIfIneligible = `La ventana de autofacturación (${windowHours} h) expiró para este ticket. Solicita asistencia en caja.`;
     }
 
     return {
@@ -1874,6 +1881,15 @@ export class PaymentsCfdiService {
       throw new NotFoundException({
         code: 'TICKET_TOKEN_INVALID',
         message: 'Código de ticket protegido inválido.',
+      });
+    }
+    const cfg = this.ensureTaxpayerConfig(found.organizationId, found.branchId);
+    const windowHours = Math.max(1, cfg.selfInvoiceWindowHours || 72);
+    const ageHours = (Date.now() - new Date(found.order.createdAt).getTime()) / 3_600_000;
+    if (Number.isFinite(ageHours) && ageHours > windowHours) {
+      throw new ForbiddenException({
+        code: 'TICKET_TOKEN_EXPIRED',
+        message: `La ventana de autofacturación (${windowHours} h) expiró para este ticket.`,
       });
     }
     const systemSession = this.buildSystemSettlementSession(found.organizationId);

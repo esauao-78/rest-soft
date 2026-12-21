@@ -35,6 +35,7 @@ import {
 } from '@/lib/api-client';
 import { HrOperationsTabs } from '@/components/hr/HrOperationsTabs';
 import { HrPortalAdminTab } from '@/components/hr/HrPortalAdminTab';
+import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
 
 type HrTab =
   | 'expedientes'
@@ -617,12 +618,10 @@ export default function RecursosHumanosPage() {
                             placeholder="Título (ej. Contrato 2026)"
                             className="h-9 rounded-lg border border-[#DFE5E8] px-2.5 text-xs"
                           />
-                          <input
-                            type="date"
+                          <DateInputMx
                             value={docExpiresAt}
-                            onChange={(e) => setDocExpiresAt(e.target.value)}
-                            title="Fecha de vencimiento opcional"
-                            className="h-9 rounded-lg border border-[#DFE5E8] px-2 text-xs"
+                            onChange={setDocExpiresAt}
+                            title="Fecha de vencimiento opcional (DD/MM/AAAA)"
                           />
                         </div>
 
@@ -752,7 +751,7 @@ export default function RecursosHumanosPage() {
                                   {doc.fileSizeBytes
                                     ? ` · ${(doc.fileSizeBytes / 1024).toFixed(0)} KB`
                                     : ''}
-                                  {doc.expiresAt ? ` · Vence ${doc.expiresAt}` : ''}
+                                  {doc.expiresAt ? ` · Vence ${formatDateMx(doc.expiresAt)}` : ''}
                                 </span>
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   {doc.externalUrl && (

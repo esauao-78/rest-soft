@@ -19,6 +19,7 @@ import {
 import { apiClient, getStoredToken } from '@/lib/api-client';
 import { JournalEntriesTab } from '@/components/accounting/JournalEntriesTab';
 import { AccountingBooksTab } from '@/components/accounting/AccountingBooksTab';
+import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
 
 const SAMPLE_OPENING_CSV = `codigo,cargo,abono,rfc,auxiliar
 102.01,60000,0,,Banco inicial
@@ -131,7 +132,7 @@ export default function ContabilidadPage() {
                 <p className="text-[11px] font-bold text-[#48606A]">Estado apertura</p>
                 <p className="mt-1 text-sm font-black text-[#103D40]">
                   {overview.openingCoverageVerified
-                    ? `Verificada (${overview.openingCutoffDate})`
+                    ? `Verificada (${formatDateMx(overview.openingCutoffDate)})`
                     : 'Pendiente'}
                 </p>
               </div>
@@ -336,11 +337,11 @@ export default function ContabilidadPage() {
                       duplicados, RFC cruzado y periodo cerrado.
                     </p>
                   </div>
-                  <input
-                    type="date"
+                  <DateInputMx
                     value={cutoffDate}
-                    onChange={(e) => setCutoffDate(e.target.value)}
-                    className="h-9 rounded-lg border border-[#DFE5E8] px-3"
+                    onChange={setCutoffDate}
+                    title="Fecha de corte (DD/MM/AAAA)"
+                    className="w-40"
                   />
                 </div>
                 <textarea

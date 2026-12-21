@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { formatMxn, type AccountingBooksResponse } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { formatDateMx } from '@/components/common/DateInputMx';
 
 interface Props {
   entityId: string;
@@ -163,7 +164,7 @@ export function AccountingBooksTab({ entityId, onNotice, onError }: Props) {
             <tbody className="divide-y divide-[#F0F2F4]">
               {books.dailyJournal.map((r) => (
                 <tr key={r.lineId}>
-                  <td className="py-1.5 pr-2 font-mono">{r.entryDate}</td>
+                  <td className="py-1.5 pr-2 font-mono">{formatDateMx(r.entryDate)}</td>
                   <td className="py-1.5 pr-2 font-mono font-bold">{r.folio}</td>
                   <td className="py-1.5 pr-2 font-mono">
                     {r.accountCode} · {r.accountName}
