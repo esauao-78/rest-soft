@@ -451,7 +451,8 @@ export default function PlataformaOwnerPage() {
                   <th className="py-2 pr-3">Estado</th>
                   <th className="py-2 pr-3">Sucursales</th>
                   <th className="py-2 pr-3">MRR antes IVA</th>
-                  <th className="py-2">Consumo (IA / WA / CFDI)</th>
+                  <th className="py-2 pr-3">Consumo (IA / WA / CFDI)</th>
+                  <th className="py-2 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -464,10 +465,74 @@ export default function PlataformaOwnerPage() {
                     <td className="py-2 pr-3 font-bold tabular-nums">
                       {formatMxn(t.subscription.netBeforeIvaCents)}
                     </td>
-                    <td className="py-2 tabular-nums">
+                    <td className="py-2 pr-3 tabular-nums">
                       {t.usage.aiRunsUsed}/{t.usage.aiRunsQuota} IA ·{' '}
                       {t.usage.whatsappMessagesUsed}/{t.usage.whatsappMessagesQuota} WA ·{' '}
                       {t.usage.cfdiStampsUsed}/{t.usage.cfdiStampsQuota} CFDI
+                    </td>
+                    <td className="py-2 text-right whitespace-nowrap space-x-1.5">
+                      {t.subscription.status !== 'canceled' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (!platformToken) return;
+                            const nextStatus =
+                              t.subscription.status === 'past_due' ? 'active' : 'past_due';
+                            setBusy(true);
+                            setError(null);
+                            try {
+                              await apiClient.setPlatformTenantStatus(
+                                platformToken,
+                                t.organizationId,
+                                nextStatus,
+                                nextStatus === 'past_due' ? 'Marcado en impago' : 'Reactivado',
+                              );
+                              setNotice(
+                                nextStatus === 'past_due'
+                                  ? `${t.organizationName} marcado en impago.`
+                                  : `${t.organizationName} reactivado.`,
+                              );
+                              await loadOverview(platformToken);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : 'No se pudo cambiar estado.');
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-900"
+                        >
+                          {t.subscription.status === 'past_due' ? 'Reactivar' : 'Suspender'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (!platformToken) return;
+                          if (
+                            !window.confirm(
+                              `¿Eliminar permanentemente "${t.organizationName}" y todos sus datos? Esta acción no se puede deshacer.`,
+                            )
+                          ) {
+                            return;
+                          }
+                          setBusy(true);
+                          setError(null);
+                          try {
+                            await apiClient.deletePlatformTenant(platformToken, t.organizationId);
+                            setNotice(`Restaurante "${t.organizationName}" eliminado.`);
+                            await loadOverview(platformToken);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'No se pudo eliminar.');
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                        className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-bold text-red-800"
+                      >
+                        Eliminar
+                      </button>
                     </td>
                   </tr>
                 ))}

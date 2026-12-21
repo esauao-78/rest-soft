@@ -2411,6 +2411,27 @@ export const apiClient = {
     );
   },
 
+  setPlatformTenantStatus(
+    platformToken: string,
+    organizationId: string,
+    status: 'active' | 'past_due' | 'canceled',
+    reason?: string,
+  ) {
+    return apiFetch<{ requestId: string; organizationId: string; status: string }>(
+      `/platform/tenants/${encodeURIComponent(organizationId)}/status`,
+      { method: 'POST', body: JSON.stringify({ status, reason }) },
+      platformToken,
+    );
+  },
+
+  deletePlatformTenant(platformToken: string, organizationId: string) {
+    return apiFetch<{ requestId: string; deleted: true; organizationId: string; name: string }>(
+      `/platform/tenants/${encodeURIComponent(organizationId)}`,
+      { method: 'DELETE' },
+      platformToken,
+    );
+  },
+
   // Fase 17B · Recursos Humanos (rh.base)
   getHrOverview(branchId: string) {
     return apiFetch<HrOverviewResponse>(

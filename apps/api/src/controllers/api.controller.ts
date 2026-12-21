@@ -3078,6 +3078,31 @@ export class ApiController {
     };
   }
 
+  @Post('platform/tenants/:organizationId/status')
+  setPlatformTenantStatus(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('organizationId') organizationId: string,
+    @Body() body: { status: 'active' | 'past_due' | 'canceled'; reason?: string },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-ten-st',
+      ...this.saas.setTenantStatus(authHeader, organizationId, body.status, body.reason),
+    };
+  }
+
+  @Delete('platform/tenants/:organizationId')
+  deletePlatformTenant(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('organizationId') organizationId: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-ten-del',
+      ...this.saas.deleteTenant(authHeader, organizationId),
+    };
+  }
+
   // ---------- Fase 17B · Recursos Humanos (rh.base) ----------
 
   @Get('branches/:branchId/hr/overview')

@@ -1447,4 +1447,103 @@ export class SaasBillingService {
     });
     return grant;
   }
+
+  setTenantStatus(
+    authHeader: string | undefined,
+    organizationId: string,
+    status: 'active' | 'past_due' | 'canceled',
+    reason?: string,
+  ): { organizationId: string; status: string } {
+    const admin = this.assertPlatformAdmin(authHeader);
+    const db = this.store.getRawDatabase();
+    const org = db.organizations.find((o) => o.id === organizationId);
+    if (!org) {
+      throw new NotFoundException('Restaurante no encontrado.');
+    }
+    const sub = db.saasSubscriptionsByOrg[organizationId];
+    if (!sub) {
+      throw new NotFoundException('Suscripción del restaurante no encontrada.');
+    }
+    sub.status = status;
+    sub.updatedAt = new Date().toISOString();
+    this.store.persistAndAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: admin.email,
+      actorName: admin.fullName,
+      action: `platform.tenant.status_${status}`,
+      targetType: 'organization',
+      targetId: organizationId,
+      reason: reason?.trim() || `Estado de restaurante ${org.name} cambiado a ${status}.`,
+    });
+    return { organizationId, status };
+  }
+
+  deleteTenant(
+    authHeader: string | undefined,
+    organizationId: string,
+  ): { deleted: true; organizationId: string; name: string } {
+    const admin = this.assertPlatformAdmin(authHeader);
+    const db = this.store.getRawDatabase();
+    const orgIdx = db.organizations.findIndex((o) => o.id === organizationId);
+    if (orgIdx < 0) {
+      throw new NotFoundException('Restaurante no encontrado.');
+    }
+    const [removedOrg] = db.organizations.splice(orgIdx, 1);
+    const branchIds = new Set(
+      db.branches.filter((b) => b.organizationId === organizationId).map((b) => b.id),
+    );
+    db.branches = db.branches.filter((b) => b.organizationId !== organizationId);
+    db.memberships = db.memberships.filter((m) => m.organizationId !== organizationId);
+    db.invitations = db.invitations.filter((i) => i.organizationId !== organizationId);
+    db.platformSupportGrants = db.platformSupportGrants.filter(
+      (g) => g.organizationId !== organizationId,
+    );
+    delete db.saasSubscriptionsByOrg[organizationId];
+    delete db.categoriesByOrg[organizationId];
+    delete db.productsByOrg[organizationId];
+    delete db.modifierTemplatesByOrg[organizationId];
+    delete db.subRecipesByOrg[organizationId];
+    delete db.productRecipesByOrg[organizationId];
+    delete db.suppliersByOrg[organizationId];
+    delete db.transfersByOrg[organizationId];
+    delete db.bankAccountsByOrg[organizationId];
+    delete db.bankMovementsByOrg[organizationId];
+    delete db.customersByOrg[organizationId];
+    delete db.loyaltyConfigByOrg[organizationId];
+    delete db.loyaltyLedgerByOrg[organizationId];
+    delete db.cfdiInvoicesByOrg[organizationId];
+
+    for (const bId of branchIds) {
+      delete db.floorsByBranch[bId];
+      delete db.configByBranch[bId];
+      delete db.ordersByBranch[bId];
+      delete db.kdsTicketsByBranch[bId];
+      delete db.notificationsByBranch[bId];
+      delete db.cashSessionsByBranch[bId];
+      delete db.paymentsByBranch[bId];
+      delete db.refundsByBranch[bId];
+      delete db.ingredientsByBranch[bId];
+      delete db.purchasesByBranch[bId];
+      delete db.expensesByBranch[bId];
+      delete db.storefrontByBranch[bId];
+    }
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: admin.email,
+      actorName: admin.fullName,
+      action: 'platform.tenant.deleted',
+      targetType: 'organization',
+      targetId: organizationId,
+      reason: `Restaurante ${removedOrg?.name ?? organizationId} eliminado permanentemente por superadministrador.`,
+    });
+
+    return {
+      deleted: true,
+      organizationId,
+      name: removedOrg?.name ?? organizationId,
+    };
+  }
 }
