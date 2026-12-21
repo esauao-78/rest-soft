@@ -20,15 +20,22 @@ import {
 } from 'lucide-react';
 import {
   CHANNEL_LABELS,
+  computeIngredientLineCostCents,
+  convertToBaseUnit,
+  formatBaseQuantity,
   formatMxn,
   resolveProductBasePriceCents,
   type CatalogCategory,
   type CatalogProduct,
   type CsvImportPreviewResponse,
+  type InventoryIngredient,
+  type InventoryInputUnit,
   type ModifierGroup,
+  type ModifierRecipeLine,
   type PrepAreaConfig,
   type ProductRecipe,
   type SalesChannel,
+  type SubRecipe,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 import { ProductEditorView } from '@/components/catalog/ProductEditorView';
@@ -70,6 +77,8 @@ export default function ProductosCatalogoPage() {
   const [newCostMode, setNewCostMode] = useState<'manual' | 'auto_recipe'>('manual');
   const [newCostPesos, setNewCostPesos] = useState('');
   const [availableRecipes, setAvailableRecipes] = useState<ProductRecipe[]>([]);
+  const [invIngredients, setInvIngredients] = useState<InventoryIngredient[]>([]);
+  const [invSubRecipes, setInvSubRecipes] = useState<SubRecipe[]>([]);
   const [selectedRecipeId, setSelectedRecipeId] = useState('');
   const [newIsCombo, setNewIsCombo] = useState(false);
   const [newPrepAreaId, setNewPrepAreaId] = useState('');
@@ -81,9 +90,41 @@ export default function ProductosCatalogoPage() {
   const [tplName, setTplName] = useState('');
   const [tplRequired, setTplRequired] = useState(false);
   const [tplMax, setTplMax] = useState('3');
-  const [tplOptions, setTplOptions] = useState<Array<{ name: string; price: string }>>([
-    { name: '', price: '' },
-  ]);
+  const [tplOptions, setTplOptions] = useState<
+    Array<{
+      name: string;
+      price: string;
+      recipeLines: ModifierRecipeLine[];
+    }>
+  >([{ name: '', price: '', recipeLines: [] }]);
+  const [tplLineDrafts, setTplLineDrafts] = useState<
+    Record<number, { refValue: string; qty: string; unit: InventoryInputUnit }>
+  >({});
+
+  const computeModifierLinesCostCents = useCallback(
+    (lines: ModifierRecipeLine[] | undefined): number => {
+      if (!lines || lines.length === 0) return 0;
+      let total = 0;
+      for (const l of lines) {
+        if (l.kind === 'ingredient') {
+          const ing = invIngredients.find((i) => i.id === l.refId);
+          if (ing) total += computeIngredientLineCostCents(ing, l.quantityBase);
+        } else {
+          const sr = invSubRecipes.find((s) => s.id === l.refId);
+          if (sr && sr.yieldBaseQty > 0) {
+            const srTotalCents = sr.lines.reduce((acc, sl) => {
+              if (sl.kind !== 'ingredient') return acc;
+              const si = invIngredients.find((i) => i.id === sl.refId);
+              return acc + (si ? computeIngredientLineCostCents(si, sl.quantityBase) : 0);
+            }, 0);
+            total += Math.round((srTotalCents * l.quantityBase) / sr.yieldBaseQty);
+          }
+        }
+      }
+      return total;
+    },
+    [invIngredients, invSubRecipes],
+  );
 
   // Modal Importar CSV
   const [showCsvModal, setShowCsvModal] = useState(false);
@@ -116,6 +157,8 @@ export default function ProductosCatalogoPage() {
     try {
       const invRes = await apiClient.getBranchInventory(targetBranchId);
       setAvailableRecipes(invRes.productRecipes ?? []);
+      setInvIngredients(invRes.ingredients ?? []);
+      setInvSubRecipes(invRes.subRecipes ?? []);
     } catch {
       // Plan básico o sin módulo recetas: continuar sin bloquear catálogo
     }
@@ -295,6 +338,7 @@ export default function ProductosCatalogoPage() {
           name: o.name.trim(),
           priceCents: !Number.isNaN(pesos) && pesos > 0 ? Math.round(pesos * 100) : 0,
           available: true,
+          ...(o.recipeLines.length > 0 ? { recipeLines: o.recipeLines } : {}),
         };
       });
     if (validOpts.length === 0) {
@@ -314,7 +358,8 @@ export default function ProductosCatalogoPage() {
     setTplName('');
     setTplRequired(false);
     setTplMax('3');
-    setTplOptions([{ name: '', price: '' }]);
+    setTplOptions([{ name: '', price: '', recipeLines: [] }]);
+    setTplLineDrafts({});
   };
 
   const handleDeleteTemplate = async (templateId: string) => {
@@ -1502,15 +1547,37 @@ export default function ProductosCatalogoPage() {
                         </span>
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {tpl.options.map((o) => (
-                          <span
-                            key={o.id}
-                            className="rounded-md bg-white px-2 py-0.5 text-xs font-medium text-[#162A32] ring-1 ring-[#DFE5E8] tabular-nums"
-                          >
-                            {o.name}{' '}
-                            {o.priceCents > 0 ? `+${formatMxn(o.priceCents)}` : '(Incluido)'}
-                          </span>
-                        ))}
+                        {tpl.options.map((o) => {
+                          const optCostCents = computeModifierLinesCostCents(o.recipeLines);
+                          const optNetMxn = o.priceCents / 100 / 1.16;
+                          const optMarginPct =
+                            optCostCents > 0 && optNetMxn > 0
+                              ? ((optNetMxn - optCostCents / 100) / optNetMxn) * 100
+                              : null;
+                          return (
+                            <span
+                              key={o.id}
+                              className="inline-flex flex-wrap items-center gap-1 rounded-md bg-white px-2 py-0.5 text-xs font-medium text-[#162A32] ring-1 ring-[#DFE5E8] tabular-nums"
+                            >
+                              <span>{o.name}</span>
+                              <span className="font-bold text-[#103D40]">
+                                {o.priceCents > 0 ? `+${formatMxn(o.priceCents)}` : '(Incluido)'}
+                              </span>
+                              {optCostCents > 0 && (
+                                <span
+                                  className={`rounded px-1 text-[10px] font-bold ${
+                                    optMarginPct !== null && optMarginPct < 0
+                                      ? 'bg-red-50 text-[#9B1C1C]'
+                                      : 'bg-emerald-50 text-[#0B6640]'
+                                  }`}
+                                >
+                                  Costo {formatMxn(optCostCents)}
+                                  {optMarginPct !== null ? ` · ${optMarginPct.toFixed(0)}%` : ''}
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -1526,9 +1593,11 @@ export default function ProductosCatalogoPage() {
                               ? tpl.options.map((o) => ({
                                   name: o.name,
                                   price: o.priceCents > 0 ? String(o.priceCents / 100) : '0',
+                                  recipeLines: o.recipeLines ? [...o.recipeLines] : [],
                                 }))
-                              : [{ name: '', price: '' }],
+                              : [{ name: '', price: '', recipeLines: [] }],
                           );
+                          setTplLineDrafts({});
                         }}
                         className="rounded-lg border border-[#103D40] bg-white px-2.5 py-1.5 text-xs font-bold text-[#103D40] hover:bg-[#EBF4F4]"
                       >
@@ -1567,7 +1636,8 @@ export default function ProductosCatalogoPage() {
                         setTplName('');
                         setTplRequired(false);
                         setTplMax('3');
-                        setTplOptions([{ name: '', price: '' }]);
+                        setTplOptions([{ name: '', price: '', recipeLines: [] }]);
+                        setTplLineDrafts({});
                       }}
                       className="rounded-lg border border-[#DFE5E8] bg-white px-2.5 py-1 text-xs font-bold text-[#48606A]"
                     >
@@ -1624,53 +1694,281 @@ export default function ProductosCatalogoPage() {
                   <span className="block text-xs font-bold text-[#48606A]">
                     Opciones y precios adicionales:
                   </span>
-                  {tplOptions.map((opt, idx) => (
-                    <div key={idx} className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={opt.name}
-                        onChange={(e) =>
-                          setTplOptions((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, name: e.target.value } : item,
-                            ),
-                          )
-                        }
-                        placeholder="Ej. Camarón, Pulpo, Res..."
-                        className="h-9 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        value={opt.price}
-                        onChange={(e) =>
-                          setTplOptions((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, price: e.target.value } : item,
-                            ),
-                          )
-                        }
-                        placeholder="+$ MXN"
-                        className="h-9 w-24 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs tabular-nums"
-                      />
-                      {tplOptions.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setTplOptions((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          aria-label="Quitar fila"
-                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-white"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                  {tplOptions.map((opt, idx) => {
+                    const optCostCents = computeModifierLinesCostCents(opt.recipeLines);
+                    const optCostMxn = optCostCents / 100;
+                    const optPriceMxn = Math.max(0, Number.parseFloat(opt.price || '0') || 0);
+                    const optNetMxn = optPriceMxn / 1.16;
+                    const optProfitMxn = optNetMxn - optCostMxn;
+                    const optMarginPct =
+                      optNetMxn > 0 ? (optProfitMxn / optNetMxn) * 100 : null;
+                    const draft = tplLineDrafts[idx] ?? {
+                      refValue: '',
+                      qty: '',
+                      unit: 'g' as InventoryInputUnit,
+                    };
+
+                    const handleAddOptionLine = () => {
+                      const qtyNum = Number.parseFloat(draft.qty || '0');
+                      if (!draft.refValue || !(qtyNum > 0)) return;
+                      const [kindRaw, refId] = draft.refValue.split('::');
+                      if (!refId) return;
+                      const kind: 'ingredient' | 'subrecipe' =
+                        kindRaw === 'subrecipe' ? 'subrecipe' : 'ingredient';
+                      const { baseQty } = convertToBaseUnit(qtyNum, draft.unit);
+                      if (baseQty <= 0) return;
+                      setTplOptions((prev) =>
+                        prev.map((item, i) =>
+                          i === idx
+                            ? {
+                                ...item,
+                                recipeLines: [
+                                  ...item.recipeLines,
+                                  { kind, refId, quantityBase: baseQty },
+                                ],
+                              }
+                            : item,
+                        ),
+                      );
+                      setTplLineDrafts((prev) => ({
+                        ...prev,
+                        [idx]: { ...draft, refValue: '', qty: '' },
+                      }));
+                    };
+
+                    return (
+                      <div
+                        key={idx}
+                        className="space-y-2 rounded-xl border border-[#DFE5E8] bg-white p-2.5"
+                      >
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={opt.name}
+                            onChange={(e) =>
+                              setTplOptions((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, name: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            placeholder="Ej. Camarón, Pulpo, Res..."
+                            className="h-9 flex-1 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-semibold"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={opt.price}
+                            onChange={(e) =>
+                              setTplOptions((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, price: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            placeholder="+$ MXN"
+                            className="h-9 w-24 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-xs font-bold tabular-nums"
+                          />
+                          {tplOptions.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setTplOptions((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label="Quitar fila"
+                              className="flex h-9 w-9 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Insumos / subrecetas enlazados a este extra */}
+                        {(invIngredients.length > 0 || invSubRecipes.length > 0) && (
+                          <div className="space-y-1.5 rounded-lg bg-[#F6F7F9] p-2">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-[#48606A]">
+                              Insumos / subrecetas (se descuentan al vender)
+                            </div>
+
+                            {opt.recipeLines.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {opt.recipeLines.map((rl, rIdx) => {
+                                  const ing =
+                                    rl.kind === 'ingredient'
+                                      ? invIngredients.find((i) => i.id === rl.refId)
+                                      : undefined;
+                                  const sr =
+                                    rl.kind === 'subrecipe'
+                                      ? invSubRecipes.find((s) => s.id === rl.refId)
+                                      : undefined;
+                                  const lineCost = computeModifierLinesCostCents([rl]);
+                                  const unit = ing?.baseUnit ?? sr?.yieldUnit ?? 'g';
+                                  return (
+                                    <span
+                                      key={rIdx}
+                                      className="inline-flex items-center gap-1 rounded-md border border-[#DFE5E8] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#162A32]"
+                                    >
+                                      <span>
+                                        {rl.kind === 'subrecipe' ? '[Sub] ' : ''}
+                                        {ing?.name ?? sr?.name ?? rl.refId} ·{' '}
+                                        {formatBaseQuantity(rl.quantityBase, unit)} ·{' '}
+                                        <strong className="font-mono text-[#103D40]">
+                                          {formatMxn(lineCost)}
+                                        </strong>
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setTplOptions((prev) =>
+                                            prev.map((item, i) =>
+                                              i === idx
+                                                ? {
+                                                    ...item,
+                                                    recipeLines: item.recipeLines.filter(
+                                                      (_, j) => j !== rIdx,
+                                                    ),
+                                                  }
+                                                : item,
+                                            ),
+                                          )
+                                        }
+                                        aria-label="Quitar insumo"
+                                        className="text-[#9B1C1C] hover:opacity-70"
+                                      >
+                                        <X className="h-3 w-3" />
+                                      </button>
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            <div className="grid grid-cols-12 gap-1">
+                              <select
+                                value={draft.refValue}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  const [kindRaw, refId] = val.split('::');
+                                  let nextUnit: InventoryInputUnit = draft.unit;
+                                  if (kindRaw === 'ingredient') {
+                                    const found = invIngredients.find((i) => i.id === refId);
+                                    if (found) nextUnit = found.baseUnit;
+                                  } else if (kindRaw === 'subrecipe') {
+                                    const found = invSubRecipes.find((s) => s.id === refId);
+                                    if (found) nextUnit = found.yieldUnit;
+                                  }
+                                  setTplLineDrafts((prev) => ({
+                                    ...prev,
+                                    [idx]: { ...draft, refValue: val, unit: nextUnit },
+                                  }));
+                                }}
+                                className="col-span-5 h-8 rounded-md border border-[#DFE5E8] bg-white px-1.5 text-[11px]"
+                              >
+                                <option value="">Seleccionar insumo / subreceta…</option>
+                                {invIngredients.length > 0 && (
+                                  <optgroup label="Insumos">
+                                    {invIngredients.map((i) => (
+                                      <option key={i.id} value={`ingredient::${i.id}`}>
+                                        {i.name} ({i.baseUnit})
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                )}
+                                {invSubRecipes.length > 0 && (
+                                  <optgroup label="Subrecetas">
+                                    {invSubRecipes.map((s) => (
+                                      <option key={s.id} value={`subrecipe::${s.id}`}>
+                                        [Sub] {s.name} ({s.yieldUnit})
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                )}
+                              </select>
+                              <input
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                value={draft.qty}
+                                onChange={(e) =>
+                                  setTplLineDrafts((prev) => ({
+                                    ...prev,
+                                    [idx]: { ...draft, qty: e.target.value },
+                                  }))
+                                }
+                                placeholder="Cant."
+                                className="col-span-3 h-8 rounded-md border border-[#DFE5E8] bg-white px-2 font-mono text-[11px]"
+                              />
+                              <select
+                                value={draft.unit}
+                                onChange={(e) =>
+                                  setTplLineDrafts((prev) => ({
+                                    ...prev,
+                                    [idx]: {
+                                      ...draft,
+                                      unit: e.target.value as InventoryInputUnit,
+                                    },
+                                  }))
+                                }
+                                className="col-span-2 h-8 rounded-md border border-[#DFE5E8] bg-white px-1 text-[11px]"
+                              >
+                                <option value="g">g</option>
+                                <option value="kg">kg</option>
+                                <option value="ml">ml</option>
+                                <option value="L">L</option>
+                                <option value="pza">pza</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={handleAddOptionLine}
+                                disabled={!draft.refValue || !(Number.parseFloat(draft.qty) > 0)}
+                                className="col-span-2 h-8 rounded-md bg-[#103D40] text-[10px] font-bold text-white disabled:opacity-40"
+                              >
+                                + Insumo
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Resumen de costo, precio sin IVA, utilidad y margen */}
+                        {(optCostCents > 0 || optPriceMxn > 0) && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0F3F5] pt-1.5 text-[11px]">
+                            <span className="text-[#48606A]">
+                              Costo:{' '}
+                              <strong className="font-mono text-[#162A32]">
+                                {formatMxn(optCostCents)}
+                              </strong>
+                              {' · '}Precio sin IVA:{' '}
+                              <strong className="font-mono text-[#162A32]">
+                                {formatMxn(Math.round(optNetMxn * 100))}
+                              </strong>
+                            </span>
+                            {optPriceMxn > 0 && (
+                              <span
+                                className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold ${
+                                  optProfitMxn < 0
+                                    ? 'bg-red-50 text-[#9B1C1C]'
+                                    : 'bg-emerald-50 text-[#0B6640]'
+                                }`}
+                              >
+                                Utilidad: {formatMxn(Math.round(optProfitMxn * 100))}
+                                {optMarginPct !== null
+                                  ? ` · Margen ${optMarginPct.toFixed(1)}%`
+                                  : ''}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                   <button
                     type="button"
                     onClick={() => {
-                      setTplOptions((prev) => [...prev, { name: '', price: '' }]);
+                      setTplOptions((prev) => [
+                        ...prev,
+                        { name: '', price: '', recipeLines: [] },
+                      ]);
                       window.setTimeout(() => {
                         const el = document.getElementById('library-modal-scroll-body');
                         if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
@@ -1702,7 +2000,8 @@ export default function ProductosCatalogoPage() {
                       setTplName('');
                       setTplRequired(false);
                       setTplMax('3');
-                      setTplOptions([{ name: '', price: '' }]);
+                      setTplOptions([{ name: '', price: '', recipeLines: [] }]);
+                      setTplLineDrafts({});
                     }}
                     className="min-h-[40px] rounded-xl border border-[#DFE5E8] bg-white px-4 py-2 text-xs font-bold text-[#48606A]"
                   >

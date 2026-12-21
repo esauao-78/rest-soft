@@ -105,6 +105,12 @@ export interface ApplyOrderInventoryEventInput {
   orderFolio: string;
   productId: string;
   quantity: number;
+  /** Insumos o subrecetas adicionales provenientes de los extras seleccionados en el pedido */
+  selectedModifierLines?: Array<{
+    kind: 'ingredient' | 'subrecipe';
+    refId: string;
+    quantityBase: number;
+  }>;
   /** Obligatorio cuando action === 'cancel_after_prep' */
   cancelDisposition?: 'recuperacion' | 'merma';
   reason?: string;
@@ -1231,18 +1237,29 @@ export class InventoryService {
     const recipe = (db.productRecipesByOrg[organizationId] ?? []).find(
       (r) => r.productId === input.productId,
     );
-    if (!recipe || recipe.lines.length === 0) {
+    const extraLines = (input.selectedModifierLines ?? []).filter(
+      (l) => l && l.refId && Number(l.quantityBase) > 0,
+    );
+    const combinedLines = [...(recipe?.lines ?? []), ...extraLines];
+    if (combinedLines.length === 0) {
       db.processedInventoryEventKeys[compositeEventKey] = { skippedNoRecipe: true };
       this.store.persistAndAudit();
       return { duplicateIgnored: false, affectedIngredients: [] };
     }
 
+    const requiresPreparation = recipe ? recipe.requiresPreparation : true;
     const qty = Math.max(1, Math.round(Number(input.quantity) || 1));
     const perUnitMap = this.expandRecipeLinesToIngredients(
       organizationId,
-      recipe.lines,
-      recipe.yieldPercent,
+      recipe?.lines ?? [],
+      recipe?.yieldPercent ?? 100,
     );
+    if (extraLines.length > 0) {
+      const extraMap = this.expandRecipeLinesToIngredients(organizationId, extraLines, 100);
+      for (const [ingId, baseQty] of extraMap.entries()) {
+        perUnitMap.set(ingId, (perUnitMap.get(ingId) ?? 0) + baseQty);
+      }
+    }
     const requiredByIng = new Map<string, number>();
     for (const [ingId, baseQty] of perUnitMap.entries()) {
       requiredByIng.set(ingId, baseQty * qty);
@@ -1253,7 +1270,7 @@ export class InventoryService {
     // Validación previa atómica (concurrencia por la última porción)
     if (
       input.action === 'confirm_reserve' ||
-      (input.action === 'deliver_consume' && !recipe.requiresPreparation)
+      (input.action === 'deliver_consume' && !requiresPreparation)
     ) {
       for (const [ingId, reqQty] of requiredByIng.entries()) {
         const ing = ingredients.find((i) => i.id === ingId);
@@ -1292,7 +1309,7 @@ export class InventoryService {
       if (!ing) continue;
 
       if (input.action === 'confirm_reserve') {
-        if (recipe.requiresPreparation) {
+        if (requiresPreparation) {
           ing.reservedBaseQty += reqQty;
           this.pushMovement(organizationId, branchId, {
             ingredientId: ing.id,
@@ -1307,7 +1324,7 @@ export class InventoryService {
           });
         }
       } else if (input.action === 'start_preparation_consume') {
-        if (recipe.requiresPreparation) {
+        if (requiresPreparation) {
           const release = Math.min(ing.reservedBaseQty, reqQty);
           ing.reservedBaseQty -= release;
           ing.onHandBaseQty -= reqQty;
@@ -1325,7 +1342,7 @@ export class InventoryService {
         }
       } else if (input.action === 'deliver_consume') {
         // Para artículos SIN preparación (ej. refresco embotellado), consume al entregar
-        if (!recipe.requiresPreparation) {
+        if (!requiresPreparation) {
           ing.onHandBaseQty -= reqQty;
           this.pushMovement(organizationId, branchId, {
             ingredientId: ing.id,

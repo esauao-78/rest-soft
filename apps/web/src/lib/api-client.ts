@@ -1301,6 +1301,11 @@ export const apiClient = {
       orderFolio: string;
       productId: string;
       quantity: number;
+      selectedModifierLines?: Array<{
+        kind: 'ingredient' | 'subrecipe';
+        refId: string;
+        quantityBase: number;
+      }>;
       cancelDisposition?: 'recuperacion' | 'merma';
       reason?: string;
     },

@@ -25,12 +25,21 @@ export interface ProductVariant {
   priceDeltaCents: number;
 }
 
+export interface ModifierRecipeLine {
+  kind: 'ingredient' | 'subrecipe';
+  refId: string;
+  /** Cantidad requerida en unidad base (g, ml o pza) */
+  quantityBase: number;
+}
+
 export interface ModifierOption {
   id: string;
   name: string;
   /** Precio adicional en centavos MXN enteros */
   priceCents: number;
   available: boolean;
+  /** Insumos o subrecetas que se descuentan automáticamente del inventario al elegir este extra */
+  recipeLines?: ModifierRecipeLine[];
 }
 
 export interface ModifierGroup {

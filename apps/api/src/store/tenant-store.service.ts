@@ -770,6 +770,17 @@ export class TenantStoreService {
         name: opt.name.trim(),
         priceCents: Math.max(0, Math.round(opt.priceCents || 0)),
         available: opt.available ?? true,
+        ...(Array.isArray(opt.recipeLines) && opt.recipeLines.length > 0
+          ? {
+              recipeLines: opt.recipeLines
+                .filter((l) => l && l.refId && Number(l.quantityBase) > 0)
+                .map((l) => ({
+                  kind: l.kind === 'subrecipe' ? ('subrecipe' as const) : ('ingredient' as const),
+                  refId: String(l.refId),
+                  quantityBase: Math.max(0.0001, Number(l.quantityBase)),
+                })),
+            }
+          : {}),
       })),
     };
 
