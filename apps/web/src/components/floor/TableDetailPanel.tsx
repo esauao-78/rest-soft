@@ -1145,6 +1145,8 @@ export function TableDetailPanel({
                                 label: promo.label,
                                 percent: promo.percent,
                                 fixedCents: promo.fixedCents,
+                                buyQty: promo.buyQty,
+                                payQty: promo.payQty,
                               });
                               if (err) setBenefitError(err);
                               else setShowBenefitPanel(false);

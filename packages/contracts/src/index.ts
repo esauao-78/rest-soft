@@ -54,6 +54,9 @@ export interface AppliedBenefit {
   percent?: number;
   /** Monto fijo en centavos MXN enteros (si aplica) */
   fixedCents?: number;
+  /** Promoción N x M (ej. 3x2, 2x1): regala las piezas más baratas de cada grupo */
+  buyQty?: number;
+  payQty?: number;
 }
 
 export interface DemoCoupon {
@@ -182,6 +185,30 @@ export function calculateDiscountCents(
 
   const benefit = table.appliedBenefit;
   if (benefit) {
+    // Promoción N x M (ej. 3x2, 2x1): descuenta exactamente las piezas más baratas de cada grupo
+    if (
+      typeof benefit.buyQty === 'number' &&
+      typeof benefit.payQty === 'number' &&
+      benefit.buyQty >= 2 &&
+      benefit.payQty >= 1 &&
+      benefit.buyQty > benefit.payQty
+    ) {
+      const unitPrices: number[] = [];
+      for (const item of table.orderItems) {
+        for (let q = 0; q < item.quantity; q += 1) {
+          unitPrices.push(Math.max(0, Math.round(item.unitPriceCents)));
+        }
+      }
+      unitPrices.sort((a, b) => a - b);
+      const freePerGroup = benefit.buyQty - benefit.payQty;
+      const groups = Math.floor(unitPrices.length / benefit.buyQty);
+      const freeCount = groups * freePerGroup;
+      let cheapestDiscount = 0;
+      for (let i = 0; i < freeCount; i += 1) {
+        cheapestDiscount += unitPrices[i] ?? 0;
+      }
+      return Math.min(subtotal, cheapestDiscount);
+    }
     if (typeof benefit.percent === 'number' && benefit.percent > 0) {
       const pct = Math.min(100, Math.max(0, benefit.percent));
       return Math.min(subtotal, Math.round((subtotal * pct) / 100));

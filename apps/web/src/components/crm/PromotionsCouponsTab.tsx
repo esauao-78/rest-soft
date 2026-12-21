@@ -110,15 +110,14 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
           : promoMode === '3x2'
             ? 2
             : Math.min(buyQty - 1, Math.max(1, Math.floor(Number.parseInt(promoPayQty, 10) || 2)));
-      const equivPct = Math.round(((buyQty - payQty) / buyQty) * 100);
       item = {
         id: editingPromoId ?? `promo-${Date.now().toString(36)}`,
         label: promoLabel.trim(),
         description:
-          promoDesc.trim() || `Lleva ${buyQty} y paga ${payQty} (-${equivPct}% equiv. en grupo).`,
+          promoDesc.trim() ||
+          `Lleva ${buyQty} y paga ${payQty} (el más barato gratis en cada grupo).`,
         buyQty,
         payQty,
-        percent: equivPct,
       };
     } else {
       const num = Number.parseFloat(promoValue) || 0;
@@ -260,8 +259,10 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                   />
                 </div>
               ) : (
-                <div className="flex h-9 items-center justify-center rounded-lg border border-dashed border-[#BD400D]/40 bg-orange-50 font-mono text-xs font-bold text-[#BD400D]">
-                  {promoMode === '2x1' ? 'Lleva 2 · Paga 1 (-50%)' : 'Lleva 3 · Paga 2 (-33%)'}
+                <div className="flex h-9 items-center justify-center rounded-lg border border-dashed border-[#BD400D]/40 bg-orange-50 px-2 font-mono text-[11px] font-bold text-[#BD400D]">
+                  {promoMode === '2x1'
+                    ? '2x1 · El más barato gratis'
+                    : '3x2 · El más barato gratis'}
                 </div>
               )}
             </div>
@@ -305,7 +306,7 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                     <p className="text-[11px] text-[#48606A]">{p.description}</p>
                     <p className="mt-0.5 font-mono text-[10px] font-bold text-[#BD400D]">
                       {p.buyQty && p.payQty
-                        ? `${p.buyQty}x${p.payQty} (Lleva ${p.buyQty}, paga ${p.payQty}${typeof p.percent === 'number' ? ` · -${p.percent}% equiv.` : ''})`
+                        ? `${p.buyQty}x${p.payQty} · Lleva ${p.buyQty}, paga ${p.payQty} (el más barato gratis)`
                         : typeof p.percent === 'number'
                           ? `-${p.percent}%`
                           : typeof p.fixedCents === 'number'
