@@ -109,3 +109,92 @@ export interface AccountingOverviewResponse {
   canPublishFullStatements: boolean;
   satCatalogVersion: string;
 }
+
+// ── Fase 35 · Pólizas manuales y automáticas ────────────────────────────────
+
+export type JournalEntryType =
+  | 'apertura'
+  | 'ingreso'
+  | 'egreso'
+  | 'diario'
+  | 'ajuste'
+  | 'reversion'
+  | 'cierre';
+
+export type JournalEntryStatus =
+  | 'borrador'
+  | 'pendiente'
+  | 'aprobado'
+  | 'contabilizado'
+  | 'revertido';
+
+export type AccountingOperationEvent =
+  | 'venta_cobrada'
+  | 'salida_insumos'
+  | 'compra_credito'
+  | 'terminal_delivery'
+  | 'nomina'
+  | 'transferencia_interna'
+  | 'cfdi_venta_evidencia';
+
+export interface JournalEntryLine {
+  id: string;
+  accountCode: string;
+  accountName: string;
+  description: string;
+  debitCents: number;
+  creditCents: number;
+  branchId?: string | null;
+  costCenterCode?: string | null;
+  thirdPartyRfc?: string | null;
+  cfdiUuid?: string | null;
+}
+
+export interface JournalEntry {
+  id: string;
+  folio: string;
+  organizationId: string;
+  entityId: string;
+  periodId: string;
+  entryDate: string; // YYYY-MM-DD
+  type: JournalEntryType;
+  status: JournalEntryStatus;
+  currency: 'MXN' | 'USD';
+  concept: string;
+  /** Clave de idempotencia estable para evitar pólizas duplicadas */
+  idempotencyKey: string | null;
+  originType: string | null;
+  originRef: string | null;
+  cfdiUuid: string | null;
+  ruleApplied: string | null;
+  evidenceRef: string | null;
+  totalDebitCents: number;
+  totalCreditCents: number;
+  lines: JournalEntryLine[];
+  reversalOfEntryId: string | null;
+  reversedByEntryId: string | null;
+  postedBy: string | null;
+  postedAt: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AccountingRuleException {
+  id: string;
+  organizationId: string;
+  entityId: string;
+  operation: string;
+  originRef: string;
+  reason: string;
+  payloadSummary: string;
+  status: 'pendiente' | 'resuelta';
+  createdAt: string;
+}
+
+export interface AccountingJournalsOverviewResponse {
+  requestId: string;
+  entityId: string;
+  entityRfc: string;
+  entries: JournalEntry[];
+  exceptions: AccountingRuleException[];
+}

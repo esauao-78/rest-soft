@@ -136,7 +136,9 @@ import {
 import {
   AccountingService,
   type CreateAccountInput,
+  type CreateJournalEntryInput,
   type ImportOpeningBalanceInput,
+  type ProcessAccountingEventInput,
 } from '../accounting/accounting.service';
 import {
   FacturamaCsdService,
@@ -4387,6 +4389,89 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-acc-op-com',
       ...this.accounting.commitOpeningBalance(session, body),
+    };
+  }
+
+  // ---------- Fase 35 · Pólizas manuales y automáticas ----------
+
+  @Get('accounting/journals')
+  getAccountingJournals(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('entityId') entityId: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.accounting.getJournalsOverview(
+      session,
+      entityId,
+      req.requestId ?? 'req-acc-je-ov',
+    );
+  }
+
+  @Post('accounting/journals')
+  createJournalEntry(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: CreateJournalEntryInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-je-add',
+      ...this.accounting.createJournalEntry(session, body),
+    };
+  }
+
+  @Post('accounting/journals/:entryId/post')
+  postJournalEntry(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('entryId') entryId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-je-post',
+      ...this.accounting.postJournalEntry(session, entryId),
+    };
+  }
+
+  @Patch('accounting/journals/:entryId')
+  updateJournalConcept(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('entryId') entryId: string,
+    @Body() body: { concept?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-je-upd',
+      ...this.accounting.updateJournalConcept(session, entryId, body?.concept ?? ''),
+    };
+  }
+
+  @Post('accounting/journals/:entryId/reverse')
+  reverseJournalEntry(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('entryId') entryId: string,
+    @Body() body: { reason?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-je-rev',
+      ...this.accounting.reverseJournalEntry(session, entryId, body?.reason ?? ''),
+    };
+  }
+
+  @Post('accounting/events')
+  processAccountingEvent(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ProcessAccountingEventInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-ev',
+      ...this.accounting.processAccountingEvent(session, body),
     };
   }
 }

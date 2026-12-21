@@ -2,8 +2,10 @@ import type {
   AccountNature,
   AccountType,
   AccountingAccount,
+  AccountingJournalsOverviewResponse,
   AccountingOverviewResponse,
   AccountingPeriod,
+  AccountingRuleException,
   AiAgentRole,
   AiUsageMetric,
   ApiErrorBody,
@@ -108,6 +110,8 @@ import type {
   InventoryMovement,
   InventoryTransferRecord,
   InvitationRecord,
+  JournalEntry,
+  JournalEntryType,
   KdsStationKind,
   KdsTicket,
   KdsTicketStatus,
@@ -3458,6 +3462,69 @@ export const apiClient = {
       batch: OpeningBalanceBatch;
       canPublishFullStatements: true;
     }>('/accounting/opening-balance/commit', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // ---------- Fase 35 · Pólizas manuales y automáticas ----------
+
+  getAccountingJournals(entityId?: string) {
+    const qs = entityId ? `?entityId=${encodeURIComponent(entityId)}` : '';
+    return apiFetch<AccountingJournalsOverviewResponse>(`/accounting/journals${qs}`);
+  },
+
+  createJournalEntry(payload: {
+    entityId?: string;
+    entryDate: string;
+    type: JournalEntryType;
+    concept: string;
+    autoPost?: boolean;
+    lines: Array<{
+      accountCode: string;
+      description?: string;
+      debitCents: number;
+      creditCents: number;
+    }>;
+  }) {
+    return apiFetch<{ requestId: string; entry: JournalEntry; deduplicated: boolean }>(
+      '/accounting/journals',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  postJournalEntry(entryId: string) {
+    return apiFetch<{ requestId: string; entry: JournalEntry }>(
+      `/accounting/journals/${encodeURIComponent(entryId)}/post`,
+      { method: 'POST' },
+    );
+  },
+
+  reverseJournalEntry(entryId: string, reason: string) {
+    return apiFetch<{ requestId: string; original: JournalEntry; reversal: JournalEntry }>(
+      `/accounting/journals/${encodeURIComponent(entryId)}/reverse`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    );
+  },
+
+  processAccountingEvent(payload: {
+    entityId?: string;
+    event: string;
+    eventDate: string;
+    originRef: string;
+    amountCents: number;
+    ivaRateDecimal?: number;
+    tipCents?: number;
+    isPartialRefund?: boolean;
+    cfdiUuid?: string | null;
+    description?: string;
+  }) {
+    return apiFetch<{
+      requestId: string;
+      status: 'posted' | 'deduplicated' | 'evidence_attached' | 'exception';
+      entry?: JournalEntry;
+      exception?: AccountingRuleException;
+    }>('/accounting/events', {
       method: 'POST',
       body: JSON.stringify(payload),
     });

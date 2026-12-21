@@ -3,6 +3,7 @@ import type {
   AccountingCostCenter,
   AccountingFiscalYear,
   AccountingPeriod,
+  AccountingRuleException,
   AiUsageMetric,
   AuditLogEntry,
   AuthUserProfile,
@@ -59,6 +60,7 @@ import type {
   InventoryMovement,
   InventoryTransferRecord,
   InvitationRecord,
+  JournalEntry,
   KdsTicket,
   LoyaltyPointEntry,
   LoyaltyProgramConfig,
@@ -218,6 +220,8 @@ export interface PersistedTenantDatabase {
   accountingCostCentersByOrg?: Record<string, AccountingCostCenter[]>;
   accountingAccountsByOrg?: Record<string, AccountingAccount[]>;
   accountingOpeningBatchesByOrg?: Record<string, OpeningBalanceBatch[]>;
+  accountingJournalEntriesByOrg?: Record<string, JournalEntry[]>;
+  accountingRuleExceptionsByOrg?: Record<string, AccountingRuleException[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

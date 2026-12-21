@@ -165,6 +165,8 @@ export class TenantStoreService {
             accountingCostCentersByOrg: parsed.accountingCostCentersByOrg ?? {},
             accountingAccountsByOrg: parsed.accountingAccountsByOrg ?? {},
             accountingOpeningBatchesByOrg: parsed.accountingOpeningBatchesByOrg ?? {},
+            accountingJournalEntriesByOrg: parsed.accountingJournalEntriesByOrg ?? {},
+            accountingRuleExceptionsByOrg: parsed.accountingRuleExceptionsByOrg ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

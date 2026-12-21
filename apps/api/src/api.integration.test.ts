@@ -3696,4 +3696,158 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(commitRes.body.batch.totalCreditCents).toBe(10000000);
     expect(commitRes.body.canPublishFullStatements).toBe(true);
   });
+
+  it('Fase 35 · Pólizas manuales y automáticas: venta $1,160 ($1,000 ventas + $160 IVA), consumo $350, propina separada, idempotencia, evidencia CFDI sin duplicar, inmutabilidad, reversión y bandeja de excepciones', async () => {
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+    const platOv = await request(app.getHttpServer())
+      .get('/api/v1/platform/overview')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .expect(200);
+    const premiumPlan = platOv.body.plans.find((p: { code: string }) => p.code === 'premium_ia');
+    await request(app.getHttpServer())
+      .patch('/api/v1/platform/plans/premium_ia')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        modules: [...new Set([...premiumPlan.modules, 'contabilidad.asistida', 'contabilidad.integral'])],
+      })
+      .expect(200);
+
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+
+    // 1. Venta en efectivo $1,160 (IVA 16%) -> $1,000 ventas + $160 IVA
+    const sale1 = await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        event: 'venta_cobrada',
+        eventDate: '2026-12-20',
+        originRef: 'TKT-3501',
+        amountCents: 116000,
+        ivaRateDecimal: 0.16,
+      })
+      .expect(201);
+    expect(sale1.body.status).toBe('posted');
+    const saleEntry = sale1.body.entry;
+    const ventasLine = saleEntry.lines.find((l: { accountCode: string }) => l.accountCode === '401.01');
+    const ivaLine = saleEntry.lines.find((l: { accountCode: string }) => l.accountCode === '208.01');
+    expect(ventasLine.creditCents).toBe(100000);
+    expect(ivaLine.creditCents).toBe(16000);
+
+    // 2. Repetir evento -> deduplicado
+    const saleDup = await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        event: 'venta_cobrada',
+        eventDate: '2026-12-20',
+        originRef: 'TKT-3501',
+        amountCents: 116000,
+        ivaRateDecimal: 0.16,
+      })
+      .expect(201);
+    expect(saleDup.body.status).toBe('deduplicated');
+    expect(saleDup.body.entry.id).toBe(saleEntry.id);
+
+    // 3. Adjuntar CFDI evidencia -> no duplica ingreso
+    const cfdiEv = await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        event: 'cfdi_venta_evidencia',
+        eventDate: '2026-12-20',
+        originRef: 'TKT-3501',
+        amountCents: 116000,
+        cfdiUuid: '11111111-2222-3333-4444-555555555555',
+      })
+      .expect(201);
+    expect(cfdiEv.body.status).toBe('evidence_attached');
+    expect(cfdiEv.body.entry.cfdiUuid).toBe('11111111-2222-3333-4444-555555555555');
+
+    // 4. Consumo de insumos $350 -> 501.01 vs 115.01
+    const cogs = await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        event: 'salida_insumos',
+        eventDate: '2026-12-20',
+        originRef: 'TKT-3501',
+        amountCents: 35000,
+      })
+      .expect(201);
+    expect(cogs.body.status).toBe('posted');
+    expect(cogs.body.entry.totalDebitCents).toBe(35000);
+
+    // 5. Propina separada como obligación 205.01 + reembolso parcial
+    const tipSale = await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        event: 'venta_cobrada',
+        eventDate: '2026-12-20',
+        originRef: 'TKT-3502',
+        amountCents: 58000,
+        tipCents: 5000,
+        ivaRateDecimal: 0.16,
+      })
+      .expect(201);
+    const tipLine = tipSale.body.entry.lines.find(
+      (l: { accountCode: string }) => l.accountCode === '205.01',
+    );
+    expect(tipLine.creditCents).toBe(5000);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        event: 'venta_cobrada',
+        eventDate: '2026-12-20',
+        originRef: 'TKT-3502',
+        amountCents: 11600,
+        isPartialRefund: true,
+        ivaRateDecimal: 0.16,
+      })
+      .expect(201);
+
+    // 6. Inmutabilidad: no permite editar póliza contabilizada (403)
+    await request(app.getHttpServer())
+      .patch(`/api/v1/accounting/journals/${saleEntry.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ concept: 'Intento de alterar' })
+      .expect(403);
+
+    // 7. Reversión vinculada crea contrapartida exacta
+    const revRes = await request(app.getHttpServer())
+      .post(`/api/v1/accounting/journals/${saleEntry.id}/reverse`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ reason: 'Ajuste de prueba' })
+      .expect(201);
+    expect(revRes.body.original.status).toBe('revertido');
+    expect(revRes.body.reversal.reversalOfEntryId).toBe(saleEntry.id);
+    expect(revRes.body.reversal.totalDebitCents).toBe(116000);
+
+    // 8. Operación sin regla -> bandeja de excepciones
+    const exRes = await request(app.getHttpServer())
+      .post('/api/v1/accounting/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        event: 'operacion_desconocida',
+        eventDate: '2026-12-20',
+        originRef: 'X-99',
+        amountCents: 10000,
+      })
+      .expect(201);
+    expect(exRes.body.status).toBe('exception');
+  });
 });

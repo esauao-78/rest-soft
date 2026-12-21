@@ -17,6 +17,7 @@ import {
   type OpeningBalanceValidationResult,
 } from '@mesa-norte/contracts';
 import { apiClient, getStoredToken } from '@/lib/api-client';
+import { JournalEntriesTab } from '@/components/accounting/JournalEntriesTab';
 
 const SAMPLE_OPENING_CSV = `codigo,cargo,abono,rfc,auxiliar
 102.01,60000,0,,Banco inicial
@@ -25,7 +26,7 @@ const SAMPLE_OPENING_CSV = `codigo,cargo,abono,rfc,auxiliar
 
 export default function ContabilidadPage() {
   const [overview, setOverview] = useState<AccountingOverviewResponse | null>(null);
-  const [activeTab, setActiveTab] = useState<'catalogo' | 'apertura' | 'periodos'>('catalogo');
+  const [activeTab, setActiveTab] = useState<'catalogo' | 'polizas' | 'apertura' | 'periodos'>('catalogo');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -149,6 +150,7 @@ export default function ContabilidadPage() {
               {(
                 [
                   { id: 'catalogo', label: `Catálogo jerárquico (${overview.accounts.length})` },
+                  { id: 'polizas', label: 'Pólizas y Reglas (35)' },
                   { id: 'apertura', label: `Apertura CSV (${overview.openingBalances.length})` },
                   { id: 'periodos', label: `Periodos 2026 (${overview.periods.length})` },
                 ] as const
@@ -302,6 +304,14 @@ export default function ContabilidadPage() {
                   </table>
                 </div>
               </div>
+            )}
+
+            {activeTab === 'polizas' && overview.entityId && (
+              <JournalEntriesTab
+                entityId={overview.entityId}
+                onNotice={(msg) => setNotice(msg)}
+                onError={(msg) => setError(msg)}
+              />
             )}
 
             {activeTab === 'apertura' && overview.entityId && (

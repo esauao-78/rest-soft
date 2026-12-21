@@ -13,9 +13,15 @@ import type {
   AccountingAccount,
   AccountingCostCenter,
   AccountingFiscalYear,
+  AccountingJournalsOverviewResponse,
   AccountingMode,
+  AccountingOperationEvent,
   AccountingOverviewResponse,
   AccountingPeriod,
+  AccountingRuleException,
+  JournalEntry,
+  JournalEntryLine,
+  JournalEntryType,
   OpeningBalanceBatch,
   OpeningBalanceLine,
   OpeningBalanceValidationResult,
@@ -94,6 +100,44 @@ export interface ImportOpeningBalanceInput {
   currency?: 'MXN' | 'USD';
   csvText?: string;
   lines?: OpeningBalanceLine[];
+}
+
+export interface CreateJournalEntryInput {
+  entityId?: string;
+  entryDate: string; // YYYY-MM-DD
+  type: JournalEntryType;
+  concept: string;
+  currency?: 'MXN' | 'USD';
+  idempotencyKey?: string | null;
+  originType?: string | null;
+  originRef?: string | null;
+  cfdiUuid?: string | null;
+  ruleApplied?: string | null;
+  evidenceRef?: string | null;
+  autoPost?: boolean;
+  lines: Array<{
+    accountCode: string;
+    description?: string;
+    debitCents: number;
+    creditCents: number;
+    branchId?: string | null;
+    costCenterCode?: string | null;
+    thirdPartyRfc?: string | null;
+    cfdiUuid?: string | null;
+  }>;
+}
+
+export interface ProcessAccountingEventInput {
+  entityId?: string;
+  event: AccountingOperationEvent | string;
+  eventDate: string; // YYYY-MM-DD
+  originRef: string;
+  amountCents: number;
+  ivaRateDecimal?: number; // ej. 0.16
+  tipCents?: number;
+  isPartialRefund?: boolean;
+  cfdiUuid?: string | null;
+  description?: string;
 }
 
 function parseOpeningCsv(csvText: string): OpeningBalanceLine[] {
@@ -593,5 +637,471 @@ export class AccountingService {
     });
 
     return { batch, canPublishFullStatements: true };
+  }
+
+  // ── Fase 35 · Pólizas manuales y automáticas (partida doble atómica) ─────
+
+  private ensureJournalCollections(orgId: string) {
+    const db = this.store.getRawDatabase();
+    db.accountingJournalEntriesByOrg = db.accountingJournalEntriesByOrg ?? {};
+    db.accountingRuleExceptionsByOrg = db.accountingRuleExceptionsByOrg ?? {};
+    db.accountingJournalEntriesByOrg[orgId] = db.accountingJournalEntriesByOrg[orgId] ?? [];
+    db.accountingRuleExceptionsByOrg[orgId] = db.accountingRuleExceptionsByOrg[orgId] ?? [];
+    return {
+      entries: db.accountingJournalEntriesByOrg[orgId]!,
+      exceptions: db.accountingRuleExceptionsByOrg[orgId]!,
+    };
+  }
+
+  getJournalsOverview(
+    session: SessionContext,
+    entityIdParam?: string,
+    requestId = 'req-acc-je-ov',
+  ): AccountingJournalsOverviewResponse {
+    this.assertAccess(session);
+    const entity = this.resolveEntity(session, entityIdParam);
+    this.ensureEntityBootstrapped(session, entity.id, 2026);
+    const { entries, exceptions } = this.ensureJournalCollections(session.organization.id);
+    return {
+      requestId,
+      entityId: entity.id,
+      entityRfc: entity.rfc,
+      entries: entries.filter((e) => e.entityId === entity.id),
+      exceptions: exceptions.filter((x) => x.entityId === entity.id),
+    };
+  }
+
+  createJournalEntry(
+    session: SessionContext,
+    input: CreateJournalEntryInput,
+  ): { entry: JournalEntry; deduplicated: boolean } {
+    this.assertAccess(session);
+    const orgId = session.organization.id;
+    const entity = this.resolveEntity(session, input.entityId);
+    const year = Number.parseInt((input.entryDate ?? '').slice(0, 4), 10) || 2026;
+    this.ensureEntityBootstrapped(session, entity.id, year);
+
+    const { periods, accounts } = this.ensureCollections(orgId);
+    const { entries } = this.ensureJournalCollections(orgId);
+
+    const idemKey = input.idempotencyKey?.trim() || null;
+    if (idemKey) {
+      const existing = entries.find(
+        (e) => e.entityId === entity.id && e.idempotencyKey === idemKey,
+      );
+      if (existing) {
+        return { entry: existing, deduplicated: true };
+      }
+    }
+
+    const periodLabel = (input.entryDate ?? '').slice(0, 7);
+    const period = periods.find((p) => p.entityId === entity.id && p.label === periodLabel);
+    if (!period) {
+      throw new BadRequestException(`No existe periodo contable para ${periodLabel}.`);
+    }
+    if (period.status === 'cerrado') {
+      throw new ForbiddenException(
+        `El periodo ${periodLabel} está cerrado; no se pueden registrar pólizas.`,
+      );
+    }
+
+    if (!input.lines || input.lines.length < 2) {
+      throw new BadRequestException('Una póliza requiere al menos 2 líneas contables.');
+    }
+
+    let totalDebitCents = 0;
+    let totalCreditCents = 0;
+    const normalizedLines: JournalEntryLine[] = [];
+
+    for (let i = 0; i < input.lines.length; i += 1) {
+      const raw = input.lines[i]!;
+      const acct = accounts.find(
+        (a) => a.entityId === entity.id && a.code === raw.accountCode.trim(),
+      );
+      if (!acct) {
+        throw new BadRequestException(`La cuenta ${raw.accountCode} no existe en ${entity.rfc}.`);
+      }
+      if (!acct.active || !acct.isPostable) {
+        throw new BadRequestException(
+          `La cuenta ${acct.code} (${acct.name}) no está activa o no es afectable.`,
+        );
+      }
+      const debitCents = Math.max(0, Math.round(Number(raw.debitCents || 0)));
+      const creditCents = Math.max(0, Math.round(Number(raw.creditCents || 0)));
+      totalDebitCents += debitCents;
+      totalCreditCents += creditCents;
+      normalizedLines.push({
+        id: `jel-${Date.now().toString(36)}-${i}`,
+        accountCode: acct.code,
+        accountName: acct.name,
+        description: raw.description?.trim() || input.concept.trim(),
+        debitCents,
+        creditCents,
+        branchId: raw.branchId ?? null,
+        costCenterCode: raw.costCenterCode ?? null,
+        thirdPartyRfc: raw.thirdPartyRfc ?? null,
+        cfdiUuid: raw.cfdiUuid ?? input.cfdiUuid ?? null,
+      });
+    }
+
+    if (totalDebitCents <= 0 || totalDebitCents !== totalCreditCents) {
+      throw new BadRequestException(
+        `Póliza descuadrada: cargos $${(totalDebitCents / 100).toFixed(2)} vs abonos $${(totalCreditCents / 100).toFixed(2)}.`,
+      );
+    }
+
+    const now = new Date().toISOString();
+    const folio = `${input.type.slice(0, 3).toUpperCase()}-${String(entries.length + 1).padStart(5, '0')}`;
+    const entry: JournalEntry = {
+      id: `je-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+      folio,
+      organizationId: orgId,
+      entityId: entity.id,
+      periodId: period.id,
+      entryDate: input.entryDate,
+      type: input.type,
+      status: input.autoPost ? 'contabilizado' : 'borrador',
+      currency: input.currency ?? 'MXN',
+      concept: input.concept.trim(),
+      idempotencyKey: idemKey,
+      originType: input.originType ?? null,
+      originRef: input.originRef ?? null,
+      cfdiUuid: input.cfdiUuid ?? null,
+      ruleApplied: input.ruleApplied ?? null,
+      evidenceRef: input.evidenceRef ?? null,
+      totalDebitCents,
+      totalCreditCents,
+      lines: normalizedLines,
+      reversalOfEntryId: null,
+      reversedByEntryId: null,
+      postedBy: input.autoPost ? session.user.fullName : null,
+      postedAt: input.autoPost ? now : null,
+      createdBy: session.user.fullName,
+      createdAt: now,
+    };
+
+    entries.unshift(entry);
+    this.store.persistAndAudit({
+      organizationId: orgId,
+      branchId: 'org',
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: input.autoPost ? 'accounting.journal_posted' : 'accounting.journal_created',
+      targetType: 'accounting_journal_entry',
+      targetId: entry.id,
+      reason: `${entry.folio} (${entry.type}) $${(totalDebitCents / 100).toFixed(2)} - ${entry.concept}`,
+    });
+    return { entry, deduplicated: false };
+  }
+
+  postJournalEntry(
+    session: SessionContext,
+    entryId: string,
+  ): { entry: JournalEntry } {
+    this.assertAccess(session);
+    const { entries } = this.ensureJournalCollections(session.organization.id);
+    const entry = entries.find((e) => e.id === entryId);
+    if (!entry) throw new NotFoundException('Póliza no encontrada.');
+    if (entry.status === 'contabilizado') {
+      return { entry };
+    }
+    if (entry.status === 'revertido') {
+      throw new ConflictException('Una póliza revertida no puede volver a contabilizarse.');
+    }
+    if (entry.totalDebitCents !== entry.totalCreditCents) {
+      throw new BadRequestException('No se puede contabilizar una póliza descuadrada.');
+    }
+    entry.status = 'contabilizado';
+    entry.postedBy = session.user.fullName;
+    entry.postedAt = new Date().toISOString();
+    this.store.persistAndAudit({
+      organizationId: session.organization.id,
+      branchId: 'org',
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'accounting.journal_posted',
+      targetType: 'accounting_journal_entry',
+      targetId: entry.id,
+      reason: `Póliza ${entry.folio} contabilizada de forma atómica`,
+    });
+    return { entry };
+  }
+
+  updateJournalConcept(
+    session: SessionContext,
+    entryId: string,
+    concept: string,
+  ): { entry: JournalEntry } {
+    this.assertAccess(session);
+    const { entries } = this.ensureJournalCollections(session.organization.id);
+    const entry = entries.find((e) => e.id === entryId);
+    if (!entry) throw new NotFoundException('Póliza no encontrada.');
+    if (entry.status === 'contabilizado' || entry.status === 'revertido') {
+      throw new ForbiddenException(
+        'Inmutabilidad contable: una póliza contabilizada o revertida no se puede editar. Genera una póliza de reversión.',
+      );
+    }
+    entry.concept = concept.trim() || entry.concept;
+    this.store.persistAndAudit({
+      organizationId: session.organization.id,
+      branchId: 'org',
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'accounting.journal_updated',
+      targetType: 'accounting_journal_entry',
+      targetId: entry.id,
+      reason: `Concepto actualizado en borrador ${entry.folio}`,
+    });
+    return { entry };
+  }
+
+  reverseJournalEntry(
+    session: SessionContext,
+    entryId: string,
+    reason: string,
+  ): { original: JournalEntry; reversal: JournalEntry } {
+    this.assertAccess(session);
+    const orgId = session.organization.id;
+    const { entries } = this.ensureJournalCollections(orgId);
+    const original = entries.find((e) => e.id === entryId);
+    if (!original) throw new NotFoundException('Póliza no encontrada.');
+    if (original.status !== 'contabilizado') {
+      throw new BadRequestException('Solo se pueden revertir pólizas en estado contabilizado.');
+    }
+    if (original.reversedByEntryId) {
+      const existingRev = entries.find((e) => e.id === original.reversedByEntryId);
+      if (existingRev) return { original, reversal: existingRev };
+    }
+
+    const revRes = this.createJournalEntry(session, {
+      entityId: original.entityId,
+      entryDate: original.entryDate,
+      type: 'reversion',
+      concept: `Reversión de ${original.folio}: ${reason.trim() || 'Ajuste auditado'}`,
+      currency: original.currency,
+      idempotencyKey: `rev:${original.id}`,
+      originType: 'reversion',
+      originRef: original.id,
+      cfdiUuid: original.cfdiUuid,
+      ruleApplied: 'reversion_vinculada',
+      autoPost: true,
+      lines: original.lines.map((l) => ({
+        accountCode: l.accountCode,
+        description: `Contrapartida ${l.description}`,
+        debitCents: l.creditCents,
+        creditCents: l.debitCents,
+        branchId: l.branchId,
+        costCenterCode: l.costCenterCode,
+        thirdPartyRfc: l.thirdPartyRfc,
+        cfdiUuid: l.cfdiUuid,
+      })),
+    });
+
+    revRes.entry.reversalOfEntryId = original.id;
+    original.status = 'revertido';
+    original.reversedByEntryId = revRes.entry.id;
+
+    this.store.persistAndAudit({
+      organizationId: orgId,
+      branchId: 'org',
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'accounting.journal_reversed',
+      targetType: 'accounting_journal_entry',
+      targetId: original.id,
+      reason: `Póliza ${original.folio} revertida con contrapartida ${revRes.entry.folio}`,
+    });
+
+    return { original, reversal: revRes.entry };
+  }
+
+  /**
+   * Motor de reglas automáticas por operación (Fase 35).
+   * - Idempotente por `(organizationId, entityId, operation, originRef)`.
+   * - CFDI de venta ya contabilizada adjunta evidencia UUID SIN duplicar ingresos.
+   * - Si falta configuración o evento desconocido, envía a bandeja de excepciones.
+   */
+  processAccountingEvent(
+    session: SessionContext,
+    input: ProcessAccountingEventInput,
+  ): {
+    status: 'posted' | 'deduplicated' | 'evidence_attached' | 'exception';
+    entry?: JournalEntry;
+    exception?: AccountingRuleException;
+  } {
+    this.assertAccess(session);
+    const orgId = session.organization.id;
+    const entity = this.resolveEntity(session, input.entityId);
+    const year = Number.parseInt((input.eventDate ?? '').slice(0, 4), 10) || 2026;
+    this.ensureEntityBootstrapped(session, entity.id, year);
+
+    const { entries, exceptions } = this.ensureJournalCollections(orgId);
+    const ev = input.event;
+
+    // Caso especial: CFDI de venta ya registrada -> adjunta UUID sin volver a reconocer ingreso
+    if (ev === 'cfdi_venta_evidencia') {
+      const target = entries.find(
+        (e) =>
+          e.entityId === entity.id &&
+          e.originType === 'venta_cobrada' &&
+          e.originRef === input.originRef,
+      );
+      if (target) {
+        if (!target.cfdiUuid && input.cfdiUuid) {
+          target.cfdiUuid = input.cfdiUuid;
+          target.evidenceRef = `CFDI:${input.cfdiUuid}`;
+          this.store.persistAndAudit({
+            organizationId: orgId,
+            branchId: 'org',
+            actorUserId: session.user.fullName,
+            actorName: session.user.fullName,
+            action: 'accounting.cfdi_evidence_attached',
+            targetType: 'accounting_journal_entry',
+            targetId: target.id,
+            reason: `UUID ${input.cfdiUuid} adjuntado como evidencia sin duplicar ingreso`,
+          });
+        }
+        return { status: 'evidence_attached', entry: target };
+      }
+    }
+
+    const totalCents = Math.max(0, Math.round(Number(input.amountCents || 0)));
+    const tipCents = Math.max(0, Math.round(Number(input.tipCents || 0)));
+    const ivaRate =
+      typeof input.ivaRateDecimal === 'number' ? Math.max(0, input.ivaRateDecimal) : 0.16;
+    const idemKey = `${orgId}:${entity.id}:${ev}:${input.originRef}:${input.isPartialRefund ? 'refund' : 'v1'}`;
+
+    if (ev === 'venta_cobrada' && totalCents > 0) {
+      const baseCents = Math.round(totalCents / (1 + ivaRate));
+      const ivaCents = totalCents - baseCents;
+      const lines: CreateJournalEntryInput['lines'] = [];
+
+      if (input.isPartialRefund) {
+        lines.push(
+          { accountCode: '402.01', debitCents: baseCents, creditCents: 0, description: 'Devolución sobre venta' },
+          { accountCode: '208.01', debitCents: ivaCents, creditCents: 0, description: 'Reversión IVA cobrado' },
+          { accountCode: '101.01', debitCents: 0, creditCents: totalCents, description: 'Reembolso desde caja' },
+        );
+      } else {
+        lines.push(
+          { accountCode: '101.01', debitCents: totalCents + tipCents, creditCents: 0, description: 'Cobro en caja' },
+          { accountCode: '401.01', debitCents: 0, creditCents: baseCents, description: 'Venta neta' },
+          { accountCode: '208.01', debitCents: 0, creditCents: ivaCents, description: 'IVA trasladado cobrado' },
+        );
+        if (tipCents > 0) {
+          lines.push({
+            accountCode: '205.01',
+            debitCents: 0,
+            creditCents: tipCents,
+            description: 'Propina recibida como obligación por pagar',
+          });
+        }
+      }
+
+      const res = this.createJournalEntry(session, {
+        entityId: entity.id,
+        entryDate: input.eventDate,
+        type: input.isPartialRefund ? 'egreso' : 'ingreso',
+        concept:
+          input.description ||
+          (input.isPartialRefund
+            ? `Reembolso parcial ${input.originRef}`
+            : `Venta cobrada ${input.originRef}`),
+        idempotencyKey: idemKey,
+        originType: ev,
+        originRef: input.originRef,
+        cfdiUuid: input.cfdiUuid ?? null,
+        ruleApplied: `regla_${ev}_iva_${Math.round(ivaRate * 100)}`,
+        autoPost: true,
+        lines,
+      });
+      return { status: res.deduplicated ? 'deduplicated' : 'posted', entry: res.entry };
+    }
+
+    if (ev === 'salida_insumos' && totalCents > 0) {
+      const res = this.createJournalEntry(session, {
+        entityId: entity.id,
+        entryDate: input.eventDate,
+        type: 'diario',
+        concept: input.description || `Consumo de insumos ${input.originRef}`,
+        idempotencyKey: idemKey,
+        originType: ev,
+        originRef: input.originRef,
+        ruleApplied: 'regla_salida_insumos_costo_venta',
+        autoPost: true,
+        lines: [
+          { accountCode: '501.01', debitCents: totalCents, creditCents: 0, description: 'Costo de venta alimentos y bebidas' },
+          { accountCode: '115.01', debitCents: 0, creditCents: totalCents, description: 'Salida de inventario' },
+        ],
+      });
+      return { status: res.deduplicated ? 'deduplicated' : 'posted', entry: res.entry };
+    }
+
+    if (ev === 'compra_credito' && totalCents > 0) {
+      const baseCents = Math.round(totalCents / (1 + ivaRate));
+      const ivaCents = totalCents - baseCents;
+      const res = this.createJournalEntry(session, {
+        entityId: entity.id,
+        entryDate: input.eventDate,
+        type: 'diario',
+        concept: input.description || `Compra a crédito ${input.originRef}`,
+        idempotencyKey: idemKey,
+        originType: ev,
+        originRef: input.originRef,
+        cfdiUuid: input.cfdiUuid ?? null,
+        ruleApplied: 'regla_compra_credito_proveedor',
+        autoPost: true,
+        lines: [
+          { accountCode: '115.01', debitCents: baseCents, creditCents: 0, description: 'Entrada inventario' },
+          { accountCode: '119.01', debitCents: ivaCents, creditCents: 0, description: 'IVA pendiente de acreditar' },
+          { accountCode: '201.01', debitCents: 0, creditCents: totalCents, description: 'Proveedor nacional' },
+        ],
+      });
+      return { status: res.deduplicated ? 'deduplicated' : 'posted', entry: res.entry };
+    }
+
+    if (ev === 'transferencia_interna' && totalCents > 0) {
+      const res = this.createJournalEntry(session, {
+        entityId: entity.id,
+        entryDate: input.eventDate,
+        type: 'diario',
+        concept: input.description || `Transferencia interna ${input.originRef}`,
+        idempotencyKey: idemKey,
+        originType: ev,
+        originRef: input.originRef,
+        ruleApplied: 'regla_transferencia_interna_sin_ingreso',
+        autoPost: true,
+        lines: [
+          { accountCode: '102.01', debitCents: totalCents, creditCents: 0, description: 'Entrada a bancos' },
+          { accountCode: '101.01', debitCents: 0, creditCents: totalCents, description: 'Salida de caja' },
+        ],
+      });
+      return { status: res.deduplicated ? 'deduplicated' : 'posted', entry: res.entry };
+    }
+
+    // Regla no configurada -> enviar a bandeja de excepciones (nunca inventar asientos)
+    const ex: AccountingRuleException = {
+      id: `aex-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+      organizationId: orgId,
+      entityId: entity.id,
+      operation: String(ev),
+      originRef: input.originRef,
+      reason: `Sin regla contable configurada para operación "${ev}" o importe inválido.`,
+      payloadSummary: JSON.stringify({ amountCents: totalCents, eventDate: input.eventDate }),
+      status: 'pendiente',
+      createdAt: new Date().toISOString(),
+    };
+    exceptions.unshift(ex);
+    this.store.persistAndAudit({
+      organizationId: orgId,
+      branchId: 'org',
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'accounting.rule_exception_created',
+      targetType: 'accounting_rule_exception',
+      targetId: ex.id,
+      reason: ex.reason,
+    });
+    return { status: 'exception', exception: ex };
   }
 }
