@@ -3850,4 +3850,87 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(201);
     expect(exRes.body.status).toBe('exception');
   });
+
+  it('Fase 36 · Libro diario, mayor y auxiliares: conciliación exacta, exclusión de pólizas pendientes y CSV sin inyección de fórmulas', async () => {
+    const step1 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: 'admin@mesanorte.mx', password: 'MesaNorte-Platform-2026!' })
+      .expect(201);
+    const step2 = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/verify-mfa')
+      .send({ challengeId: step1.body.challengeId, mfaCode: '654321' })
+      .expect(201);
+    const platformToken = step2.body.platformToken as string;
+    const platOv = await request(app.getHttpServer())
+      .get('/api/v1/platform/overview')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .expect(200);
+    const premiumPlan = platOv.body.plans.find((p: { code: string }) => p.code === 'premium_ia');
+    await request(app.getHttpServer())
+      .patch('/api/v1/platform/plans/premium_ia')
+      .set('Authorization', `Bearer ${platformToken}`)
+      .send({
+        modules: [...new Set([...premiumPlan.modules, 'contabilidad.asistida', 'contabilidad.integral'])],
+      })
+      .expect(200);
+
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+
+    // 1. Crear una póliza en BORRADOR (pendiente) con posible inyección de fórmula -> NO debe afectar saldo oficial
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/journals')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entryDate: '2026-12-20',
+        type: 'diario',
+        concept: 'Borrador pendiente no oficial',
+        autoPost: false,
+        lines: [
+          { accountCode: '101.01', debitCents: 999999, creditCents: 0 },
+          { accountCode: '301.01', debitCents: 0, creditCents: 999999 },
+        ],
+      })
+      .expect(201);
+
+    // 2. Crear y contabilizar una póliza con concepto que inicia con "=" para probar sanitización CSV
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/journals')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        entryDate: '2026-12-20',
+        type: 'ingreso',
+        concept: '=SUM(1+1) Venta prueba 36',
+        autoPost: true,
+        lines: [
+          { accountCode: '101.01', debitCents: 58000, creditCents: 0 },
+          { accountCode: '401.01', debitCents: 0, creditCents: 50000 },
+          { accountCode: '208.01', debitCents: 0, creditCents: 8000 },
+        ],
+      })
+      .expect(201);
+
+    // 3. Consultar libros: diario = mayor y póliza borrador excluida
+    const books = await request(app.getHttpServer())
+      .get('/api/v1/accounting/books')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(books.body.reconciliation.isBalanced).toBe(true);
+    expect(books.body.reconciliation.pendingExcludedCount).toBeGreaterThanOrEqual(1);
+    expect(
+      books.body.dailyJournal.some(
+        (r: { concept: string }) => r.concept === 'Borrador pendiente no oficial',
+      ),
+    ).toBe(false);
+
+    // 4. Exportar CSV y confirmar que la fórmula fue neutralizada con comilla simple
+    const csvRes = await request(app.getHttpServer())
+      .get('/api/v1/accounting/books/export-csv')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(csvRes.body.csv).toContain("'=SUM(1+1)");
+  });
 });

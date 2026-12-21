@@ -198,3 +198,53 @@ export interface AccountingJournalsOverviewResponse {
   entries: JournalEntry[];
   exceptions: AccountingRuleException[];
 }
+
+// ── Fase 36 · Libro diario, mayor y auxiliares ──────────────────────────────
+
+export interface LedgerJournalRow {
+  entryId: string;
+  folio: string;
+  entryDate: string;
+  type: JournalEntryType;
+  status: JournalEntryStatus;
+  concept: string;
+  lineId: string;
+  accountCode: string;
+  accountName: string;
+  description: string;
+  debitCents: number;
+  creditCents: number;
+  originRef: string | null;
+  cfdiUuid: string | null;
+  thirdPartyRfc: string | null;
+  branchId: string | null;
+  costCenterCode: string | null;
+}
+
+export interface GeneralLedgerAccountSummary {
+  accountCode: string;
+  accountName: string;
+  type: AccountType;
+  nature: AccountNature;
+  openingBalanceCents: number;
+  periodDebitCents: number;
+  periodCreditCents: number;
+  endingBalanceCents: number;
+  movementsCount: number;
+}
+
+export interface AccountingBooksResponse {
+  requestId: string;
+  entityId: string;
+  entityRfc: string;
+  dailyJournal: LedgerJournalRow[];
+  generalLedger: GeneralLedgerAccountSummary[];
+  reconciliation: {
+    dailyDebitTotalCents: number;
+    dailyCreditTotalCents: number;
+    ledgerDebitTotalCents: number;
+    ledgerCreditTotalCents: number;
+    isBalanced: boolean;
+    pendingExcludedCount: number;
+  };
+}

@@ -2,6 +2,7 @@ import type {
   AccountNature,
   AccountType,
   AccountingAccount,
+  AccountingBooksResponse,
   AccountingJournalsOverviewResponse,
   AccountingOverviewResponse,
   AccountingPeriod,
@@ -3528,5 +3529,39 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  // ---------- Fase 36 · Libro diario, mayor y auxiliares ----------
+
+  getAccountingBooks(params: {
+    entityId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    folio?: string;
+    accountCode?: string;
+    cfdiUuid?: string;
+  } = {}) {
+    const sp = new URLSearchParams();
+    if (params.entityId) sp.set('entityId', params.entityId);
+    if (params.dateFrom) sp.set('dateFrom', params.dateFrom);
+    if (params.dateTo) sp.set('dateTo', params.dateTo);
+    if (params.folio) sp.set('folio', params.folio);
+    if (params.accountCode) sp.set('accountCode', params.accountCode);
+    if (params.cfdiUuid) sp.set('cfdiUuid', params.cfdiUuid);
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    return apiFetch<AccountingBooksResponse>(`/accounting/books${qs}`);
+  },
+
+  exportAccountingBooksCsv(params: {
+    entityId?: string;
+    accountCode?: string;
+  } = {}) {
+    const sp = new URLSearchParams();
+    if (params.entityId) sp.set('entityId', params.entityId);
+    if (params.accountCode) sp.set('accountCode', params.accountCode);
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    return apiFetch<{ requestId: string; fileName: string; csv: string }>(
+      `/accounting/books/export-csv${qs}`,
+    );
   },
 };

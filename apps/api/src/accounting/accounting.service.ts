@@ -11,6 +11,7 @@ import type {
   AccountNature,
   AccountType,
   AccountingAccount,
+  AccountingBooksResponse,
   AccountingCostCenter,
   AccountingFiscalYear,
   AccountingJournalsOverviewResponse,
@@ -19,9 +20,11 @@ import type {
   AccountingOverviewResponse,
   AccountingPeriod,
   AccountingRuleException,
+  GeneralLedgerAccountSummary,
   JournalEntry,
   JournalEntryLine,
   JournalEntryType,
+  LedgerJournalRow,
   OpeningBalanceBatch,
   OpeningBalanceLine,
   OpeningBalanceValidationResult,
@@ -138,6 +141,24 @@ export interface ProcessAccountingEventInput {
   isPartialRefund?: boolean;
   cfdiUuid?: string | null;
   description?: string;
+}
+
+export interface AccountingBooksFilterInput {
+  entityId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  folio?: string;
+  accountCode?: string;
+  thirdPartyRfc?: string;
+  cfdiUuid?: string;
+  branchId?: string;
+  costCenterCode?: string;
+}
+
+function sanitizeCsvCell(raw: string): string {
+  const s = String(raw ?? '');
+  const trimmed = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${trimmed.replace(/"/g, '""')}"`;
 }
 
 function parseOpeningCsv(csvText: string): OpeningBalanceLine[] {
@@ -1103,5 +1124,174 @@ export class AccountingService {
       reason: ex.reason,
     });
     return { status: 'exception', exception: ex };
+  }
+
+  // ── Fase 36 · Libro diario, mayor y auxiliares ────────────────────────────
+
+  getBooksOverview(
+    session: SessionContext,
+    filter: AccountingBooksFilterInput = {},
+    requestId = 'req-acc-books',
+  ): AccountingBooksResponse {
+    this.assertAccess(session);
+    const orgId = session.organization.id;
+    const entity = this.resolveEntity(session, filter.entityId);
+    this.ensureEntityBootstrapped(session, entity.id, 2026);
+
+    const { accounts } = this.ensureCollections(orgId);
+    const { entries } = this.ensureJournalCollections(orgId);
+
+    const entityEntries = entries.filter((e) => e.entityId === entity.id);
+    const pendingExcludedCount = entityEntries.filter(
+      (e) => e.status === 'borrador' || e.status === 'pendiente' || e.status === 'aprobado',
+    ).length;
+
+    // Solo pólizas contabilizadas o revertidas (con su contrapartida) afectan el saldo oficial
+    const officialEntries = entityEntries.filter(
+      (e) => e.status === 'contabilizado' || e.status === 'revertido',
+    );
+
+    const folioQ = filter.folio?.trim().toLowerCase() || '';
+    const acctQ = filter.accountCode?.trim() || '';
+    const rfcQ = filter.thirdPartyRfc?.trim().toUpperCase() || '';
+    const uuidQ = filter.cfdiUuid?.trim().toLowerCase() || '';
+    const branchQ = filter.branchId?.trim() || '';
+    const ccQ = filter.costCenterCode?.trim().toUpperCase() || '';
+
+    const dailyJournal: LedgerJournalRow[] = [];
+    for (const entry of officialEntries) {
+      if (filter.dateFrom && entry.entryDate < filter.dateFrom) continue;
+      if (filter.dateTo && entry.entryDate > filter.dateTo) continue;
+      if (folioQ && !entry.folio.toLowerCase().includes(folioQ)) continue;
+
+      for (const line of entry.lines) {
+        if (acctQ && line.accountCode !== acctQ) continue;
+        if (rfcQ && (line.thirdPartyRfc ?? '').toUpperCase() !== rfcQ) continue;
+        if (
+          uuidQ &&
+          !(line.cfdiUuid ?? entry.cfdiUuid ?? '').toLowerCase().includes(uuidQ)
+        ) {
+          continue;
+        }
+        if (branchQ && line.branchId !== branchQ) continue;
+        if (ccQ && (line.costCenterCode ?? '').toUpperCase() !== ccQ) continue;
+
+        dailyJournal.push({
+          entryId: entry.id,
+          folio: entry.folio,
+          entryDate: entry.entryDate,
+          type: entry.type,
+          status: entry.status,
+          concept: entry.concept,
+          lineId: line.id,
+          accountCode: line.accountCode,
+          accountName: line.accountName,
+          description: line.description,
+          debitCents: line.debitCents,
+          creditCents: line.creditCents,
+          originRef: entry.originRef,
+          cfdiUuid: line.cfdiUuid ?? entry.cfdiUuid,
+          thirdPartyRfc: line.thirdPartyRfc ?? null,
+          branchId: line.branchId ?? null,
+          costCenterCode: line.costCenterCode ?? null,
+        });
+      }
+    }
+
+    const dailyDebitTotalCents = dailyJournal.reduce((s, r) => s + r.debitCents, 0);
+    const dailyCreditTotalCents = dailyJournal.reduce((s, r) => s + r.creditCents, 0);
+
+    const entityAccounts = accounts
+      .filter((a) => a.entityId === entity.id && a.isPostable)
+      .sort((a, b) => a.code.localeCompare(b.code));
+
+    const generalLedger: GeneralLedgerAccountSummary[] = entityAccounts
+      .filter((a) => !acctQ || a.code === acctQ)
+      .map((acct) => {
+        const lines = dailyJournal.filter((r) => r.accountCode === acct.code);
+        const periodDebitCents = lines.reduce((s, r) => s + r.debitCents, 0);
+        const periodCreditCents = lines.reduce((s, r) => s + r.creditCents, 0);
+        const openingBalanceCents =
+          acct.nature === 'deudora'
+            ? acct.openingDebitCents - acct.openingCreditCents
+            : acct.openingCreditCents - acct.openingDebitCents;
+        const endingBalanceCents =
+          acct.nature === 'deudora'
+            ? openingBalanceCents + periodDebitCents - periodCreditCents
+            : openingBalanceCents + periodCreditCents - periodDebitCents;
+
+        return {
+          accountCode: acct.code,
+          accountName: acct.name,
+          type: acct.type,
+          nature: acct.nature,
+          openingBalanceCents,
+          periodDebitCents,
+          periodCreditCents,
+          endingBalanceCents,
+          movementsCount: lines.length,
+        };
+      });
+
+    const ledgerDebitTotalCents = generalLedger.reduce((s, a) => s + a.periodDebitCents, 0);
+    const ledgerCreditTotalCents = generalLedger.reduce((s, a) => s + a.periodCreditCents, 0);
+
+    return {
+      requestId,
+      entityId: entity.id,
+      entityRfc: entity.rfc,
+      dailyJournal,
+      generalLedger,
+      reconciliation: {
+        dailyDebitTotalCents,
+        dailyCreditTotalCents,
+        ledgerDebitTotalCents,
+        ledgerCreditTotalCents,
+        isBalanced:
+          dailyDebitTotalCents === dailyCreditTotalCents &&
+          dailyDebitTotalCents === ledgerDebitTotalCents &&
+          dailyCreditTotalCents === ledgerCreditTotalCents,
+        pendingExcludedCount,
+      },
+    };
+  }
+
+  exportBooksCsv(
+    session: SessionContext,
+    filter: AccountingBooksFilterInput = {},
+  ): { fileName: string; csv: string } {
+    const books = this.getBooksOverview(session, filter);
+    const header = [
+      'Fecha',
+      'Folio',
+      'Tipo',
+      'Estado',
+      'Cuenta',
+      'NombreCuenta',
+      'Concepto',
+      'CargoMXN',
+      'AbonoMXN',
+      'Origen',
+      'UUID',
+    ].join(',');
+    const rows = books.dailyJournal.map((r) =>
+      [
+        sanitizeCsvCell(r.entryDate),
+        sanitizeCsvCell(r.folio),
+        sanitizeCsvCell(r.type),
+        sanitizeCsvCell(r.status),
+        sanitizeCsvCell(r.accountCode),
+        sanitizeCsvCell(r.accountName),
+        sanitizeCsvCell(r.description),
+        (r.debitCents / 100).toFixed(2),
+        (r.creditCents / 100).toFixed(2),
+        sanitizeCsvCell(r.originRef ?? ''),
+        sanitizeCsvCell(r.cfdiUuid ?? ''),
+      ].join(','),
+    );
+    return {
+      fileName: `libro-diario-${books.entityRfc}.csv`,
+      csv: [header, ...rows].join('\n'),
+    };
   }
 }

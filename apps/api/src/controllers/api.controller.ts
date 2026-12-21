@@ -4474,4 +4474,44 @@ export class ApiController {
       ...this.accounting.processAccountingEvent(session, body),
     };
   }
+
+  // ---------- Fase 36 · Libro diario, mayor y auxiliares ----------
+
+  @Get('accounting/books')
+  getAccountingBooks(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('entityId') entityId: string | undefined,
+    @Query('dateFrom') dateFrom: string | undefined,
+    @Query('dateTo') dateTo: string | undefined,
+    @Query('folio') folio: string | undefined,
+    @Query('accountCode') accountCode: string | undefined,
+    @Query('thirdPartyRfc') thirdPartyRfc: string | undefined,
+    @Query('cfdiUuid') cfdiUuid: string | undefined,
+    @Query('branchId') branchId: string | undefined,
+    @Query('costCenterCode') costCenterCode: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.accounting.getBooksOverview(
+      session,
+      { entityId, dateFrom, dateTo, folio, accountCode, thirdPartyRfc, cfdiUuid, branchId, costCenterCode },
+      req.requestId ?? 'req-acc-books',
+    );
+  }
+
+  @Get('accounting/books/export-csv')
+  exportAccountingBooksCsv(
+    @Headers('authorization') authHeader: string | undefined,
+    @Query('entityId') entityId: string | undefined,
+    @Query('dateFrom') dateFrom: string | undefined,
+    @Query('dateTo') dateTo: string | undefined,
+    @Query('accountCode') accountCode: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-acc-csv',
+      ...this.accounting.exportBooksCsv(session, { entityId, dateFrom, dateTo, accountCode }),
+    };
+  }
 }
