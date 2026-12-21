@@ -6,9 +6,9 @@
   - Fases 01–16: [docs/ESTADO.md](../ESTADO.md) (confirmadas por el propietario)
   - Fases 17–32: [docs/RESTIA_V2_ESTADO.md](../RESTIA_V2_ESTADO.md) (verificación real en código documentada en [INVENTARIO.md](./INVENTARIO.md))
 - **Versión base auditada:** Commit `ff79683` (`feat/restia-v2` sincronizada con `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **Fases 38 (Bancos y conciliación) y 43 (Impuestos y obligaciones) completadas**
-- **Estado de la fase activa:** **Completadas, probadas y publicadas en `origin/main`**
-- **Siguiente paso propuesto:** `Inicia fase 39` (Clientes, proveedores y cartera CxC/CxP) o `Inicia fase 44` (Contabilidad electrónica Anexo 24 SAT).
+- **Fase activa:** **Fase 39 (Clientes, proveedores y cartera CxC/CxP) completada**
+- **Estado de la fase activa:** **Completada, probada y publicada en `origin/main`**
+- **Siguiente paso propuesto:** `Inicia fase 40` (Activos y depreciaciones) o `Inicia fase 44` (Contabilidad electrónica Anexo 24 SAT).
 
 ---
 
@@ -25,7 +25,7 @@
 | **37C** | Ciclo fiscal avanzado, factura global, nómina y timbres | 37B, 21A–C | **Completada (Sandbox)** | [37C.md](./37C.md) |
 | **37D** | CFDI recibidos y emitidos (XML/ZIP + conector SAT) | 37A | **Completada (Sandbox)** | [37D.md](./37D.md) |
 | **38** | Bancos y conciliación (CSV/Excel, cuentas puente) | 35, 36 | **Completada** | [38.md](./38.md) |
-| **39** | Clientes, proveedores y cartera (CxC / CxP) | 35, 36 | Pendiente | — |
+| **39** | Clientes, proveedores y cartera (CxC / CxP) | 35, 36 | **Completada** | [39.md](./39.md) |
 | **40** | Activos y depreciaciones contables vs fiscales | 34, 35 | Pendiente | — |
 | **41** | Balanza de comprobación multinivel | 36 | **Completada** | [41.md](./41.md) |
 | **42** | Estados financieros (BG, ER, Flujo, Capital) | 41 | **Completada** | [42.md](./42.md) |

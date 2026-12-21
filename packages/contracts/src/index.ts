@@ -27,6 +27,7 @@ export * from './fiscal-cycle';
 export * from './cfdi-vault';
 export * from './bank-reconciliation';
 export * from './tax-workpapers';
+export * from './portfolio';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

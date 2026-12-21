@@ -23,6 +23,7 @@ import { TrialBalanceTab } from '@/components/accounting/TrialBalanceTab';
 import { FinancialStatementsTab } from '@/components/accounting/FinancialStatementsTab';
 import { BankReconciliationTab } from '@/components/accounting/BankReconciliationTab';
 import { TaxWorkpapersTab } from '@/components/accounting/TaxWorkpapersTab';
+import { PortfolioTab } from '@/components/accounting/PortfolioTab';
 import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
 
 const SAMPLE_OPENING_CSV = `codigo,cargo,abono,rfc,auxiliar
@@ -32,7 +33,7 @@ const SAMPLE_OPENING_CSV = `codigo,cargo,abono,rfc,auxiliar
 
 export default function ContabilidadPage() {
   const [overview, setOverview] = useState<AccountingOverviewResponse | null>(null);
-  const [activeTab, setActiveTab] = useState<'catalogo' | 'polizas' | 'libros' | 'balanza' | 'estados' | 'bancos' | 'impuestos' | 'apertura' | 'periodos'>('catalogo');
+  const [activeTab, setActiveTab] = useState<'catalogo' | 'polizas' | 'libros' | 'balanza' | 'estados' | 'bancos' | 'cartera' | 'impuestos' | 'apertura' | 'periodos'>('catalogo');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -161,6 +162,7 @@ export default function ContabilidadPage() {
                   { id: 'balanza', label: 'Balanza (41)' },
                   { id: 'estados', label: 'Estados Financieros (42)' },
                   { id: 'bancos', label: 'Bancos (38)' },
+                  { id: 'cartera', label: 'Cartera (39)' },
                   { id: 'impuestos', label: 'Impuestos (43)' },
                   { id: 'apertura', label: `Apertura CSV (${overview.openingBalances.length})` },
                   { id: 'periodos', label: `Periodos 2026 (${overview.periods.length})` },
@@ -351,6 +353,13 @@ export default function ContabilidadPage() {
 
             {activeTab === 'bancos' && (
               <BankReconciliationTab
+                onNotice={(msg) => setNotice(msg)}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
+            {activeTab === 'cartera' && (
+              <PortfolioTab
                 onNotice={(msg) => setNotice(msg)}
                 onError={(msg) => setError(msg)}
               />

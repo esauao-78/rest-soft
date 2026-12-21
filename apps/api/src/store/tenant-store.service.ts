@@ -182,6 +182,8 @@ export class TenantStoreService {
             bankImportBatchesByOrg: parsed.bankImportBatchesByOrg ?? {},
             taxRulesByOrg: parsed.taxRulesByOrg ?? {},
             taxWorkpapersByOrg: parsed.taxWorkpapersByOrg ?? {},
+            portfolioDocumentsByOrg: parsed.portfolioDocumentsByOrg ?? {},
+            portfolioUnappliedByOrg: parsed.portfolioUnappliedByOrg ?? {},
             outboxEvents: parsed.outboxEvents ?? [],
             idempotencyStore: parsed.idempotencyStore ?? {},
           };

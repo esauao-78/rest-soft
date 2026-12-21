@@ -74,6 +74,9 @@ import type {
   GlobalTicketCorrectionRequest,
   PaymentComplementRecord,
   PayrollStampRecord,
+  PortfolioAccountDocument,
+  PortfolioOverviewResponse,
+  PortfolioUnappliedPayment,
   StampLedgerEntry,
   StampPoolAccount,
   TrialBalanceResponse,
@@ -3736,6 +3739,51 @@ export const apiClient = {
     return apiFetch<{ requestId: string; workpaper: TaxWorkpaperRecord }>(
       `/accounting/tax/workpapers/${encodeURIComponent(workpaperId)}/approve`,
       { method: 'POST' },
+    );
+  },
+
+  // ---------- Fase 39 · Cartera (CxC / CxP) ----------
+
+  getPortfolioOverview() {
+    return apiFetch<PortfolioOverviewResponse>('/accounting/portfolio/overview');
+  },
+
+  createPortfolioDocument(payload: {
+    direction: 'cxc' | 'cxp';
+    counterpartyName: string;
+    counterpartyRfc?: string;
+    reference: string;
+    issueDate: string;
+    dueDate: string;
+    originalAmountCents: number;
+  }) {
+    return apiFetch<{ requestId: string; document: PortfolioAccountDocument }>(
+      '/accounting/portfolio/documents',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  applyPortfolioMovement(payload: {
+    documentId: string;
+    kind: 'pago' | 'nota_credito';
+    amountCents: number;
+  }) {
+    return apiFetch<{ requestId: string; document: PortfolioAccountDocument }>(
+      '/accounting/portfolio/movements',
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  registerPortfolioUnappliedPayment(payload: {
+    direction: 'cxc' | 'cxp';
+    counterpartyName: string;
+    amountCents: number;
+    paymentDate: string;
+    reference?: string;
+  }) {
+    return apiFetch<{ requestId: string; payment: PortfolioUnappliedPayment }>(
+      '/accounting/portfolio/unapplied-payments',
+      { method: 'POST', body: JSON.stringify(payload) },
     );
   },
 

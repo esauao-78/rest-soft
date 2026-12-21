@@ -4609,4 +4609,60 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(201);
     expect(approved.body.workpaper.status).toBe('aprobado_contador');
   });
+
+  it('Fase 39 · Cartera CxC/CxP: crédito $3,000 - pago $1,200 - nota $300 = $1,500 y pago no aplicado identificable', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = loginRes.body.token as string;
+
+    const doc = await request(app.getHttpServer())
+      .post('/api/v1/accounting/portfolio/documents')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        direction: 'cxc',
+        counterpartyName: 'Cliente Corporativo SA',
+        counterpartyRfc: 'CCO010101AAA',
+        reference: 'CRED-39-01',
+        issueDate: '2026-12-20',
+        dueDate: '2027-01-20',
+        originalAmountCents: 300000, // $3,000.00
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/portfolio/movements')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ documentId: doc.body.document.id, kind: 'pago', amountCents: 120000 }) // $1,200.00
+      .expect(201);
+
+    const afterNote = await request(app.getHttpServer())
+      .post('/api/v1/accounting/portfolio/movements')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ documentId: doc.body.document.id, kind: 'nota_credito', amountCents: 30000 }) // $300.00
+      .expect(201);
+
+    expect(afterNote.body.document.balanceCents).toBe(150000); // $1,500.00
+    expect(afterNote.body.document.status).toBe('parcial');
+
+    await request(app.getHttpServer())
+      .post('/api/v1/accounting/portfolio/unapplied-payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        direction: 'cxc',
+        counterpartyName: 'Cliente Sin Identificar',
+        amountCents: 50000,
+        paymentDate: '2026-12-20',
+        reference: 'SPEI-999',
+      })
+      .expect(201);
+
+    const ov = await request(app.getHttpServer())
+      .get('/api/v1/accounting/portfolio/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(ov.body.totalUnappliedCents).toBe(50000);
+    expect(ov.body.unappliedPayments[0].status).toBe('no_aplicado');
+  });
 });

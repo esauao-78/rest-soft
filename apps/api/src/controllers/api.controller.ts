@@ -151,6 +151,12 @@ import {
   type SaveTaxRuleInput,
 } from '../accounting/tax-workpapers.service';
 import {
+  PortfolioService,
+  type ApplyPortfolioMovementInput,
+  type CreatePortfolioDocumentInput,
+  type RegisterUnappliedPaymentInput,
+} from '../accounting/portfolio.service';
+import {
   FiscalCycleService,
   type CreateCreditNoteInput,
   type CreatePaymentComplementInput,
@@ -248,6 +254,7 @@ export class ApiController {
     @Inject(AccountingService) private readonly accounting: AccountingService,
     @Inject(BankReconciliationService) private readonly bankRecon: BankReconciliationService,
     @Inject(TaxWorkpapersService) private readonly taxWorkpapers: TaxWorkpapersService,
+    @Inject(PortfolioService) private readonly portfolio: PortfolioService,
     @Inject(FiscalCycleService) private readonly fiscalCycle: FiscalCycleService,
     @Inject(CfdiVaultService) private readonly cfdiVault: CfdiVaultService,
     @Inject(OpsService) private readonly ops: OpsService,
@@ -4992,6 +4999,56 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-tax-app',
       ...this.taxWorkpapers.approveWorkpaper(session, workpaperId),
+    };
+  }
+
+  // ── Fase 39 · Cartera de clientes y proveedores (CxC / CxP) ──────────────
+
+  @Get('accounting/portfolio/overview')
+  getPortfolioOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return this.portfolio.getOverview(session, req.requestId ?? 'req-port-ov');
+  }
+
+  @Post('accounting/portfolio/documents')
+  createPortfolioDocument(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: CreatePortfolioDocumentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-port-doc',
+      ...this.portfolio.createDocument(session, body),
+    };
+  }
+
+  @Post('accounting/portfolio/movements')
+  applyPortfolioMovement(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: ApplyPortfolioMovementInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-port-mov',
+      ...this.portfolio.applyMovement(session, body),
+    };
+  }
+
+  @Post('accounting/portfolio/unapplied-payments')
+  registerPortfolioUnappliedPayment(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: RegisterUnappliedPaymentInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-port-unapp',
+      ...this.portfolio.registerUnappliedPayment(session, body),
     };
   }
 }

@@ -21,6 +21,8 @@ import type {
   CostingBudgetRecord,
   SatDownloadBatchRequest,
   SatDownloadConnectorConfig,
+  PortfolioAccountDocument,
+  PortfolioUnappliedPayment,
   TaxRuleConfig,
   TaxWorkpaperRecord,
   CustomerRecord,
@@ -252,6 +254,8 @@ export interface PersistedTenantDatabase {
   bankImportBatchesByOrg?: Record<string, BankImportBatchSummary[]>;
   taxRulesByOrg?: Record<string, TaxRuleConfig[]>;
   taxWorkpapersByOrg?: Record<string, TaxWorkpaperRecord[]>;
+  portfolioDocumentsByOrg?: Record<string, PortfolioAccountDocument[]>;
+  portfolioUnappliedByOrg?: Record<string, PortfolioUnappliedPayment[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
   auditLogs: AuditLogEntry[];

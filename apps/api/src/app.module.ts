@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AccountingService } from './accounting/accounting.service';
 import { BankReconciliationService } from './accounting/bank-reconciliation.service';
 import { TaxWorkpapersService } from './accounting/tax-workpapers.service';
+import { PortfolioService } from './accounting/portfolio.service';
 import { AiWhatsappService } from './ai/ai-whatsapp.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
@@ -60,6 +61,7 @@ import { TenantStoreService } from './store/tenant-store.service';
     AccountingService,
     BankReconciliationService,
     TaxWorkpapersService,
+    PortfolioService,
     OpsService,
     PilotService,
   ],
