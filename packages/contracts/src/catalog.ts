@@ -53,6 +53,10 @@ export interface CatalogProduct {
   sku: string;
   name: string;
   categoryId: string;
+  /** Subcategoría opcional (ej. Naturales, Empanizados, Horneados) para filtrar promociones */
+  subcategory?: string | null;
+  /** true = participa en promociones (3x2, 2x1, etc.); false = excluido */
+  eligibleForPromos?: boolean;
   /** Precio base en centavos MXN enteros (Mesa / Domicilio) */
   basePriceCents: number;
   /** Costo del producto en centavos MXN enteros (null si es automático por ingredientes) */

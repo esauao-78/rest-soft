@@ -33,6 +33,7 @@ import {
   type CashMovementType,
   type CashRegisterConfig,
   type CashSessionView,
+  type CatalogProduct,
   type CustomerRecord,
   type DemoPromotion,
   type LoyaltyProgramConfig,
@@ -98,6 +99,7 @@ export default function CajaVentasPage() {
   const [paymentLines, setPaymentLines] = useState<PaymentDraftLine[]>([]);
   const [extraDiscountMxn, setExtraDiscountMxn] = useState('');
   const [branchPromotions, setBranchPromotions] = useState<DemoPromotion[]>([]);
+  const [branchProducts, setBranchProducts] = useState<CatalogProduct[]>([]);
   const [appliedPromoId, setAppliedPromoId] = useState<string | null>(null);
   const [selectedPartialItemIds, setSelectedPartialItemIds] = useState<string[]>([]);
 
@@ -125,14 +127,18 @@ export default function CajaVentasPage() {
   const [adjReason, setAdjReason] = useState('');
 
   const loadAll = useCallback(async (targetBranchId: string) => {
-    const [cashRes, ordersRes, crmRes, floorRes] = await Promise.all([
+    const [cashRes, ordersRes, crmRes, floorRes, catalogRes] = await Promise.all([
       apiClient.getCashState(targetBranchId),
       apiClient.listOrders(targetBranchId),
       apiClient.getBranchCrm(targetBranchId).catch(() => null),
       apiClient.getBranchFloor(targetBranchId).catch(() => null),
+      apiClient.getBranchCatalog(targetBranchId).catch(() => null),
     ]);
     if (floorRes?.floor?.promotions) {
       setBranchPromotions(floorRes.floor.promotions);
+    }
+    if (catalogRes?.products) {
+      setBranchProducts(catalogRes.products);
     }
     setRegisters(cashRes.registers);
     setOpenSessions(cashRes.openSessions);
@@ -246,15 +252,20 @@ export default function CajaVentasPage() {
       calculateDiscountCents({
         orderItems: order.items
           .filter((it) => !it.canceledAt)
-          .map((it) => ({
-            id: it.id,
-            productId: it.productId,
-            name: it.name,
-            unitPriceCents: it.unitPriceCents,
-            quantity: it.quantity,
-            note: it.note,
-            isDraft: it.isDraft,
-          })),
+          .map((it) => {
+            const catalogProd = branchProducts.find((p) => p.id === it.productId);
+            return {
+              id: it.id,
+              productId: it.productId,
+              name: it.name,
+              unitPriceCents: it.unitPriceCents,
+              quantity: it.quantity,
+              note: it.note,
+              isDraft: it.isDraft,
+              subcategory: catalogProd?.subcategory ?? null,
+              eligibleForPromos: catalogProd?.eligibleForPromos !== false,
+            };
+          }),
         discountCents: 0,
         appliedBenefit: {
           type: 'promocion',
@@ -263,9 +274,10 @@ export default function CajaVentasPage() {
           fixedCents: promo.fixedCents,
           buyQty: promo.buyQty,
           payQty: promo.payQty,
+          applicableSubcategories: promo.applicableSubcategories,
         },
       }),
-    [],
+    [branchProducts],
   );
 
   // Inicializar línea de pago al cambiar de pedido (y auto-aplicar promo vigente si aplica)

@@ -56,6 +56,8 @@ export interface AppliedBenefit {
   /** Promoción N x M (ej. 3x2, 2x1): regala las piezas más baratas de cada grupo */
   buyQty?: number;
   payQty?: number;
+  /** Subcategorías participantes (vacío = todas las que tengan eligibleForPromos !== false) */
+  applicableSubcategories?: string[];
 }
 
 export interface DemoCoupon {
@@ -89,6 +91,8 @@ export interface DemoPromotion {
   endDate?: string;
   /** true = sugerir/aplicar automáticamente en Caja cuando esté vigente */
   autoApply?: boolean;
+  /** Subcategorías participantes (ej. ['Naturales', 'Empanizados']); vacío = todas las elegibles */
+  applicableSubcategories?: string[];
 }
 
 /**
@@ -153,6 +157,10 @@ export interface OrderItem {
   quantity: number;
   note: string;
   isDraft: boolean;
+  /** Subcategoría del producto para evaluar promos (opcional) */
+  subcategory?: string | null;
+  /** false = excluido de promos (3x2, 2x1, %) */
+  eligibleForPromos?: boolean;
 }
 
 export interface ReservationSummary {
@@ -223,7 +231,19 @@ export function calculateDiscountCents(
 
   const benefit = table.appliedBenefit;
   if (benefit) {
-    // Promoción N x M (ej. 3x2, 2x1): descuenta exactamente las piezas más baratas de cada grupo
+    const allowedSubs = (benefit.applicableSubcategories ?? [])
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const eligibleItems = table.orderItems.filter((item) => {
+      if (item.eligibleForPromos === false) return false;
+      if (allowedSubs.length > 0) {
+        const sub = (item.subcategory ?? '').trim().toLowerCase();
+        return sub.length > 0 && allowedSubs.includes(sub);
+      }
+      return true;
+    });
+
+    // Promoción N x M (ej. 3x2, 2x1): descuenta exactamente las piezas más baratas de los productos elegibles
     if (
       typeof benefit.buyQty === 'number' &&
       typeof benefit.payQty === 'number' &&
@@ -232,7 +252,7 @@ export function calculateDiscountCents(
       benefit.buyQty > benefit.payQty
     ) {
       const unitPrices: number[] = [];
-      for (const item of table.orderItems) {
+      for (const item of eligibleItems) {
         for (let q = 0; q < item.quantity; q += 1) {
           unitPrices.push(Math.max(0, Math.round(item.unitPriceCents)));
         }
@@ -248,8 +268,12 @@ export function calculateDiscountCents(
       return Math.min(subtotal, cheapestDiscount);
     }
     if (typeof benefit.percent === 'number' && benefit.percent > 0) {
+      const eligibleSubtotal = eligibleItems.reduce(
+        (acc, it) => acc + it.unitPriceCents * it.quantity,
+        0,
+      );
       const pct = Math.min(100, Math.max(0, benefit.percent));
-      return Math.min(subtotal, Math.round((subtotal * pct) / 100));
+      return Math.min(subtotal, Math.round((eligibleSubtotal * pct) / 100));
     }
     if (typeof benefit.fixedCents === 'number' && benefit.fixedCents > 0) {
       return Math.min(subtotal, Math.round(benefit.fixedCents));

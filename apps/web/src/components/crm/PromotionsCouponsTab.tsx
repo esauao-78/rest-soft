@@ -63,6 +63,7 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
   const [promoStartDate, setPromoStartDate] = useState('');
   const [promoEndDate, setPromoEndDate] = useState('');
   const [promoAutoApply, setPromoAutoApply] = useState(true);
+  const [promoSubcategories, setPromoSubcategories] = useState('');
 
   // Cupón
   const [editingCouponCode, setEditingCouponCode] = useState<string | null>(null);
@@ -158,6 +159,10 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
         startDate: promoStartDate || undefined,
         endDate: promoEndDate || undefined,
         autoApply: promoAutoApply,
+        applicableSubcategories: promoSubcategories
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
       };
     } else {
       const num = Number.parseFloat(promoValue) || 0;
@@ -180,6 +185,10 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
         startDate: promoStartDate || undefined,
         endDate: promoEndDate || undefined,
         autoApply: promoAutoApply,
+        applicableSubcategories: promoSubcategories
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
       };
     }
     const next = editingPromoId
@@ -193,6 +202,7 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
     setPromoScheduleMode('always');
     setPromoStartDate('');
     setPromoEndDate('');
+    setPromoSubcategories('');
   };
 
   const handleSaveCoupon = async (e: React.FormEvent) => {
@@ -381,6 +391,13 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                 </div>
               )}
 
+              <input
+                value={promoSubcategories}
+                onChange={(e) => setPromoSubcategories(e.target.value)}
+                placeholder="Subcategorías (ej. Naturales, Empanizados) · vacío = todas"
+                className="h-8 w-full rounded-md border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-[11px]"
+              />
+
               <label className="inline-flex cursor-pointer items-center gap-1.5 pt-1 text-[11px] font-semibold text-[#103D40]">
                 <input
                   type="checkbox"
@@ -453,6 +470,11 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                           Auto en Caja
                         </span>
                       )}
+                      {p.applicableSubcategories && p.applicableSubcategories.length > 0 && (
+                        <span className="rounded-full bg-blue-50 px-2 py-0.5 font-semibold text-blue-900">
+                          Solo: {p.applicableSubcategories.join(', ')}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex gap-1.5">
@@ -483,6 +505,7 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                         setPromoStartDate(p.startDate ?? '');
                         setPromoEndDate(p.endDate ?? '');
                         setPromoAutoApply(p.autoApply ?? true);
+                        setPromoSubcategories((p.applicableSubcategories ?? []).join(', '));
                       }}
                       className="rounded border border-[#DFE5E8] p-1.5 text-[#103D40]"
                       title="Editar promoción"

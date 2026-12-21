@@ -78,6 +78,10 @@ export function ProductEditorView({
   const [name, setName] = useState(product.name);
   const [sku, setSku] = useState(product.sku);
   const [categoryId, setCategoryId] = useState(product.categoryId);
+  const [subcategory, setSubcategory] = useState(product.subcategory ?? '');
+  const [eligibleForPromos, setEligibleForPromos] = useState(
+    product.eligibleForPromos !== false,
+  );
   const [basePricePesos, setBasePricePesos] = useState(
     String((product.basePriceCents / 100).toFixed(2).replace(/\.00$/, '')),
   );
@@ -349,6 +353,8 @@ export function ProductEditorView({
       name: name.trim(),
       sku: sku.trim().toUpperCase(),
       categoryId,
+      subcategory: subcategory.trim() || null,
+      eligibleForPromos,
       basePriceCents: baseCents,
       platformMarkupPercent: !Number.isNaN(pctNum) && pctNum >= 0 ? pctNum : 30,
       branchChannelPrices: nextChannelPrices,
@@ -477,6 +483,30 @@ export function ProductEditorView({
                     className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 font-mono text-sm uppercase"
                   />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold text-[#162A32]">
+                    Subcategoría (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={subcategory}
+                    onChange={(e) => setSubcategory(e.target.value)}
+                    placeholder="Ej. Naturales, Empanizados, Horneados"
+                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
+                  />
+                </div>
+                <label className="mt-5 flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs font-bold text-[#103D40]">
+                  <input
+                    type="checkbox"
+                    checked={eligibleForPromos}
+                    onChange={(e) => setEligibleForPromos(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#DFE5E8]"
+                  />
+                  <span>Aplica en promociones (3x2, 2x1, %)</span>
+                </label>
               </div>
 
               {/* Precios: Mesa/Domicilio + Plataformas con % automático */}

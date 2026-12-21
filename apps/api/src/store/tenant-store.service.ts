@@ -899,6 +899,14 @@ export class TenantStoreService {
         input.platformMarkupPercent !== undefined
           ? input.platformMarkupPercent
           : (existing?.platformMarkupPercent ?? 30),
+      subcategory:
+        input.subcategory !== undefined
+          ? (input.subcategory ? input.subcategory.trim() : null)
+          : (existing?.subcategory ?? null),
+      eligibleForPromos:
+        input.eligibleForPromos !== undefined
+          ? input.eligibleForPromos
+          : (existing?.eligibleForPromos ?? true),
       allowSellAlone: input.allowSellAlone ?? existing?.allowSellAlone ?? true,
       onlineVisibility: input.onlineVisibility ?? existing?.onlineVisibility ?? 'by_category',
       trackStock: input.trackStock ?? existing?.trackStock ?? false,
