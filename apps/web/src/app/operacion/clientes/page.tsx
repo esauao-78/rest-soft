@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Gift,
   RefreshCw,
+  Tag,
   Upload,
   UserX,
   Users,
@@ -28,8 +29,9 @@ import {
   type ReservationRecord,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+import { PromotionsCouponsTab } from '@/components/crm/PromotionsCouponsTab';
 
-type CrmTab = 'clientes' | 'puntos' | 'reservas' | 'importar';
+type CrmTab = 'clientes' | 'puntos' | 'promos' | 'reservas' | 'importar';
 
 export default function ClientesReservasPage() {
   const [branchId, setBranchId] = useState<string | null>(null);
@@ -546,6 +548,20 @@ export default function ClientesReservasPage() {
           <button
             type="button"
             role="tab"
+            aria-selected={activeTab === 'promos'}
+            onClick={() => setActiveTab('promos')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${
+              activeTab === 'promos'
+                ? 'bg-[#103D40] text-white'
+                : 'text-[#162A32] hover:bg-[#F6F7F9]'
+            }`}
+          >
+            <Tag className="h-4 w-4" aria-hidden="true" />
+            <span>Promos y Cupones (Mi Club)</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeTab === 'reservas'}
             onClick={() => setActiveTab('reservas')}
             className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${
@@ -833,6 +849,12 @@ export default function ClientesReservasPage() {
               </form>
             </section>
           </div>
+        ) : activeTab === 'promos' && branchId ? (
+          <PromotionsCouponsTab
+            branchId={branchId}
+            onNotice={(msg) => setNotice(msg)}
+            onError={(msg) => setError(msg)}
+          />
         ) : activeTab === 'puntos' && loyaltyConfig ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Regla de acumulación */}
