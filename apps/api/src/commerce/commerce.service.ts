@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import {
+  buildLoyaltyCardCode,
   evaluateProductSelection,
   resolveProductBasePriceCents,
   type DeliveryAssignmentRecord,
@@ -40,6 +41,7 @@ export interface StorefrontQuoteInput {
 export interface StorefrontCheckoutInput extends StorefrontQuoteInput {
   customerName: string;
   customerPhone: string;
+  loyaltyCardCode?: string;
   address?: string;
   notes?: string;
   paymentMethod?: StorefrontPaymentMethod;
@@ -381,6 +383,66 @@ export class CommerceService {
       this.store.persistAndAudit();
     }
 
+    // Vinculación con tarjeta Mi Club / teléfono para acumulación de puntos
+    const rawCode = (input.loyaltyCardCode ?? '').trim().toLowerCase();
+    const cleanDigits = (input.customerPhone ?? '').replace(/\D/g, '');
+    const orgCustomers = db.customersByOrg[config.organizationId] ?? [];
+    const matchedCustomer =
+      (rawCode
+        ? orgCustomers.find(
+            (c) =>
+              buildLoyaltyCardCode(c.id).toLowerCase() === rawCode ||
+              c.id.toLowerCase() === rawCode,
+          )
+        : undefined) ??
+      (cleanDigits.length >= 7
+        ? orgCustomers.find((c) =>
+            c.phone.replace(/\D/g, '').endsWith(cleanDigits.slice(-8)),
+          )
+        : undefined);
+
+    const loyaltyCfg = db.loyaltyConfigByOrg[config.organizationId];
+    let pointsEarned = 0;
+    let pendingPoints = 0;
+
+    if (matchedCustomer && loyaltyCfg?.enabled && loyaltyCfg.pesosPerPoint > 0) {
+      const calcPoints = Math.floor(
+        quote.subtotalServerCents / (loyaltyCfg.pesosPerPoint * 100),
+      );
+      if (calcPoints > 0) {
+        const isOnlinePay =
+          chosenPaymentMethod === 'mercadopago' || chosenPaymentMethod === 'stripe';
+        if (isOnlinePay) {
+          const eventKey = `store-pts-${created.order.id}`;
+          const ledger = db.loyaltyLedgerByOrg[config.organizationId] ?? [];
+          if (!ledger.some((e) => e.eventKey === eventKey)) {
+            const now = new Date().toISOString();
+            pointsEarned = calcPoints;
+            matchedCustomer.pointsBalance += calcPoints;
+            matchedCustomer.visitsCount += 1;
+            matchedCustomer.lastPurchaseAt = now;
+            matchedCustomer.updatedAt = now;
+            db.loyaltyLedgerByOrg[config.organizationId] = [
+              {
+                id: `loy-${Date.now().toString(36)}`,
+                organizationId: config.organizationId,
+                customerId: matchedCustomer.id,
+                type: 'acumulacion',
+                pointsDelta: calcPoints,
+                reference: `Pedido en línea ${created.order.folio} ($${(quote.subtotalServerCents / 100).toFixed(2)})`,
+                eventKey,
+                createdAt: now,
+              },
+              ...ledger,
+            ];
+            this.store.persistAndAudit();
+          }
+        } else {
+          pendingPoints = calcPoints;
+        }
+      }
+    }
+
     return {
       order: created.order,
       createdTickets: created.createdTickets,
@@ -388,6 +450,15 @@ export class CommerceService {
       paymentMethod: chosenPaymentMethod,
       trackingToken: existingToken,
       trackingUrl: `/tienda?slug=${encodeURIComponent(config.slug)}&track=${existingToken}`,
+      loyalty: matchedCustomer
+        ? {
+            customerName: matchedCustomer.name,
+            loyaltyCardCode: buildLoyaltyCardCode(matchedCustomer.id),
+            pointsEarned,
+            pendingPoints,
+            pointsBalance: matchedCustomer.pointsBalance,
+          }
+        : null,
     };
   }
 

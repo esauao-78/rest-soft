@@ -56,6 +56,7 @@ export default function TiendaPublicaPage() {
     useState<StorefrontPaymentMethod>('efectivo_entrega');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [loyaltyCardCode, setLoyaltyCardCode] = useState('');
   const [quote, setQuote] = useState<StorefrontQuoteResponse | null>(null);
   const [trackingToken, setTrackingToken] = useState<string | null>(null);
   const [trackingInfo, setTrackingInfo] = useState<{
@@ -239,6 +240,7 @@ export default function TiendaPublicaPage() {
           paymentMethod,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
+          loyaltyCardCode: loyaltyCardCode.trim() || undefined,
           items: cartItems,
         },
         `sf-${Date.now()}`,
@@ -255,8 +257,13 @@ export default function TiendaPublicaPage() {
           : paymentMethod === 'stripe'
             ? 'Pago seleccionado: Stripe'
             : 'Pago al recibir';
+      const loyaltyMsg = res.loyalty?.pointsEarned
+        ? ` · ¡+${res.loyalty.pointsEarned} pts sumados a tu tarjeta (saldo: ${res.loyalty.pointsBalance} pts)!`
+        : res.loyalty?.pendingPoints
+          ? ` · Al pagar acumularás +${res.loyalty.pendingPoints} pts en tu tarjeta.`
+          : '';
       setNotice(
-        `¡Pedido ${res.order.folio} confirmado y enviado a cocina! (${payLabel})`,
+        `¡Pedido ${res.order.folio} confirmado y enviado a cocina! (${payLabel})${loyaltyMsg}`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo confirmar el pedido.');
@@ -782,6 +789,13 @@ export default function TiendaPublicaPage() {
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="Tu WhatsApp / teléfono *"
                   className="h-10 w-full rounded-lg border border-[#DFE5E8] px-3 text-xs"
+                />
+                <input
+                  type="text"
+                  value={loyaltyCardCode}
+                  onChange={(e) => setLoyaltyCardCode(e.target.value)}
+                  placeholder="Código de cliente Mi Club (opcional, ej. MN-CLUB-000123)"
+                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 font-mono text-xs uppercase"
                 />
                 <input
                   type="text"

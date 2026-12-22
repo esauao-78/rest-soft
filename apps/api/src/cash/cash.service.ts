@@ -585,17 +585,28 @@ export class CashService {
           }
         }
 
-        // Acumulación automática de puntos si se vinculó un cliente al cobro
+        // Acumulación automática de puntos si se vinculó un cliente al cobro (o por teléfono del pedido en línea)
         let pointsEarned = 0;
-        if (input.customerId) {
+        const orgCustomers = db.customersByOrg[organizationId] ?? [];
+        const orderPhoneDigits = (order.customer?.phone ?? '').replace(/\D/g, '');
+        const customer = input.customerId
+          ? orgCustomers.find((c) => c.id === input.customerId)
+          : orderPhoneDigits.length >= 7
+            ? orgCustomers.find((c) =>
+                c.phone.replace(/\D/g, '').endsWith(orderPhoneDigits.slice(-8)),
+              )
+            : undefined;
+        if (customer) {
           const loyaltyCfg = db.loyaltyConfigByOrg[organizationId];
-          const customer = (db.customersByOrg[organizationId] ?? []).find(
-            (c) => c.id === input.customerId,
-          );
-          if (customer && loyaltyCfg?.enabled && loyaltyCfg.pesosPerPoint > 0) {
+          if (loyaltyCfg?.enabled && loyaltyCfg.pesosPerPoint > 0) {
             const eventKey = `cash-pts-${order.id}-${createdPayments[0]?.id ?? now}`;
+            const storeEventKey = `store-pts-${order.id}`;
             const ledger = db.loyaltyLedgerByOrg[organizationId] ?? [];
-            if (!ledger.some((e) => e.eventKey === eventKey)) {
+            if (
+              !ledger.some(
+                (e) => e.eventKey === eventKey || e.eventKey === storeEventKey,
+              )
+            ) {
               pointsEarned = Math.floor(
                 totalAppliedNowCents / (loyaltyCfg.pesosPerPoint * 100),
               );

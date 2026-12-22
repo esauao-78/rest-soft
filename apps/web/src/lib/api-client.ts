@@ -1689,6 +1689,7 @@ export const apiClient = {
       paymentMethod?: StorefrontPaymentMethod;
       customerName: string;
       customerPhone: string;
+      loyaltyCardCode?: string;
       scheduledFor?: string | null;
       items: Array<{ productId: string; quantity: number; note?: string }>;
     },
@@ -1701,6 +1702,13 @@ export const apiClient = {
       paymentMethod?: StorefrontPaymentMethod;
       trackingToken: string;
       trackingUrl: string;
+      loyalty?: {
+        customerName: string;
+        loyaltyCardCode: string;
+        pointsEarned: number;
+        pendingPoints: number;
+        pointsBalance: number;
+      } | null;
     }>(`/public/storefront/${encodeURIComponent(slug)}/checkout`, {
       method: 'POST',
       headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,

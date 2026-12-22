@@ -9,12 +9,15 @@ import {
   Camera,
   CameraOff,
   CheckCircle2,
+  Copy,
   Download,
   Gift,
+  Mail,
   Plus,
   QrCode,
   RefreshCw,
   Search,
+  Share2,
   Sparkles,
   UserCheck,
 } from 'lucide-react';
@@ -59,9 +62,12 @@ export default function EscanearQrPage() {
   const [purchaseAmount, setPurchaseAmount] = useState('');
   const [customPoints, setCustomPoints] = useState('10');
 
-  // Instalación PWA
+  // Instalación PWA y enlace compartible para meseros
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosTip, setShowIosTip] = useState(false);
+  const [isInstalled, setIsInstalled] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [shareUrl, setShareUrl] = useState('');
 
   const loadCrm = useCallback(async (targetBranchId: string) => {
     const res = await apiClient.getBranchCrm(targetBranchId);
@@ -72,15 +78,37 @@ export default function EscanearQrPage() {
 
   useEffect(() => {
     let active = true;
-    // Registrar manifest del escáner para instalar esta pantalla como app independiente
-    const linkEl = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-    if (linkEl) linkEl.href = '/manifest-scanner.json';
+    // Asegurar manifest del escáner + Service Worker para que Chrome/Android permita instalarla como PWA
+    let linkEl = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!linkEl) {
+      linkEl = document.createElement('link');
+      linkEl.rel = 'manifest';
+      document.head.appendChild(linkEl);
+    }
+    linkEl.href = '/manifest-scanner.json';
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {
+        // Ignorar si el navegador no soporta SW en este contexto
+      });
+    }
+
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    setIsInstalled(standalone);
+    setShareUrl(`${window.location.origin}/operacion/escanear-qr`);
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallEvent(e as BeforeInstallPromptEvent);
     };
+    const onAppInstalled = () => {
+      setIsInstalled(true);
+      setInstallEvent(null);
+    };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
 
     apiClient
       .getMe()
@@ -115,6 +143,7 @@ export default function EscanearQrPage() {
     return () => {
       active = false;
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
     };
   }, [loadCrm]);
 
@@ -304,6 +333,27 @@ export default function EscanearQrPage() {
     setShowIosTip((prev) => !prev);
   };
 
+  const handleCopyShareLink = async () => {
+    const url = shareUrl || `${window.location.origin}/operacion/escanear-qr`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      setNotice(`Enlace para meseros: ${url}`);
+    }
+  };
+
+  const whatsappShareHref = `https://wa.me/?text=${encodeURIComponent(
+    `Instala la app Escáner QR de ${orgName} en tu celular para escanear clientes y sumar puntos:\n${shareUrl || ''}`,
+  )}`;
+
+  const mailShareHref = `mailto:?subject=${encodeURIComponent(
+    `App Escáner QR · ${orgName}`,
+  )}&body=${encodeURIComponent(
+    `Hola, abre este enlace desde tu celular e instálalo en tu pantalla de inicio para escanear códigos QR de clientes:\n\n${shareUrl || ''}`,
+  )}`;
+
   return (
     <div className="min-h-screen bg-[#F6F7F9] pb-12 text-[#162A32]">
       <header className="sticky top-0 z-20 border-b border-[#DFE5E8] bg-[#103D40] px-4 py-3 text-white">
@@ -335,12 +385,69 @@ export default function EscanearQrPage() {
       </header>
 
       <main className="mx-auto max-w-lg space-y-4 p-4">
-        {showIosTip && (
-          <div className="rounded-xl border border-[#103D40]/20 bg-[#EBF4F4] p-3 text-xs text-[#103D40]">
-            Para instalar en iPhone/Android: abre el menú del navegador y elige{' '}
-            <strong>«Agregar a pantalla de inicio»</strong> o <strong>«Instalar app»</strong>.
+        {/* Tarjeta PWA: Instalar y compartir con meseros */}
+        <section className="space-y-2.5 rounded-2xl border border-[#DFE5E8] bg-white p-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-extrabold text-[#103D40]">
+                Instala y comparte el escáner con tus meseros
+              </h2>
+              <p className="text-[11px] text-[#48606A]">
+                {isInstalled
+                  ? 'App instalada en este celular · lista para escanear.'
+                  : 'Comparte este enlace a tus meseros/cajeros para instalarlo en Android o iPhone.'}
+              </p>
+            </div>
+            {isInstalled && (
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-[#0B6640]" aria-hidden="true" />
+            )}
           </div>
-        )}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {!isInstalled && (
+              <button
+                type="button"
+                onClick={() => void handleInstallClick()}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#BD400D] px-2.5 text-[11px] font-bold text-white"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Instalar app
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleCopyShareLink()}
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-[11px] font-bold text-[#162A32]"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              {copiedLink ? '¡Copiado!' : 'Copiar link'}
+            </button>
+            <a
+              href={whatsappShareHref}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-[11px] font-bold text-[#0B6640]"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              WhatsApp
+            </a>
+            <a
+              href={mailShareHref}
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-[11px] font-bold text-[#103D40]"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Correo
+            </a>
+          </div>
+          {showIosTip && (
+            <div className="rounded-xl border border-[#103D40]/20 bg-[#EBF4F4] p-2.5 text-[11px] text-[#103D40]">
+              <strong>Android (Chrome):</strong> menú ⋮ → <em>Instalar aplicación</em> o{' '}
+              <em>Agregar a pantalla principal</em>.
+              <br />
+              <strong>iPhone (Safari):</strong> botón Compartir ↑ →{' '}
+              <em>Agregar a pantalla de inicio</em>.
+            </div>
+          )}
+        </section>
 
         {error && (
           <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-[#9B1C1C]">
