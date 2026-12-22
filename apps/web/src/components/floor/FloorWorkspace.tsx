@@ -926,19 +926,34 @@ export function FloorWorkspace({
                       </Link>
                     )}
                     {canView('clientes') && (
-                      <Link
-                        href="/operacion/clientes"
-                        title="Clientes, fidelización y reservas"
-                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                          sidebarCollapsed ? 'justify-center px-0' : ''
-                        }`}
-                      >
-                        <Users
-                          className="h-5 w-5 shrink-0 text-[#48606A]"
-                          aria-hidden="true"
-                        />
-                        {!sidebarCollapsed && <span>Clientes y reservas</span>}
-                      </Link>
+                      <>
+                        <Link
+                          href="/operacion/clientes"
+                          title="Clientes, fidelización y reservas"
+                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                            sidebarCollapsed ? 'justify-center px-0' : ''
+                          }`}
+                        >
+                          <Users
+                            className="h-5 w-5 shrink-0 text-[#48606A]"
+                            aria-hidden="true"
+                          />
+                          {!sidebarCollapsed && <span>Clientes y reservas</span>}
+                        </Link>
+                        <Link
+                          href="/operacion/escanear-qr"
+                          title="Escáner QR de clientes (app instalable)"
+                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                            sidebarCollapsed ? 'justify-center px-0' : ''
+                          }`}
+                        >
+                          <QrCode
+                            className="h-5 w-5 shrink-0 text-[#BD400D]"
+                            aria-hidden="true"
+                          />
+                          {!sidebarCollapsed && <span>Escáner QR Club</span>}
+                        </Link>
+                      </>
                     )}
                     {canView('tienda') && (
                       <Link

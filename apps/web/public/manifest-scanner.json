@@ -1,0 +1,20 @@
+{
+  "name": "Restia · Escáner QR de Clientes",
+  "short_name": "Restia QR",
+  "description": "Escanea el código QR de tus clientes para consultar puntos, sumar visitas y canjear premios al instante.",
+  "start_url": "/operacion/escanear-qr",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F7F9",
+  "theme_color": "#103D40",
+  "lang": "es-MX",
+  "icons": [
+    {
+      "src": "/restia-club-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

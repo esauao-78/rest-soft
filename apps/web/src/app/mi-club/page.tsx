@@ -32,6 +32,7 @@ import {
 } from '@mesa-norte/contracts';
 import { apiClient, getStoredBranchId, getStoredToken } from '@/lib/api-client';
 import { PwaInstallShareBar } from '@/components/club/PwaInstallShareBar';
+import QRCode from 'qrcode';
 
 type ClubTab = 'tarjeta' | 'promos' | 'pedir' | 'mas';
 
@@ -106,6 +107,7 @@ export default function MiClubAppPage() {
   >([]);
   const [loyaltyConfig, setLoyaltyConfig] = useState<LoyaltyProgramConfig | null>(null);
   const [member, setMember] = useState<ClubMember | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [lastOrder, setLastOrder] = useState<PersistedOrder | null>(null);
   const [demoHintPhone, setDemoHintPhone] = useState('669-100-2030');
 
@@ -336,10 +338,29 @@ export default function MiClubAppPage() {
     }
   };
 
-  const qrMatrix = useMemo(
-    () => (member ? buildQrMatrix(member.loyaltyCardCode) : []),
-    [member],
-  );
+  useEffect(() => {
+    let active = true;
+    const code = member?.loyaltyCardCode;
+    if (!code) {
+      setQrDataUrl('');
+      return;
+    }
+    QRCode.toDataURL(code, {
+      width: 320,
+      margin: 2,
+      color: { dark: '#103D40', light: '#FFFFFF' },
+      errorCorrectionLevel: 'M',
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [member?.loyaltyCardCode]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -543,28 +564,17 @@ export default function MiClubAppPage() {
                       <div className="text-[11px] font-bold uppercase tracking-wide text-[#48606A]">
                         Muestra este QR al pagar en caja
                       </div>
-                      <svg
-                        viewBox="0 0 21 21"
-                        className="my-2.5 h-44 w-44 rounded-lg border border-[#DFE5E8] p-2"
-                        role="img"
-                        aria-label={`Código QR de lealtad ${member.loyaltyCardCode}`}
-                      >
-                        <rect width="21" height="21" fill="#FFFFFF" />
-                        {qrMatrix.map((row, r) =>
-                          row.map((cell, c) =>
-                            cell ? (
-                              <rect
-                                key={`${r}-${c}`}
-                                x={c}
-                                y={r}
-                                width="1"
-                                height="1"
-                                fill="#103D40"
-                              />
-                            ) : null,
-                          ),
-                        )}
-                      </svg>
+                      {qrDataUrl ? (
+                        <img
+                          src={qrDataUrl}
+                          alt={`Código QR de lealtad ${member.loyaltyCardCode}`}
+                          className="my-2.5 h-44 w-44 rounded-lg border border-[#DFE5E8] bg-white p-1"
+                        />
+                      ) : (
+                        <div className="my-2.5 flex h-44 w-44 items-center justify-center rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] text-xs text-[#48606A]">
+                          Generando QR…
+                        </div>
+                      )}
                       <div className="flex items-center gap-2">
                         <code className="rounded-lg bg-[#F6F7F9] px-3 py-1 font-mono text-xs font-extrabold text-[#103D40]">
                           {member.loyaltyCardCode}
