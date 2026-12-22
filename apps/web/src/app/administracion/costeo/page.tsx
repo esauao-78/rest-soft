@@ -150,6 +150,40 @@ export default function CosteoRentabilidadPage() {
     }
   };
 
+  const handleCopyOverheadFromMesa = async () => {
+    if (!branchId || !draft || channel === 'mesa_domicilio') return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const source = await apiClient.getCostingOverview(branchId, {
+        periodMonth,
+        channel: 'mesa_domicilio',
+      });
+      const sourceItems = source.budget.overheadItems ?? [];
+      if (sourceItems.length === 0) {
+        setError('Mesa / Domicilio no tiene gastos capturados para este periodo.');
+        return;
+      }
+      const cloned = sourceItems.map((item, idx) => ({
+        ...item,
+        id: `ovh-copy-${Date.now().toString(36)}-${idx + 1}`,
+      }));
+      setDraft({ ...draft, overheadItems: cloned });
+      setNotice(
+        `Se copiaron ${cloned.length} gasto(s) desde Mesa / Domicilio. Da clic en «Guardar presupuesto» para confirmar y recalcular.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudieron copiar los gastos desde Mesa / Domicilio.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleExportCsv = () => {
     if (!overview) return;
     const sc = overview.scenarios[activeScenario];
@@ -423,11 +457,23 @@ export default function CosteoRentabilidadPage() {
             {/* GASTOS DEL LOCAL + VOLUMEN */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               <section className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4 lg:col-span-7">
-                <div className="flex items-center gap-2 border-b border-[#DFE5E8] pb-2">
-                  <Calculator className="h-4 w-4 text-[#103D40]" aria-hidden="true" />
-                  <h2 className="text-sm font-extrabold">
-                    Gastos del local ({draft.overheadItems.length}) — normalizados al mes
-                  </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE5E8] pb-2">
+                  <div className="flex items-center gap-2">
+                    <Calculator className="h-4 w-4 text-[#103D40]" aria-hidden="true" />
+                    <h2 className="text-sm font-extrabold">
+                      Gastos del local ({draft.overheadItems.length}) — normalizados al mes
+                    </h2>
+                  </div>
+                  {channel !== 'mesa_domicilio' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleCopyOverheadFromMesa()}
+                      className="rounded-lg border border-[#103D40]/30 bg-[#F6F7F9] px-2.5 py-1 text-[11px] font-bold text-[#103D40] transition hover:bg-[#EBF4F4] disabled:opacity-50"
+                    >
+                      Copiar gastos de Mesa / Domicilio
+                    </button>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
                   <input
