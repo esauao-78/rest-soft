@@ -147,8 +147,10 @@ export class CostingService {
           : (p.costCents ?? (rec ? liveRecCostCents : 0));
       const listPriceCents =
         channel === 'plataformas'
-          ? resolveProductBasePriceCents(p, 'domicilio')
-          : p.basePriceCents;
+          ? resolveProductBasePriceCents(p, branchId, 'domicilio')
+          : channel === 'tienda_propia'
+            ? resolveProductBasePriceCents(p, branchId, 'tienda')
+            : p.basePriceCents;
       const isDrink = (cat?.name ?? '').toLowerCase().includes('bebida');
 
       return {
@@ -288,9 +290,10 @@ export class CostingService {
         session.user.fullName,
       );
     } else {
-      // Sincronizar en vivo costos de recetas creadas/actualizadas para productos del catálogo
-      // (sin sobrescribir escenarios manuales sintéticos que no corresponden a un producto del catálogo)
+      // Sincronizar en vivo costos de recetas y agregar productos nuevos del catálogo
+      // que todavía no estaban en este presupuesto/canal guardado
       const catalogProducts = db.productsByOrg[orgId] ?? [];
+      const catalogCategories = db.categoriesByOrg[orgId] ?? [];
       const catalogRecipes = db.productRecipesByOrg[orgId] ?? [];
       for (const rInput of budget.recipes) {
         const prod = catalogProducts.find((p) => p.id === rInput.productId);
@@ -310,6 +313,47 @@ export class CostingService {
             rInput.ingredientsCostMxn = liveCostMxn;
           }
         }
+      }
+      const existingProductIds = new Set(budget.recipes.map((r) => r.productId));
+      for (const p of catalogProducts) {
+        if (existingProductIds.has(p.id)) continue;
+        const cat = catalogCategories.find((c) => c.id === p.categoryId);
+        const rec =
+          catalogRecipes.find((r) => r.productId === p.id) ??
+          catalogRecipes.find(
+            (r) =>
+              r.recipeName &&
+              r.recipeName.trim().toLowerCase() === p.name.trim().toLowerCase(),
+          );
+        const liveRecCostCents = rec
+          ? this.computeLiveRecipeCostCents(orgId, branchId, rec)
+          : 0;
+        const costCents =
+          p.costMode === 'auto_recipe' && rec
+            ? liveRecCostCents
+            : (p.costCents ?? (rec ? liveRecCostCents : 0));
+        const listPriceCents =
+          channel === 'plataformas'
+            ? resolveProductBasePriceCents(p, branchId, 'domicilio')
+            : channel === 'tienda_propia'
+              ? resolveProductBasePriceCents(p, branchId, 'tienda')
+              : p.basePriceCents;
+        const isDrink = (cat?.name ?? '').toLowerCase().includes('bebida');
+        budget.recipes.push({
+          productId: p.id,
+          productName: p.name,
+          categoryName: cat?.name ?? 'General',
+          listPriceMxn: round2(listPriceCents / 100),
+          discountPercent: 0,
+          taxRateDecimal: 0.16,
+          ingredientsCostMxn: round2(costCents / 100),
+          extraWasteMxn: 0,
+          packagingCostMxn: channel === 'mesa_domicilio' ? 0 : 8,
+          variableExtraCostMxn: 5,
+          estimatedMonthlyUnits: 100,
+          allocationWeight: isDrink ? 1 : 4,
+          targetMarginDecimal: 0.35,
+        });
       }
     }
 
