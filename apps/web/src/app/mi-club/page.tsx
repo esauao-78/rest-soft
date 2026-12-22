@@ -91,6 +91,7 @@ function buildQrMatrix(code: string): boolean[][] {
 }
 
 const CLUB_STORAGE_KEY = 'mesa-norte:club-phone:v1';
+const CLUB_LAST_SLUG_KEY = 'mesa-norte:club-last-slug:v1';
 
 export default function MiClubAppPage() {
   const [slug, setSlug] = useState<string>('');
@@ -154,6 +155,9 @@ export default function MiClubAppPage() {
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         targetSlug = (params.get('slug') ?? '').trim();
+        if (!targetSlug) {
+          targetSlug = (window.localStorage.getItem(CLUB_LAST_SLUG_KEY) ?? '').trim();
+        }
       }
       if (!targetSlug && getStoredToken()) {
         try {
@@ -172,12 +176,26 @@ export default function MiClubAppPage() {
           // Si expiró sesión, continuar con fallback
         }
       }
-      if (!targetSlug) targetSlug = 'brisa-del-puerto';
+      if (targetSlug && typeof window !== 'undefined') {
+        window.localStorage.setItem(CLUB_LAST_SLUG_KEY, targetSlug);
+      }
+      if (!targetSlug) {
+        if (!active) return;
+        setLoading(false);
+        setError(
+          'Abre la app desde el enlace o código QR de tu restaurante para vincular tu tarjeta (ej. /mi-club?slug=tu-restaurante).',
+        );
+        return;
+      }
       if (!active) return;
       setSlug(targetSlug);
       const storageKey = `${CLUB_STORAGE_KEY}:${targetSlug}`;
       const savedPhone =
-        typeof window !== 'undefined' ? window.localStorage.getItem(storageKey) || '' : '';
+        typeof window !== 'undefined'
+          ? window.localStorage.getItem(storageKey) ||
+            window.localStorage.getItem(CLUB_STORAGE_KEY) ||
+            ''
+          : '';
       if (savedPhone) setPhoneInput(savedPhone);
       try {
         const res = await apiClient.getPublicClub(targetSlug, savedPhone ? { phone: savedPhone } : undefined);
@@ -218,7 +236,8 @@ export default function MiClubAppPage() {
       setMember(res.member);
       setLastOrder(res.lastOrder);
       if (typeof window !== 'undefined') {
-        window.localStorage.setItem(CLUB_STORAGE_KEY, res.member.phone);
+        window.localStorage.setItem(`${CLUB_STORAGE_KEY}:${slug}`, res.member.phone);
+        window.localStorage.setItem(CLUB_LAST_SLUG_KEY, slug);
       }
       setNotice(`¡Bienvenido de vuelta, ${res.member.name}!`);
     } catch (err) {
@@ -241,7 +260,8 @@ export default function MiClubAppPage() {
       });
       if (res.member) {
         if (typeof window !== 'undefined') {
-          window.localStorage.setItem(CLUB_STORAGE_KEY, res.member.phone);
+          window.localStorage.setItem(`${CLUB_STORAGE_KEY}:${slug}`, res.member.phone);
+          window.localStorage.setItem(CLUB_LAST_SLUG_KEY, slug);
         }
         await loadClub(res.member.phone);
         setNotice(`¡Tarjeta creada para ${res.member.name}! Ya tienes ${res.member.pointsBalance} puntos.`);
