@@ -8,6 +8,7 @@ import { apiClient } from '@/lib/api-client';
 export default function CartaQrMesaPage() {
   const [token, setToken] = useState('');
   const [qr, setQr] = useState<TableQrSession | null>(null);
+  const [restaurantName, setRestaurantName] = useState('Restia');
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -20,6 +21,7 @@ export default function CartaQrMesaPage() {
       const res = await apiClient.getPublicQrMenu(rawToken.trim());
       setQr(res.qr);
       setProducts(res.products);
+      if (res.restaurantName) setRestaurantName(res.restaurantName);
     } catch (err) {
       setQr(null);
       setError(err instanceof Error ? err.message : 'Sesión QR inválida o caducada.');
@@ -71,7 +73,7 @@ export default function CartaQrMesaPage() {
             <span>Carta QR por mesa · Sesión rotatoria</span>
           </div>
           <h1 className="mt-1 text-xl font-extrabold">
-            {qr ? `Brisa del Puerto · Mesa #${qr.tableNumber}` : 'Validar sesión QR'}
+            {qr ? `${restaurantName} · Mesa #${qr.tableNumber}` : 'Validar sesión QR'}
           </h1>
         </div>
 

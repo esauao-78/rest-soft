@@ -48,12 +48,12 @@ export default function PortalReservarPublicoPage() {
           <div className="flex items-center gap-2">
             <UtensilsCrossed className="h-5 w-5" aria-hidden="true" />
             <span className="text-xs font-bold uppercase tracking-wider text-white/80">
-              Brisa del Puerto · Mazatlán
+              Restia · Reservaciones en línea
             </span>
           </div>
           <h1 className="mt-2 text-2xl font-extrabold">Reserva tu mesa en línea</h1>
           <p className="mt-1 text-xs text-white/80">
-            Hora local de Mazatlán · Confirmación instantánea o lista de espera.
+            Confirmación instantánea o lista de espera.
           </p>
         </div>
 

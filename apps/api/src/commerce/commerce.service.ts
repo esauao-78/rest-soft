@@ -563,7 +563,17 @@ export class CommerceService {
     const products = (db.productsByOrg[qr.organizationId] ?? []).filter(
       (p) => p.available,
     );
-    return { qr, products };
+    const org = db.organizations.find((o) => o.id === qr.organizationId);
+    const branch = db.branches.find((b) => b.id === qr.branchId);
+    const storefront = db.storefrontByBranch[qr.branchId];
+    const restaurantName =
+      storefront?.brandTitle?.trim() || org?.name?.trim() || 'Restia';
+    return {
+      qr,
+      products,
+      restaurantName,
+      branchName: branch?.name?.trim() || '',
+    };
   }
 
   placePublicQrOrder(

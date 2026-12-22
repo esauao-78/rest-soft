@@ -1736,6 +1736,8 @@ export const apiClient = {
       requestId: string;
       qr: TableQrSession;
       products: CatalogProduct[];
+      restaurantName?: string;
+      branchName?: string;
     }>(`/public/qr/${encodeURIComponent(token)}`);
   },
 
