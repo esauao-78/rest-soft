@@ -48,6 +48,7 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
   const [floor, setFloor] = useState<FloorState | null>(null);
   const [busy, setBusy] = useState(false);
   const [storeSlug, setStoreSlug] = useState('');
+  const [catalogSubcategories, setCatalogSubcategories] = useState<string[]>([]);
 
   // Promoción
   const [editingPromoId, setEditingPromoId] = useState<string | null>(null);
@@ -75,12 +76,25 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
 
   const refresh = useCallback(async () => {
     try {
-      const [flRes, cfgRes] = await Promise.all([
+      const [flRes, cfgRes, catRes] = await Promise.all([
         apiClient.getBranchFloor(branchId),
         apiClient.getBranchConfig(branchId).catch(() => null),
+        apiClient.getBranchCatalog(branchId).catch(() => null),
       ]);
       setFloor(flRes.floor);
       if (cfgRes?.profile?.slug) setStoreSlug(cfgRes.profile.slug);
+      if (catRes?.products) {
+        const uniq = new Map<string, string>();
+        for (const p of catRes.products) {
+          const clean = (p.subcategory ?? '').trim();
+          if (!clean) continue;
+          const key = clean.toLowerCase();
+          if (!uniq.has(key)) uniq.set(key, clean);
+        }
+        setCatalogSubcategories(
+          Array.from(uniq.values()).sort((a, b) => a.localeCompare(b, 'es')),
+        );
+      }
     } catch (err) {
       onError(err instanceof Error ? err.message : 'No se pudieron cargar promociones y cupones.');
     }
@@ -391,12 +405,62 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
                 </div>
               )}
 
-              <input
-                value={promoSubcategories}
-                onChange={(e) => setPromoSubcategories(e.target.value)}
-                placeholder="Subcategorías (ej. Naturales, Empanizados) · vacío = todas"
-                className="h-8 w-full rounded-md border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-[11px]"
-              />
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold text-[#103D40]">
+                    Subcategorías participantes
+                  </span>
+                  {promoSubcategories.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setPromoSubcategories('')}
+                      className="text-[10px] font-bold text-[#BD400D] hover:underline"
+                    >
+                      Todas (limpiar)
+                    </button>
+                  )}
+                </div>
+                {catalogSubcategories.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {catalogSubcategories.map((sub) => {
+                      const currentList = promoSubcategories
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      const isSelected = currentList.some(
+                        (s) => s.toLowerCase() === sub.toLowerCase(),
+                      );
+                      return (
+                        <button
+                          key={sub}
+                          type="button"
+                          onClick={() => {
+                            const next = isSelected
+                              ? currentList.filter(
+                                  (s) => s.toLowerCase() !== sub.toLowerCase(),
+                                )
+                              : [...currentList, sub];
+                            setPromoSubcategories(next.join(', '));
+                          }}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                            isSelected
+                              ? 'bg-[#103D40] text-white'
+                              : 'border border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A] hover:border-[#103D40]/40'
+                          }`}
+                        >
+                          {sub}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <input
+                  value={promoSubcategories}
+                  onChange={(e) => setPromoSubcategories(e.target.value)}
+                  placeholder="Subcategorías (ej. Naturales, Empanizados) · vacío = todas"
+                  className="h-8 w-full rounded-md border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-[11px]"
+                />
+              </div>
 
               <label className="inline-flex cursor-pointer items-center gap-1.5 pt-1 text-[11px] font-semibold text-[#103D40]">
                 <input
