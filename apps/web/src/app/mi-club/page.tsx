@@ -32,7 +32,22 @@ import {
 } from '@mesa-norte/contracts';
 import { apiClient, getStoredBranchId, getStoredToken } from '@/lib/api-client';
 import { PwaInstallShareBar } from '@/components/club/PwaInstallShareBar';
+import {
+  ProductExtrasModal,
+  type ProductSelectionResult,
+} from '@/components/store/ProductExtrasModal';
 import QRCode from 'qrcode';
+
+interface ClubCartLine {
+  lineKey: string;
+  productId: string;
+  quantity: number;
+  variantId?: string | null;
+  selectedOptionIds: string[];
+  unitPriceCents: number;
+  summaryLabel: string;
+  note?: string;
+}
 
 type ClubTab = 'tarjeta' | 'promos' | 'pedir' | 'mas';
 
@@ -81,7 +96,8 @@ export default function MiClubAppPage() {
 
   // Pedido rápido en pestaña Pedir
   const [search, setSearch] = useState('');
-  const [cart, setCart] = useState<Record<string, number>>({});
+  const [cartLines, setCartLines] = useState<ClubCartLine[]>([]);
+  const [extrasModalProduct, setExtrasModalProduct] = useState<CatalogProduct | null>(null);
   const [fulfillment, setFulfillment] = useState<'domicilio' | 'recoleccion'>('recoleccion');
   const [zipCode, setZipCode] = useState('82000');
   const [address, setAddress] = useState('Av. Olas Altas 120');
@@ -243,21 +259,60 @@ export default function MiClubAppPage() {
     }
   };
 
+  const addSelectionToClubCart = (sel: ProductSelectionResult) => {
+    const lineKey = [
+      sel.productId,
+      sel.variantId ?? '',
+      [...sel.selectedOptionIds].sort().join(','),
+      sel.note ?? '',
+    ].join('|');
+    setCartLines((prev) => {
+      const existing = prev.find((l) => l.lineKey === lineKey);
+      if (existing) {
+        return prev.map((l) =>
+          l.lineKey === lineKey ? { ...l, quantity: l.quantity + sel.quantity } : l,
+        );
+      }
+      return [...prev, { ...sel, lineKey }];
+    });
+  };
+
+  const handleAddClubProduct = (p: CatalogProduct) => {
+    const hasExtras =
+      p.variants.length > 0 ||
+      p.modifierGroups.some((g) => g.options.some((o) => o.available !== false));
+    if (hasExtras) {
+      setExtrasModalProduct(p);
+      return;
+    }
+    addSelectionToClubCart({
+      productId: p.id,
+      quantity: 1,
+      variantId: null,
+      selectedOptionIds: [],
+      unitPriceCents: p.basePriceCents,
+      summaryLabel: '',
+    });
+  };
+
   const cartItems = useMemo(
     () =>
-      Object.entries(cart)
-        .filter(([, q]) => q > 0)
-        .map(([productId, quantity]) => ({ productId, quantity })),
-    [cart],
+      cartLines
+        .filter((l) => l.quantity > 0)
+        .map((l) => ({
+          productId: l.productId,
+          quantity: l.quantity,
+          variantId: l.variantId ?? undefined,
+          selectedOptionIds:
+            l.selectedOptionIds.length > 0 ? l.selectedOptionIds : undefined,
+          note: l.note,
+        })),
+    [cartLines],
   );
 
   const cartSubtotalCents = useMemo(
-    () =>
-      cartItems.reduce((acc, item) => {
-        const p = products.find((pr) => pr.id === item.productId);
-        return acc + (p ? p.basePriceCents * item.quantity : 0);
-      }, 0),
-    [cartItems, products],
+    () => cartLines.reduce((acc, item) => acc + item.unitPriceCents * item.quantity, 0),
+    [cartLines],
   );
 
   const handlePlaceClubOrder = async () => {
@@ -277,13 +332,14 @@ export default function MiClubAppPage() {
           fulfillment,
           customerName: member.name,
           customerPhone: member.phone,
+          loyaltyCardCode: member.loyaltyCardCode,
           zipCode: fulfillment === 'domicilio' ? zipCode : undefined,
           address: fulfillment === 'domicilio' ? address : undefined,
           items: cartItems,
         },
         `club-order-${Date.now()}`,
       );
-      setCart({});
+      setCartLines([]);
       setNotice(
         `¡Pedido ${res.order.folio} enviado a cocina! Total: ${formatMxn(res.quote.totalServerCents)}.`,
       );
@@ -676,13 +732,22 @@ export default function MiClubAppPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      const nextCart: Record<string, number> = {};
+                      const nextLines: ClubCartLine[] = [];
                       for (const it of lastOrder.items) {
                         if (it.elaborationStatus !== 'cancelado') {
-                          nextCart[it.productId] = (nextCart[it.productId] ?? 0) + it.quantity;
+                          const p = products.find((pr) => pr.id === it.productId);
+                          nextLines.push({
+                            lineKey: `${it.productId}|||`,
+                            productId: it.productId,
+                            quantity: it.quantity,
+                            variantId: null,
+                            selectedOptionIds: [],
+                            unitPriceCents: p?.basePriceCents ?? it.unitPriceCents,
+                            summaryLabel: '',
+                          });
                         }
                       }
-                      setCart(nextCart);
+                      setCartLines(nextLines);
                       setNotice('Último pedido cargado en tu carrito.');
                     }}
                     className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#103D40] px-2.5 text-[11px] font-bold text-white"
@@ -706,7 +771,12 @@ export default function MiClubAppPage() {
 
               <div className="grid grid-cols-1 gap-3">
                 {filteredProducts.map((p) => {
-                  const qty = cart[p.id] ?? 0;
+                  const qty = cartLines
+                    .filter((l) => l.productId === p.id)
+                    .reduce((s, l) => s + l.quantity, 0);
+                  const hasExtras =
+                    p.variants.length > 0 ||
+                    p.modifierGroups.some((g) => g.options.some((o) => o.available !== false));
                   return (
                     <div
                       key={p.id}
@@ -746,32 +816,16 @@ export default function MiClubAppPage() {
                           </span>
                           <div className="flex items-center gap-1">
                             {qty > 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCart((prev) => ({
-                                    ...prev,
-                                    [p.id]: Math.max(0, (prev[p.id] ?? 0) - 1),
-                                  }))
-                                }
-                                className="h-7 w-7 rounded-lg border border-[#DFE5E8] font-bold"
-                              >
-                                -
-                              </button>
-                            )}
-                            {qty > 0 && (
-                              <span className="w-5 text-center font-mono text-xs font-bold">
+                              <span className="rounded bg-[#EBF4F4] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#103D40]">
                                 {qty}
                               </span>
                             )}
                             <button
                               type="button"
-                              onClick={() =>
-                                setCart((prev) => ({ ...prev, [p.id]: (prev[p.id] ?? 0) + 1 }))
-                              }
+                              onClick={() => handleAddClubProduct(p)}
                               className="h-7 rounded-lg bg-[#103D40] px-2.5 text-[11px] font-bold text-white"
                             >
-                              + Agregar
+                              {hasExtras ? '+ Extras' : '+ Agregar'}
                             </button>
                           </div>
                         </div>
@@ -781,14 +835,54 @@ export default function MiClubAppPage() {
                 })}
               </div>
 
-              {cartItems.length > 0 && (
+              {cartLines.length > 0 && (
                 <section className="space-y-2.5 rounded-2xl border-2 border-[#103D40] bg-white p-4">
                   <div className="flex items-center justify-between text-sm font-extrabold">
-                    <span>Tu carrito ({cartItems.length})</span>
+                    <span>
+                      Tu carrito ({cartLines.reduce((s, l) => s + l.quantity, 0)})
+                    </span>
                     <span className="font-mono text-[#103D40]">
                       {formatMxn(cartSubtotalCents)}
                     </span>
                   </div>
+                  <ul className="space-y-1.5 text-xs">
+                    {cartLines.map((line) => {
+                      const prod = products.find((pr) => pr.id === line.productId);
+                      return (
+                        <li
+                          key={line.lineKey}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-[#F6F7F9] px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-bold text-[#162A32]">
+                              {line.quantity}× {prod?.name ?? line.productId}
+                            </div>
+                            {line.summaryLabel && (
+                              <div className="text-[10px] font-semibold text-[#103D40]">
+                                Extras: {line.summaryLabel}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-bold text-[#103D40]">
+                              {formatMxn(line.unitPriceCents * line.quantity)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCartLines((prev) =>
+                                  prev.filter((l) => l.lineKey !== line.lineKey),
+                                )
+                              }
+                              className="text-[10px] font-bold text-[#9B1C1C]"
+                            >
+                              Quitar
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
                   <div className="grid grid-cols-2 gap-1.5 text-xs font-bold">
                     <button
                       type="button"
@@ -923,6 +1017,17 @@ export default function MiClubAppPage() {
           })}
         </nav>
       </div>
+      {extrasModalProduct && (
+        <ProductExtrasModal
+          product={extrasModalProduct}
+          basePriceCents={extrasModalProduct.basePriceCents}
+          onClose={() => setExtrasModalProduct(null)}
+          onConfirm={(sel) => {
+            addSelectionToClubCart(sel);
+            setExtrasModalProduct(null);
+          }}
+        />
+      )}
     </div>
   );
 }

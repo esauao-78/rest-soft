@@ -1668,9 +1668,16 @@ export const apiClient = {
   quotePublicStorefront(
     slug: string,
     payload: {
-      fulfillment: 'domicilio' | 'recoleccion';
+      fulfillment: 'domicilio' | 'recoleccion' | 'mesa';
+      tableNumber?: number;
       zipCode?: string;
-      items: Array<{ productId: string; quantity: number; note?: string }>;
+      items: Array<{
+        productId: string;
+        quantity: number;
+        variantId?: string | null;
+        selectedOptionIds?: string[];
+        note?: string;
+      }>;
     },
   ) {
     return apiFetch<{ requestId: string; quote: StorefrontQuoteResponse }>(
@@ -1682,7 +1689,8 @@ export const apiClient = {
   checkoutPublicStorefront(
     slug: string,
     payload: {
-      fulfillment: 'domicilio' | 'recoleccion';
+      fulfillment: 'domicilio' | 'recoleccion' | 'mesa';
+      tableNumber?: number;
       zipCode?: string;
       address?: string;
       notes?: string;
@@ -1691,7 +1699,13 @@ export const apiClient = {
       customerPhone: string;
       loyaltyCardCode?: string;
       scheduledFor?: string | null;
-      items: Array<{ productId: string; quantity: number; note?: string }>;
+      items: Array<{
+        productId: string;
+        quantity: number;
+        variantId?: string | null;
+        selectedOptionIds?: string[];
+        note?: string;
+      }>;
     },
     idempotencyKey?: string,
   ) {

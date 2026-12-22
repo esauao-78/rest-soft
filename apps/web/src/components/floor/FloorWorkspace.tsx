@@ -953,6 +953,19 @@ export function FloorWorkspace({
                           />
                           {!sidebarCollapsed && <span>Escáner QR Club</span>}
                         </Link>
+                        <Link
+                          href="/operacion/qr-mesas"
+                          title="Imprimir códigos QR fijos por mesa"
+                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                            sidebarCollapsed ? 'justify-center px-0' : ''
+                          }`}
+                        >
+                          <QrCode
+                            className="h-5 w-5 shrink-0 text-[#103D40]"
+                            aria-hidden="true"
+                          />
+                          {!sidebarCollapsed && <span>QRs fijos de mesas</span>}
+                        </Link>
                       </>
                     )}
                     {canView('tienda') && (

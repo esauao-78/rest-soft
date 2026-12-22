@@ -33,7 +33,8 @@ export interface StorefrontCartItemInput {
 }
 
 export interface StorefrontQuoteInput {
-  fulfillment: 'domicilio' | 'recoleccion';
+  fulfillment: 'domicilio' | 'recoleccion' | 'mesa';
+  tableNumber?: number;
   zipCode?: string;
   items: StorefrontCartItemInput[];
 }
@@ -234,7 +235,12 @@ export class CommerceService {
         unavailableProducts.push(prod?.name ?? item.productId);
         continue;
       }
-      const priceChannel = input.fulfillment === 'domicilio' ? 'domicilio' : 'mostrador';
+      const priceChannel =
+        input.fulfillment === 'domicilio'
+          ? 'domicilio'
+          : input.fulfillment === 'mesa'
+            ? 'mesa'
+            : 'mostrador';
       let unitPriceCents = resolveProductBasePriceCents(
         prod,
         config.branchId,
@@ -252,6 +258,23 @@ export class CommerceService {
         }
       }
       subtotalServerCents += unitPriceCents * Math.max(1, item.quantity || 1);
+    }
+
+    if (input.fulfillment === 'mesa') {
+      return {
+        inCoverage: true,
+        offerPickup: true,
+        zoneName: input.tableNumber ? `Mesa #${input.tableNumber}` : 'Consumo en mesa',
+        minOrderCents: 0,
+        deliveryFeeCents: 0,
+        subtotalServerCents,
+        totalServerCents: subtotalServerCents,
+        meetsMinimum: true,
+        unavailableProducts,
+        message: input.tableNumber
+          ? `Pedido directo a cocina para Mesa #${input.tableNumber}.`
+          : 'Pedido directo a cocina para consumo en mesa.',
+      };
     }
 
     if (input.fulfillment === 'recoleccion') {
@@ -326,7 +349,18 @@ export class CommerceService {
     if (input.fulfillment === 'domicilio' && !quote.meetsMinimum) {
       throw new BadRequestException(quote.message);
     }
-    if (!(input.customerName ?? '').trim()) {
+    const db = this.store.getRawDatabase();
+    const isTableOrder = input.fulfillment === 'mesa' && Number(input.tableNumber) > 0;
+    const matchedTable = isTableOrder
+      ? (db.floorsByBranch[config.branchId]?.tables.find(
+          (t) => t.number === Number(input.tableNumber),
+        ) ?? null)
+      : null;
+
+    const cleanCustomerName =
+      (input.customerName ?? '').trim() ||
+      (isTableOrder ? `Mesa #${input.tableNumber}` : '');
+    if (!cleanCustomerName) {
       throw new BadRequestException('Escribe tu nombre para confirmar el pedido.');
     }
 
@@ -337,20 +371,33 @@ export class CommerceService {
         ? 'Pago en línea · Mercado Pago'
         : chosenPaymentMethod === 'stripe'
           ? 'Pago en línea · Stripe'
-          : 'Pagar al recibir (Efectivo/Terminal)';
+          : isTableOrder
+            ? 'Pagar en mesa / caja'
+            : 'Pagar al recibir (Efectivo/Terminal)';
 
-    const noteParts = [paymentLabel, input.notes?.trim() || ''].filter(Boolean);
+    const noteParts = [
+      isTableOrder ? `QR Mesa #${input.tableNumber}` : '',
+      paymentLabel,
+      input.notes?.trim() || '',
+    ].filter(Boolean);
 
     const created = this.orders.createOrder(
       config.organizationId,
       config.branchId,
       {
-        channel: input.fulfillment === 'domicilio' ? 'domicilio' : 'para_llevar',
+        channel: matchedTable
+          ? 'mesa'
+          : input.fulfillment === 'domicilio'
+            ? 'domicilio'
+            : 'para_llevar',
+        tableId: matchedTable?.id ?? null,
+        tag: isTableOrder ? `Mesa #${input.tableNumber}` : null,
         customer: {
-          name: input.customerName.trim(),
+          name: cleanCustomerName,
           phone: input.customerPhone?.trim() || undefined,
-          address:
-            input.fulfillment === 'domicilio'
+          address: isTableOrder
+            ? `Mesa #${input.tableNumber}`
+            : input.fulfillment === 'domicilio'
               ? `${input.address ?? ''} (CP ${input.zipCode ?? ''})`.trim()
               : 'Recolección en sucursal',
         },
@@ -364,11 +411,12 @@ export class CommerceService {
         ),
         sendRound: true, // Llega UNA SOLA VEZ a cocina KDS (idempotente)
       },
-      { userId: 'public-storefront', fullName: 'Tienda en línea' },
+      {
+        userId: 'public-storefront',
+        fullName: isTableOrder ? `QR Mesa #${input.tableNumber}` : 'Tienda en línea',
+      },
       idempotencyKey,
     );
-
-    const db = this.store.getRawDatabase();
     let existingToken = Object.entries(db.orderTrackingByToken).find(
       ([, v]) => v.orderId === created.order.id,
     )?.[0];

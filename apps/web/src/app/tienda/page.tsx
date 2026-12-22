@@ -31,6 +31,21 @@ import {
   getStoredBranchId,
   getStoredToken,
 } from '@/lib/api-client';
+import {
+  ProductExtrasModal,
+  type ProductSelectionResult,
+} from '@/components/store/ProductExtrasModal';
+
+interface StoreCartLine {
+  lineKey: string;
+  productId: string;
+  quantity: number;
+  variantId?: string | null;
+  selectedOptionIds: string[];
+  unitPriceCents: number;
+  summaryLabel: string;
+  note?: string;
+}
 
 export default function TiendaPublicaPage() {
   const [storeSlug, setStoreSlug] = useState<string>('');
@@ -47,8 +62,10 @@ export default function TiendaPublicaPage() {
   });
 
   const [search, setSearch] = useState('');
-  const [cart, setCart] = useState<Record<string, number>>({});
-  const [fulfillment, setFulfillment] = useState<'domicilio' | 'recoleccion'>('recoleccion');
+  const [cartLines, setCartLines] = useState<StoreCartLine[]>([]);
+  const [extrasModalProduct, setExtrasModalProduct] = useState<CatalogProduct | null>(null);
+  const [tableNumber, setTableNumber] = useState<number | null>(null);
+  const [fulfillment, setFulfillment] = useState<'domicilio' | 'recoleccion' | 'mesa'>('recoleccion');
   const [zipCode, setZipCode] = useState('');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
@@ -78,6 +95,11 @@ export default function TiendaPublicaPage() {
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const track = params?.get('track');
     const urlSlug = params?.get('slug')?.trim();
+    const urlMesa = Number.parseInt(params?.get('mesa') ?? '', 10);
+    if (Number.isInteger(urlMesa) && urlMesa > 0) {
+      setTableNumber(urlMesa);
+      setFulfillment('mesa');
+    }
 
     if (track) {
       setTrackingToken(track);
@@ -151,27 +173,66 @@ export default function TiendaPublicaPage() {
     });
   }, [products, search, selectedCategoryId]);
 
+  const addSelectionToCart = (sel: ProductSelectionResult) => {
+    const lineKey = [
+      sel.productId,
+      sel.variantId ?? '',
+      [...sel.selectedOptionIds].sort().join(','),
+      sel.note ?? '',
+    ].join('|');
+    setCartLines((prev) => {
+      const existing = prev.find((l) => l.lineKey === lineKey);
+      if (existing) {
+        return prev.map((l) =>
+          l.lineKey === lineKey ? { ...l, quantity: l.quantity + sel.quantity } : l,
+        );
+      }
+      return [...prev, { ...sel, lineKey }];
+    });
+  };
+
+  const handleAddProductClick = (p: CatalogProduct) => {
+    const hasCustomizations =
+      p.variants.length > 0 ||
+      p.modifierGroups.some((g) => g.options.some((o) => o.available !== false));
+    if (hasCustomizations) {
+      setExtrasModalProduct(p);
+      return;
+    }
+    addSelectionToCart({
+      productId: p.id,
+      quantity: 1,
+      variantId: null,
+      selectedOptionIds: [],
+      unitPriceCents: p.basePriceCents,
+      summaryLabel: '',
+    });
+  };
+
   const detailedCartItems = useMemo(() => {
-    return Object.entries(cart)
-      .filter(([, qty]) => qty > 0)
-      .map(([productId, quantity]) => {
-        const product = products.find((p) => p.id === productId);
+    return cartLines
+      .filter((l) => l.quantity > 0)
+      .map((line) => {
+        const product = products.find((p) => p.id === line.productId);
         if (!product) return null;
         return {
-          productId,
-          quantity,
+          ...line,
           product,
-          lineTotalCents: product.basePriceCents * quantity,
+          lineTotalCents: line.unitPriceCents * line.quantity,
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [cart, products]);
+  }, [cartLines, products]);
 
   const cartItems = useMemo(
     () =>
       detailedCartItems.map((i) => ({
         productId: i.productId,
         quantity: i.quantity,
+        variantId: i.variantId ?? undefined,
+        selectedOptionIds:
+          i.selectedOptionIds.length > 0 ? i.selectedOptionIds : undefined,
+        note: i.note,
       })),
     [detailedCartItems],
   );
@@ -196,6 +257,7 @@ export default function TiendaPublicaPage() {
     apiClient
       .quotePublicStorefront(storeSlug, {
         fulfillment,
+        tableNumber: tableNumber ?? undefined,
         zipCode: zipCode.trim() || undefined,
         items: cartItems,
       })
@@ -206,7 +268,7 @@ export default function TiendaPublicaPage() {
     return () => {
       active = false;
     };
-  }, [storeSlug, cartItems, fulfillment, zipCode]);
+  }, [storeSlug, cartItems, fulfillment, tableNumber, zipCode]);
 
   const handleQuote = async (nextFulfillment = fulfillment, nextZip = zipCode) => {
     if (!storeSlug || cartItems.length === 0) return;
@@ -214,6 +276,7 @@ export default function TiendaPublicaPage() {
     try {
       const res = await apiClient.quotePublicStorefront(storeSlug, {
         fulfillment: nextFulfillment,
+        tableNumber: tableNumber ?? undefined,
         zipCode: nextZip,
         items: cartItems,
       });
@@ -234,11 +297,12 @@ export default function TiendaPublicaPage() {
         storeSlug,
         {
           fulfillment,
+          tableNumber: tableNumber ?? undefined,
           zipCode,
           address,
           notes: notes.trim() || undefined,
           paymentMethod,
-          customerName: customerName.trim(),
+          customerName: customerName.trim() || (tableNumber ? `Mesa #${tableNumber}` : ''),
           customerPhone: customerPhone.trim(),
           loyaltyCardCode: loyaltyCardCode.trim() || undefined,
           items: cartItems,
@@ -246,7 +310,7 @@ export default function TiendaPublicaPage() {
         `sf-${Date.now()}`,
       );
       setTrackingToken(res.trackingToken);
-      setCart({});
+      setCartLines([]);
       setNotes('');
       setQuote(res.quote);
       const tr = await apiClient.trackPublicOrder(res.trackingToken);
@@ -419,7 +483,12 @@ export default function TiendaPublicaPage() {
               ) : (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {filteredProducts.map((p) => {
-                    const qty = cart[p.id] ?? 0;
+                    const qty = cartLines
+                      .filter((l) => l.productId === p.id)
+                      .reduce((s, l) => s + l.quantity, 0);
+                    const hasExtras =
+                      p.variants.length > 0 ||
+                      p.modifierGroups.some((g) => g.options.some((o) => o.available !== false));
                     return (
                       <div
                         key={p.id}
@@ -456,32 +525,16 @@ export default function TiendaPublicaPage() {
                             </span>
                             <div className="flex items-center gap-1.5">
                               {qty > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCart((prev) => ({
-                                      ...prev,
-                                      [p.id]: Math.max(0, (prev[p.id] ?? 0) - 1),
-                                    }))
-                                  }
-                                  className="h-8 w-8 rounded-lg border border-[#DFE5E8] font-bold"
-                                >
-                                  -
-                                </button>
-                              )}
-                              {qty > 0 && (
-                                <span className="w-6 text-center font-mono text-xs font-bold">
-                                  {qty}
+                                <span className="rounded-md bg-[#EBF4F4] px-2 py-1 font-mono text-xs font-extrabold text-[#103D40]">
+                                  {qty} en carrito
                                 </span>
                               )}
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setCart((prev) => ({ ...prev, [p.id]: (prev[p.id] ?? 0) + 1 }))
-                                }
+                                onClick={() => handleAddProductClick(p)}
                                 className="h-8 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white"
                               >
-                                + Agregar
+                                {hasExtras ? '+ Elegir extras' : '+ Agregar'}
                               </button>
                             </div>
                           </div>
@@ -509,13 +562,19 @@ export default function TiendaPublicaPage() {
                   {detailedCartItems.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setCart({})}
+                      onClick={() => setCartLines([])}
                       className="text-xs font-bold text-[#9B1C1C] hover:underline"
                     >
                       Vaciar carrito
                     </button>
                   )}
                 </div>
+
+                {tableNumber && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-extrabold text-[#0B6640]">
+                    Estás ordenando en Mesa #{tableNumber} · Tu pedido va directo a cocina.
+                  </div>
+                )}
 
                 {/* DETALLE DE PLATILLOS AGREGADOS */}
                 {detailedCartItems.length === 0 ? (
@@ -527,25 +586,40 @@ export default function TiendaPublicaPage() {
                     <ul className="max-h-60 space-y-2 overflow-y-auto pr-1">
                       {detailedCartItems.map((item) => (
                         <li
-                          key={item.productId}
+                          key={item.lineKey}
                           className="flex items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3 py-2"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-xs font-extrabold text-[#162A32]">
                               {item.product.name}
                             </div>
+                            {item.summaryLabel && (
+                              <div className="text-[10px] font-semibold text-[#103D40]">
+                                Extras: {item.summaryLabel}
+                              </div>
+                            )}
+                            {item.note && (
+                              <div className="text-[10px] italic text-[#48606A]">
+                                Nota: {item.note}
+                              </div>
+                            )}
                             <div className="font-mono text-[11px] text-[#48606A]">
-                              {formatMxn(item.product.basePriceCents)} c/u
+                              {formatMxn(item.unitPriceCents)} c/u
                             </div>
                           </div>
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() =>
-                                setCart((prev) => ({
-                                  ...prev,
-                                  [item.productId]: Math.max(0, item.quantity - 1),
-                                }))
+                                setCartLines((prev) =>
+                                  prev
+                                    .map((l) =>
+                                      l.lineKey === item.lineKey
+                                        ? { ...l, quantity: l.quantity - 1 }
+                                        : l,
+                                    )
+                                    .filter((l) => l.quantity > 0),
+                                )
                               }
                               className="h-7 w-7 rounded-md border border-[#DFE5E8] bg-white text-xs font-bold"
                             >
@@ -557,10 +631,13 @@ export default function TiendaPublicaPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                setCart((prev) => ({
-                                  ...prev,
-                                  [item.productId]: item.quantity + 1,
-                                }))
+                                setCartLines((prev) =>
+                                  prev.map((l) =>
+                                    l.lineKey === item.lineKey
+                                      ? { ...l, quantity: l.quantity + 1 }
+                                      : l,
+                                  ),
+                                )
                               }
                               className="h-7 w-7 rounded-md border border-[#DFE5E8] bg-white text-xs font-bold"
                             >
@@ -574,11 +651,9 @@ export default function TiendaPublicaPage() {
                             type="button"
                             aria-label={`Quitar ${item.product.name}`}
                             onClick={() =>
-                              setCart((prev) => {
-                                const copy = { ...prev };
-                                delete copy[item.productId];
-                                return copy;
-                              })
+                              setCartLines((prev) =>
+                                prev.filter((l) => l.lineKey !== item.lineKey),
+                              )
                             }
                             className="text-[#9B1C1C] hover:opacity-75"
                           >
@@ -599,7 +674,7 @@ export default function TiendaPublicaPage() {
                       <div className="flex justify-between text-[#48606A]">
                         <span>Envío:</span>
                         <span className="font-mono font-bold">
-                          {fulfillment === 'recoleccion'
+                          {fulfillment === 'recoleccion' || fulfillment === 'mesa'
                             ? 'Gratis'
                             : formatMxn(deliveryFeeCents)}
                         </span>
@@ -614,39 +689,41 @@ export default function TiendaPublicaPage() {
                   </div>
                 )}
 
-                {/* MODALIDAD */}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFulfillment('domicilio');
-                      void handleQuote('domicilio', zipCode);
-                    }}
-                    className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold ${
-                      fulfillment === 'domicilio'
-                        ? 'bg-[#103D40] text-white'
-                        : 'border border-[#DFE5E8] bg-[#F6F7F9]'
-                    }`}
-                  >
-                    <Truck className="h-4 w-4" aria-hidden="true" />
-                    <span>Domicilio</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFulfillment('recoleccion');
-                      void handleQuote('recoleccion', zipCode);
-                    }}
-                    className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold ${
-                      fulfillment === 'recoleccion'
-                        ? 'bg-[#103D40] text-white'
-                        : 'border border-[#DFE5E8] bg-[#F6F7F9]'
-                    }`}
-                  >
-                    <MapPin className="h-4 w-4" aria-hidden="true" />
-                    <span>Recolección</span>
-                  </button>
-                </div>
+                {/* MODALIDAD (oculta cuando se escanea QR fijo de mesa) */}
+                {!tableNumber && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFulfillment('domicilio');
+                        void handleQuote('domicilio', zipCode);
+                      }}
+                      className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold ${
+                        fulfillment === 'domicilio'
+                          ? 'bg-[#103D40] text-white'
+                          : 'border border-[#DFE5E8] bg-[#F6F7F9]'
+                      }`}
+                    >
+                      <Truck className="h-4 w-4" aria-hidden="true" />
+                      <span>Domicilio</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFulfillment('recoleccion');
+                        void handleQuote('recoleccion', zipCode);
+                      }}
+                      className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold ${
+                        fulfillment === 'recoleccion'
+                          ? 'bg-[#103D40] text-white'
+                          : 'border border-[#DFE5E8] bg-[#F6F7F9]'
+                      }`}
+                    >
+                      <MapPin className="h-4 w-4" aria-hidden="true" />
+                      <span>Recolección</span>
+                    </button>
+                  </div>
+                )}
 
                 {fulfillment === 'domicilio' && (
                   <div className="space-y-2">
@@ -776,18 +853,22 @@ export default function TiendaPublicaPage() {
 
                 <input
                   type="text"
-                  required
+                  required={!tableNumber}
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Tu nombre *"
+                  placeholder={tableNumber ? 'Tu nombre (opcional en mesa)' : 'Tu nombre *'}
                   className="h-10 w-full rounded-lg border border-[#DFE5E8] px-3 text-xs"
                 />
                 <input
                   type="text"
-                  required
+                  required={!tableNumber}
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="Tu WhatsApp / teléfono *"
+                  placeholder={
+                    tableNumber
+                      ? 'Tu WhatsApp / teléfono (opcional para sumar puntos)'
+                      : 'Tu WhatsApp / teléfono *'
+                  }
                   className="h-10 w-full rounded-lg border border-[#DFE5E8] px-3 text-xs"
                 />
                 <input
@@ -821,6 +902,18 @@ export default function TiendaPublicaPage() {
           </div>
         )}
       </main>
+
+      {extrasModalProduct && (
+        <ProductExtrasModal
+          product={extrasModalProduct}
+          basePriceCents={extrasModalProduct.basePriceCents}
+          onClose={() => setExtrasModalProduct(null)}
+          onConfirm={(sel) => {
+            addSelectionToCart(sel);
+            setExtrasModalProduct(null);
+          }}
+        />
+      )}
     </div>
   );
 }
