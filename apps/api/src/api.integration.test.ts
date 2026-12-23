@@ -4812,7 +4812,7 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(updMesero.body.member.deviceCode).toBe('MES-69L');
     expect(updMesero.body.member.operationalPinConfigured).toBe(true);
     expect(updMesero.body.member.operationalPinHash).toBeUndefined();
-    expect(updMesero.body.member.operationalProfile.homeRoute).toBe('/operacion/mesas');
+    expect(updMesero.body.member.operationalProfile.homeRoute).toBe('/mesero');
     expect(updMesero.body.member.operationalProfile.allowedZones).toEqual(['Salón A']);
 
     // 2. PIN incorrecto es rechazado
@@ -4874,5 +4874,110 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ reason: 'Fin prueba 69L' })
       .expect(201);
+  });
+
+  it('Fase 69O · Roles de limpieza: turno 08:00-14:00 cada 2h genera 08:00/10:00/12:00 una sola vez, devolución, aprobación y limpieza de mesa', async () => {
+    const ownerRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerRes.body.token as string;
+
+    // 1. Crear plantilla Baños cada 120 min (08:00 a 14:00 fin excluyente)
+    const tplRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/cleaning/templates')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Baños cada 2h',
+        areaName: 'Baños',
+        taskType: 'frecuencia',
+        intervalMinutes: 120,
+        shiftStartTime: '08:00',
+        shiftEndTime: '14:00',
+        requiresVerification: true,
+      })
+      .expect(201);
+    expect(tplRes.body.template.qrCodeToken).toContain('CLN-');
+
+    // 2. Generar rotación: exactamente 3 tareas (08:00, 10:00, 12:00)
+    const gen1 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/cleaning/schedule/generate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ date: '2026-12-28' })
+      .expect(201);
+    expect(gen1.body.created).toHaveLength(3);
+    const times = (gen1.body.created as Array<{ scheduledTime: string }>)
+      .map((t) => t.scheduledTime)
+      .sort();
+    expect(times).toEqual(['08:00', '10:00', '12:00']);
+
+    // 3. Re-ejecutar programador es idempotente (0 nuevas, 3 omitidas)
+    const gen2 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/cleaning/schedule/generate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ date: '2026-12-28' })
+      .expect(201);
+    expect(gen2.body.created).toHaveLength(0);
+    expect(gen2.body.skippedDuplicates).toBe(3);
+
+    // 4. Ciclo completo: iniciar -> completar (por_verificar) -> devolver -> completar -> aprobar
+    const taskId = gen1.body.created[0].id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cleaning/tasks/${taskId}/start`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    const comp1 = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cleaning/tasks/${taskId}/complete`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ evidenceNote: 'Desinfectado' })
+      .expect(201);
+    expect(comp1.body.task.status).toBe('por_verificar');
+
+    const rej = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cleaning/tasks/${taskId}/reject`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ rejectionReason: 'Faltó espejo' })
+      .expect(201);
+    expect(rej.body.task.status).toBe('devuelta');
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cleaning/tasks/${taskId}/complete`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ evidenceNote: 'Espejo limpio' })
+      .expect(201);
+    const appRes = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cleaning/tasks/${taskId}/approve`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(appRes.body.task.status).toBe('aprobada');
+
+    // 5. Limpieza automática de mesa: activar, disparar Mesa 3 -> En limpieza -> aprobar -> Libre
+    await request(app.getHttpServer())
+      .patch('/api/v1/branches/branch-brisa-centro/cleaning/settings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ autoCleanOnTableFree: true })
+      .expect(200);
+
+    const floorRes = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/floor')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const mesa3 = (floorRes.body.floor.tables as Array<{ id: string; number: number }>).find(
+      (t) => t.number === 3,
+    );
+    expect(mesa3).toBeDefined();
+
+    const trig = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cleaning/tables/${mesa3!.id}/trigger`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ tableNumber: 3 })
+      .expect(201);
+    expect(trig.body.task.tableNumber).toBe(3);
+
+    const doneMesa = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/cleaning/tasks/${trig.body.task.id}/complete`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(doneMesa.body.task.status).toBe('aprobada');
   });
 });

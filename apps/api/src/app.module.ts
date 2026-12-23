@@ -9,6 +9,7 @@ import { AccountingSuiteV3Service } from './accounting/accounting-suite-v3.servi
 import { AiWhatsappService } from './ai/ai-whatsapp.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
+import { CleaningService } from './cleaning/cleaning.service';
 import { CommerceService } from './commerce/commerce.service';
 import { CostingService } from './costing/costing.service';
 import { ApiController } from './controllers/api.controller';
@@ -44,6 +45,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     KdsService,
     OrdersService,
     CashService,
+    CleaningService,
     PrintingService,
     InventoryService,
     FinanceService,

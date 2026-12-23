@@ -966,6 +966,58 @@ export function FloorWorkspace({
                           />
                           {!sidebarCollapsed && <span>QRs fijos de mesas</span>}
                         </Link>
+                        <Link
+                          href="/mesero"
+                          title="Restia Meseros (interfaz táctil por mesa)"
+                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                            sidebarCollapsed ? 'justify-center px-0' : ''
+                          }`}
+                        >
+                          <Users
+                            className="h-5 w-5 shrink-0 text-[#BD400D]"
+                            aria-hidden="true"
+                          />
+                          {!sidebarCollapsed && <span>Restia Meseros</span>}
+                        </Link>
+                        <Link
+                          href="/cocina-kds"
+                          title="Restia Kitchen (monitor negro cocina)"
+                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                            sidebarCollapsed ? 'justify-center px-0' : ''
+                          }`}
+                        >
+                          <ChefHat
+                            className="h-5 w-5 shrink-0 text-[#162A32]"
+                            aria-hidden="true"
+                          />
+                          {!sidebarCollapsed && <span>Monitor Cocina (Negro)</span>}
+                        </Link>
+                        <Link
+                          href="/barra-kds"
+                          title="Restia Bar (monitor negro barra)"
+                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                            sidebarCollapsed ? 'justify-center px-0' : ''
+                          }`}
+                        >
+                          <ChefHat
+                            className="h-5 w-5 shrink-0 text-[#BD400D]"
+                            aria-hidden="true"
+                          />
+                          {!sidebarCollapsed && <span>Monitor Barra (Negro)</span>}
+                        </Link>
+                        <Link
+                          href="/operacion/limpieza"
+                          title="Roles de limpieza y rotación automática"
+                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                            sidebarCollapsed ? 'justify-center px-0' : ''
+                          }`}
+                        >
+                          <ShieldCheck
+                            className="h-5 w-5 shrink-0 text-[#0B6640]"
+                            aria-hidden="true"
+                          />
+                          {!sidebarCollapsed && <span>Limpieza y rotación</span>}
+                        </Link>
                       </>
                     )}
                     {canView('tienda') && (

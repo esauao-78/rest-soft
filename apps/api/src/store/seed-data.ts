@@ -18,6 +18,9 @@ import type {
   BankImportBatchSummary,
   BankStatementLine,
   CfdiVaultRecord,
+  CleaningBranchSettings,
+  CleaningTask,
+  CleaningTemplate,
   CostingBudgetRecord,
   SatDownloadBatchRequest,
   SatDownloadConnectorConfig,
@@ -281,6 +284,10 @@ export interface PersistedTenantDatabase {
   accountingFirmGrantsByOrg?: Record<string, ExternalFirmGrant[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
+  /** Fase 69O · Roles de limpieza por sucursal */
+  cleaningSettingsByBranch?: Record<string, CleaningBranchSettings>;
+  cleaningTemplatesByBranch?: Record<string, CleaningTemplate[]>;
+  cleaningTasksByBranch?: Record<string, CleaningTask[]>;
   auditLogs: AuditLogEntry[];
 }
 

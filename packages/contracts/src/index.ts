@@ -29,6 +29,7 @@ export * from './bank-reconciliation';
 export * from './tax-workpapers';
 export * from './portfolio';
 export * from './v2-modules';
+export * from './cleaning';
 export * from './v3-accounting-suite';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
@@ -181,6 +182,8 @@ export interface DiningTable {
   gridCol: number;
   gridRow: number;
   status: TableStatus;
+  /** Fase 69O · true cuando la mesa está en limpieza tras ser cobrada/liberada */
+  cleaningPending?: boolean;
   guests: number;
   waiterName: string | null;
   /** Minutos transcurridos en la sesión demo */

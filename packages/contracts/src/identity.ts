@@ -161,7 +161,7 @@ export const OPERATIONAL_PROFILE_DEFAULTS: Record<
   },
   mesero: {
     profileKey: 'mesero',
-    homeRoute: '/operacion/mesas',
+    homeRoute: '/mesero',
     allowedActions: ['mesas.ver', 'comandas.enviar'],
     strictWorkspaceMode: true,
   },
@@ -173,19 +173,19 @@ export const OPERATIONAL_PROFILE_DEFAULTS: Record<
   },
   chef: {
     profileKey: 'chef',
-    homeRoute: '/operacion/cocina',
+    homeRoute: '/cocina-kds',
     allowedActions: ['kds.preparar', 'kds.marcar_listo'],
     strictWorkspaceMode: true,
   },
   cocinero: {
     profileKey: 'cocinero',
-    homeRoute: '/operacion/cocina',
+    homeRoute: '/cocina-kds',
     allowedActions: ['kds.preparar', 'kds.marcar_listo'],
     strictWorkspaceMode: true,
   },
   barra: {
     profileKey: 'barra',
-    homeRoute: '/operacion/cocina?station=barra',
+    homeRoute: '/barra-kds',
     allowedActions: ['kds.preparar', 'kds.marcar_listo'],
     strictWorkspaceMode: true,
   },

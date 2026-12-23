@@ -50,6 +50,7 @@ import {
   type PostCloseAdjustmentInput,
   type RefundOrderInput,
 } from '../cash/cash.service';
+import { CleaningService } from '../cleaning/cleaning.service';
 import {
   CommerceService,
   type StorefrontCartItemInput,
@@ -238,6 +239,7 @@ export class ApiController {
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(KdsService) private readonly kds: KdsService,
     @Inject(CashService) private readonly cash: CashService,
+    @Inject(CleaningService) private readonly cleaning: CleaningService,
     @Inject(PrintingService) private readonly printing: PrintingService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(FinanceService) private readonly finance: FinanceService,
@@ -5352,6 +5354,132 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     return { requestId: req.requestId ?? 'req-exp-sw', ...this.accountingSuite.exportForExternalSoftware(session, target, entityId) };
+  }
+
+  // ── Fase 69O · Roles de limpieza por área y turno ────────────────────────
+
+  @Get('branches/:branchId/cleaning/overview')
+  getCleaningOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Query('date') date: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-cln-ov',
+      ...this.cleaning.getOverview(session, branchId, date),
+    };
+  }
+
+  @Patch('branches/:branchId/cleaning/settings')
+  updateCleaningSettings(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { autoCleanOnTableFree?: boolean; tableCleanToleranceMinutes?: number },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-cln-set',
+      settings: this.cleaning.updateSettings(session, branchId, body ?? {}),
+    };
+  }
+
+  @Post('branches/:branchId/cleaning/templates')
+  createCleaningTemplate(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      name: string;
+      areaName: string;
+      taskType: 'apertura' | 'servicio' | 'cambio_turno' | 'cierre' | 'profunda' | 'frecuencia' | 'post_evento' | 'mesa_liberada';
+      intervalMinutes?: number | null;
+      shiftStartTime?: string;
+      shiftEndTime?: string;
+      estimatedDurationMinutes?: number;
+      toleranceMinutes?: number;
+      requiresVerification?: boolean;
+      requiresPhotoEvidence?: boolean;
+      checklistSteps?: string[];
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-cln-tpl',
+      template: this.cleaning.createTemplate(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/cleaning/schedule/generate')
+  generateCleaningSchedule(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      date: string;
+      availableStaff?: Array<{ userId: string; fullName: string }>;
+      absentUserIds?: string[];
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-cln-gen',
+      ...this.cleaning.generateSchedule(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/cleaning/tasks/:taskId/:action')
+  transitionCleaningTask(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('taskId') taskId: string,
+    @Param('action') action: 'start' | 'complete' | 'approve' | 'reject',
+    @Body() body: { evidenceNote?: string; evidencePhotoUrl?: string; rejectionReason?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    if (action === 'approve' || action === 'reject') {
+      const canSupervise =
+        session.role === 'owner' ||
+        session.role === 'manager' ||
+        session.operationalProfile?.allowedActions.includes('limpieza.supervisar');
+      if (!canSupervise) {
+        throw new ForbiddenException('Solo un supervisor o gerente puede aprobar o devolver tareas.');
+      }
+    }
+    return {
+      requestId: req.requestId ?? 'req-cln-act',
+      task: this.cleaning.transitionTask(session, branchId, taskId, action, body),
+    };
+  }
+
+  @Post('branches/:branchId/cleaning/tables/:tableId/trigger')
+  triggerTableCleaningEndpoint(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('tableId') tableId: string,
+    @Body() body: { tableNumber?: number },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-cln-tbl',
+      task: this.cleaning.triggerTableCleaning(
+        session.organization.id,
+        branchId,
+        tableId,
+        body?.tableNumber ?? 1,
+        this.toActor(session),
+      ),
+    };
   }
 
   // ── Infraestructura real PostgreSQL 16 + Redis 7 ─────────────────────────

@@ -72,6 +72,11 @@ import type {
   ExternalDeliveryConnectorState,
   CfdiVaultOverviewResponse,
   CfdiVaultRecord,
+  CleaningBranchSettings,
+  CleaningComplianceReport,
+  CleaningTask,
+  CleaningTaskType,
+  CleaningTemplate,
   CreditNoteRecord,
   SatDownloadBatchRequest,
   SatDownloadConnectorConfig,
@@ -707,6 +712,75 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify(payload),
       },
+    );
+  },
+
+  getCleaningOverview(branchId: string, date?: string) {
+    const qs = date ? `?date=${encodeURIComponent(date)}` : '';
+    return apiFetch<{
+      requestId: string;
+      branchId: string;
+      date: string;
+      settings: CleaningBranchSettings;
+      templates: CleaningTemplate[];
+      tasks: CleaningTask[];
+      report: CleaningComplianceReport;
+    }>(`/branches/${encodeURIComponent(branchId)}/cleaning/overview${qs}`);
+  },
+
+  updateCleaningSettings(
+    branchId: string,
+    payload: { autoCleanOnTableFree?: boolean; tableCleanToleranceMinutes?: number },
+  ) {
+    return apiFetch<{ requestId: string; settings: CleaningBranchSettings }>(
+      `/branches/${encodeURIComponent(branchId)}/cleaning/settings`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  createCleaningTemplate(
+    branchId: string,
+    payload: {
+      name: string;
+      areaName: string;
+      taskType: CleaningTaskType;
+      intervalMinutes?: number | null;
+      shiftStartTime?: string;
+      shiftEndTime?: string;
+      estimatedDurationMinutes?: number;
+      toleranceMinutes?: number;
+      requiresVerification?: boolean;
+      requiresPhotoEvidence?: boolean;
+      checklistSteps?: string[];
+    },
+  ) {
+    return apiFetch<{ requestId: string; template: CleaningTemplate }>(
+      `/branches/${encodeURIComponent(branchId)}/cleaning/templates`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  generateCleaningSchedule(branchId: string, payload: { date: string; absentUserIds?: string[] }) {
+    return apiFetch<{
+      requestId: string;
+      created: CleaningTask[];
+      skippedDuplicates: number;
+      allForDate: CleaningTask[];
+    }>(`/branches/${encodeURIComponent(branchId)}/cleaning/schedule/generate`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  transitionCleaningTask(
+    branchId: string,
+    taskId: string,
+    action: 'start' | 'complete' | 'approve' | 'reject',
+    payload?: { evidenceNote?: string; evidencePhotoUrl?: string; rejectionReason?: string },
+  ) {
+    return apiFetch<{ requestId: string; task: CleaningTask }>(
+      `/branches/${encodeURIComponent(branchId)}/cleaning/tasks/${encodeURIComponent(taskId)}/${action}`,
+      { method: 'POST', body: JSON.stringify(payload ?? {}) },
     );
   },
 
