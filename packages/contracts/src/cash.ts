@@ -83,13 +83,17 @@ export interface CashPostCloseAdjustment {
 }
 
 export interface CashSessionTotals {
-  /** Ventas netas cobradas (EXCLUYE propinas voluntarias) */
-  netSalesCents: number;
-  /** Propinas voluntarias acumuladas aparte */
-  tipsCents: number;
-  /** Propinas recibidas en efectivo: están físicamente en el cajón hasta que se retiran */
-  cashTipsCents: number;
-  cashPaymentsCents: number;
+  /**
+   * Ventas netas cobradas (EXCLUYE propinas voluntarias).
+   * null en caja abierta para quien no ve finanzas: con esto se deduce el efectivo esperado.
+   */
+  netSalesCents: number | null;
+  /** Propinas voluntarias acumuladas aparte (null: misma regla) */
+  tipsCents: number | null;
+  /** Propinas en efectivo: están en el cajón hasta que se retiran (null: misma regla) */
+  cashTipsCents: number | null;
+  /** null: misma regla */
+  cashPaymentsCents: number | null;
   externalCardPaymentsCents: number;
   transferPaymentsCents: number;
   ingresosCents: number;

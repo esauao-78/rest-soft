@@ -301,4 +301,47 @@ describe('Dinero en caja: cobros, descuentos, propinas y mesas', () => {
     normalize();
     expect(JSON.stringify(db().ordersByBranch)).toBe(once);
   });
+
+  it('el reembolso quita los puntos en proporción, sin repetir ni dejar saldo negativo', async () => {
+    const org = 'org-brisa';
+    db().loyaltyConfigByOrg[org] = {
+      ...db().loyaltyConfigByOrg[org]!,
+      enabled: true,
+      pesosPerPoint: 1,
+    };
+    const customer = db().customersByOrg[org]![0]!;
+    customer.pointsBalance = 0;
+    const order = await newOrder(2);
+    const total = SODA * 2;
+    const paid = await pay(order.id, [cashLine(total)], { customerId: customer.id }).expect(201);
+    const earned = total / 100;
+    expect(paid.body.pointsEarned).toBe(earned);
+
+    const half = await refund(order.id, SODA).expect(201);
+    expect(half.body.pointsReversed).toBe(earned / 2);
+    expect(customer.pointsBalance).toBe(earned / 2);
+
+    // El cliente ya canjeó casi todo lo que le quedaba
+    customer.pointsBalance = 3;
+    const rest = await refund(order.id, SODA).expect(201);
+    expect(rest.body.pointsReversed).toBe(3);
+    expect(customer.pointsBalance).toBe(0);
+    const reversals = db().loyaltyLedgerByOrg[org]!.filter(
+      (e) => e.type === 'reversion_reembolso' && e.eventKey.includes(order.id),
+    );
+    expect(reversals.map((e) => e.pointsDelta)).toEqual([-3, -earned / 2]);
+  });
+
+  it('descartar un borrador no repite folios', async () => {
+    const floor = await getFloor();
+    await saveFloor(floor, { status: 'ocupada', guests: 2, orderItems: [soda()] });
+    const draft = tableOrders().find((o) => o.elaborationStatus === 'borrador')!;
+    const later = await newOrder(1, null);
+    expect(later.folio).not.toBe(draft.folio);
+    await saveFloor(await getFloor(), { orderItems: [] });
+    expect(stored(draft.id)).toBeUndefined();
+    await newOrder(1, null);
+    const folios = db().ordersByBranch[BRANCH_ID]!.map((o) => o.folio);
+    expect(new Set(folios).size).toBe(folios.length);
+  });
 });

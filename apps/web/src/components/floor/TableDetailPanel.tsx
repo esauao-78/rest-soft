@@ -30,6 +30,7 @@ import {
   type DemoPromotion,
   type DiningTable,
   type ProductCatalogItem,
+  promotionRequiresManager,
 } from '@mesa-norte/contracts';
 import { TABLE_STATUS_META } from './status-meta';
 
@@ -1142,6 +1143,7 @@ export function TableDetailPanel({
                           </div>
                           <button
                             type="button"
+                            disabled={!canApplyManualDiscount && promotionRequiresManager(promo)}
                             onClick={() => {
                               const err = onApplyBenefit(table.id, {
                                 type: 'promocion',
@@ -1154,9 +1156,11 @@ export function TableDetailPanel({
                               if (err) setBenefitError(err);
                               else setShowBenefitPanel(false);
                             }}
-                            className="min-h-[36px] shrink-0 rounded-lg bg-[#BD400D] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#9F350A]"
+                            className="min-h-[36px] shrink-0 rounded-lg bg-[#BD400D] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#9F350A] disabled:bg-[#DFE5E8] disabled:text-[#48606A]"
                           >
-                            Aplicar
+                            {!canApplyManualDiscount && promotionRequiresManager(promo)
+                              ? 'En caja, con PIN'
+                              : 'Aplicar'}
                           </button>
                         </li>
                       ))}

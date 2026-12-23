@@ -1060,6 +1060,7 @@ export const apiClient = {
     return apiFetch<{
       requestId: string;
       refund: OrderRefundEntry;
+      pointsReversed: number;
       ticket: SaleTicketView;
     }>(
       `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/refunds`,

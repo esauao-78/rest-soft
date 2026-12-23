@@ -53,6 +53,10 @@ interface LastSale {
   pointsEarned: number;
 }
 
+/** En caja abierta el servidor oculta a quien cobra las cifras que delatan el efectivo esperado */
+const liveAmount = (cents: number | null) =>
+  cents === null ? 'Oculto hasta cierre' : formatMxn(cents);
+
 export default function CajaVentasPage() {
   const [session, setSession] = useState<SessionContext | null>(null);
   const [branchId, setBranchId] = useState<string | null>(null);
@@ -403,7 +407,9 @@ export default function CajaVentasPage() {
       setLastSale(null);
       await loadAll(branchId);
       setNotice(
-        `Reembolso de ${formatMxn(res.refund.amountCents)} registrado en ${activeTicket.folio}.`,
+        `Reembolso de ${formatMxn(res.refund.amountCents)} registrado en ${activeTicket.folio}.${
+          res.pointsReversed > 0 ? ` Se restaron ${res.pointsReversed} puntos al cliente.` : ''
+        }`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar el reembolso.');
@@ -1037,15 +1043,15 @@ export default function CajaVentasPage() {
                       <div>
                         <div className="text-[#48606A]">Ventas netas</div>
                         <div className="font-mono text-sm font-extrabold text-[#162A32]">
-                          {formatMxn(s.totals.netSalesCents)}
+                          {liveAmount(s.totals.netSalesCents)}
                         </div>
                       </div>
                       <div>
                         <div className="text-[#48606A]">Propinas (aparte)</div>
                         <div className="font-mono text-sm font-extrabold text-[#103D40]">
-                          {formatMxn(s.totals.tipsCents)}
+                          {liveAmount(s.totals.tipsCents)}
                         </div>
-                        {s.totals.cashTipsCents > 0 && (
+                        {!!s.totals.cashTipsCents && (
                           <div className="text-[11px] text-[#48606A]">
                             En efectivo, dentro del cajón: {formatMxn(s.totals.cashTipsCents)}
                           </div>
@@ -1065,7 +1071,7 @@ export default function CajaVentasPage() {
                       </div>
                     </div>
 
-                    {s.totals.cashTipsCents > 0 && (
+                    {s.totals.cashTipsCents !== 0 && (
                       <p className="text-xs text-[#48606A]">
                         El arqueo cuenta las propinas en efectivo. Si ya las entregaste al personal,
                         regístralas como retiro antes de cerrar.
@@ -1227,15 +1233,15 @@ export default function CajaVentasPage() {
                       <div className="rounded-lg bg-[#F6F7F9] p-2.5">
                         <div className="text-[#48606A]">Ventas netas</div>
                         <div className="font-mono text-sm font-extrabold text-[#103D40]">
-                          {formatMxn(s.totals.netSalesCents)}
+                          {formatMxn(s.totals.netSalesCents ?? 0)}
                         </div>
                       </div>
                       <div className="rounded-lg bg-[#F6F7F9] p-2.5">
                         <div className="text-[#48606A]">Propinas (aparte)</div>
                         <div className="font-mono text-sm font-extrabold">
-                          {formatMxn(s.totals.tipsCents)}
+                          {formatMxn(s.totals.tipsCents ?? 0)}
                         </div>
-                        {s.totals.cashTipsCents > 0 && (
+                        {!!s.totals.cashTipsCents && (
                           <div className="text-[11px] text-[#48606A]">
                             En efectivo: {formatMxn(s.totals.cashTipsCents)}
                           </div>

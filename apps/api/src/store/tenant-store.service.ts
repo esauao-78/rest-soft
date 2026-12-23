@@ -25,6 +25,7 @@ import {
   getProductPriceRangeCents,
   isOrderSettled,
   isPromotionActiveOnDate,
+  promotionRequiresManager,
   type AppliedBenefit,
   type DiningTable,
   type OperationalActionKey,
@@ -457,7 +458,9 @@ export class TenantStoreService {
     let tables = this.sanitizeFloorTables(organizationId, branch.id, floor.tables);
     if (!canDiscount) {
       const configured = [
-        ...(current?.promotions ?? []).filter((promo) => isPromotionActiveOnDate(promo)),
+        ...(current?.promotions ?? []).filter(
+          (promo) => isPromotionActiveOnDate(promo) && !promotionRequiresManager(promo),
+        ),
         ...(current?.coupons ?? []),
       ];
       // Un descuento manual sin permiso no se guarda: la mesa conserva el que tenía
@@ -670,6 +673,22 @@ export class TenantStoreService {
     });
   }
 
+  /** Sigue al folio más alto: contar pedidos repetía folios al descartarse un borrador. */
+  nextOrderFolio(organizationId: string, branchId: string): string {
+    const prefix =
+      this.findOrganizationById(organizationId)
+        ?.name.split(' ')
+        .map((w) => w[0])
+        .join('')
+        .toUpperCase()
+        .slice(0, 2) || 'RE';
+    const last = (this.db.ordersByBranch[branchId] ?? []).reduce(
+      (max, order) => Math.max(max, Number(/(\d+)$/.exec(order.folio)?.[1] ?? 0)),
+      0,
+    );
+    return `${prefix}-${String(last + 1).padStart(4, '0')}`;
+  }
+
   private syncFloorOrdersToPersisted(
     organizationId: string,
     branchId: string,
@@ -678,14 +697,6 @@ export class TenantStoreService {
     previousTables: readonly DiningTable[],
   ): void {
     const orders = this.db.ordersByBranch[branchId] ?? [];
-    const org = this.findOrganizationById(organizationId);
-    const prefix =
-      org?.name
-        .split(' ')
-        .map((w) => w[0])
-        .join('')
-        .toUpperCase()
-        .slice(0, 2) || 'MN';
     const now = new Date().toISOString();
 
     for (const table of floor.tables) {
@@ -721,10 +732,9 @@ export class TenantStoreService {
       }
 
       if (!existing) {
-        const nextSeq = orders.length + 1;
         const newOrder: PersistedOrder = {
           id: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-          folio: `${prefix}-${String(nextSeq).padStart(4, '0')}`,
+          folio: this.nextOrderFolio(organizationId, branchId),
           organizationId,
           branchId,
           channel: 'mesa',

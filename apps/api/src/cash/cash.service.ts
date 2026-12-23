@@ -22,6 +22,7 @@ import {
   type CashSession,
   type CashSessionTotals,
   type CashSessionView,
+  type LoyaltyPointEntry,
   type MembershipRole,
   type OrderPaymentEntry,
   type OrderRefundEntry,
@@ -137,6 +138,7 @@ export class CashService {
     branchId: string,
     session: CashSession,
     revealExpectedCash: boolean,
+    revealCashDetail = true,
   ): { totals: CashSessionTotals; actualExpectedCashCents: number } {
     const db = this.store.getRawDatabase();
     const payments = (db.paymentsByBranch[branchId] ?? []).filter(
@@ -198,10 +200,10 @@ export class CashService {
     return {
       actualExpectedCashCents,
       totals: {
-        netSalesCents,
-        tipsCents,
-        cashTipsCents,
-        cashPaymentsCents,
+        netSalesCents: revealCashDetail ? netSalesCents : null,
+        tipsCents: revealCashDetail ? tipsCents : null,
+        cashTipsCents: revealCashDetail ? cashTipsCents : null,
+        cashPaymentsCents: revealCashDetail ? cashPaymentsCents : null,
         externalCardPaymentsCents,
         transferPaymentsCents,
         ingresosCents,
@@ -214,9 +216,19 @@ export class CashService {
     };
   }
 
-  private toSessionView(branchId: string, session: CashSession): CashSessionView {
+  /** `canSeeLiveCash`: sin él, una caja abierta no muestra cifras que delaten el efectivo esperado. */
+  private toSessionView(
+    branchId: string,
+    session: CashSession,
+    canSeeLiveCash = false,
+  ): CashSessionView {
     const reveal = session.status === 'cerrada';
-    const { totals } = this.computeSessionTotals(branchId, session, reveal);
+    const { totals } = this.computeSessionTotals(
+      branchId,
+      session,
+      reveal,
+      reveal || canSeeLiveCash,
+    );
     return {
       ...session,
       expectedCashCents: reveal ? session.expectedCashCents : null,
@@ -234,7 +246,7 @@ export class CashService {
     }
   }
 
-  listCashState(organizationId: string, branchId: string) {
+  listCashState(organizationId: string, branchId: string, canSeeLiveCash: boolean) {
     const branch = this.store.findBranchScoped(organizationId, branchId);
     if (!branch) throw new NotFoundException('Sucursal no encontrada en tu empresa.');
 
@@ -242,16 +254,23 @@ export class CashService {
     const config = this.store.getBranchConfig(organizationId, branchId);
     const sessions = (db.cashSessionsByBranch[branchId] ?? [])
       .filter((s) => s.organizationId === organizationId)
-      .map((s) => this.toSessionView(branchId, s));
+      .map((s) => this.toSessionView(branchId, s, canSeeLiveCash));
 
     const openSessions = sessions.filter((s) => s.status === 'abierta');
     const closedSessions = sessions.filter((s) => s.status === 'cerrada');
-    const payments = (db.paymentsByBranch[branchId] ?? []).filter(
-      (p) => p.organizationId === organizationId,
+    // Para cobrar solo hacen falta los pagos de cuentas pendientes; la lista completa
+    // permitiría sumar el efectivo del turno antes del conteo.
+    const openSessionIds = new Set(openSessions.map((s) => s.id));
+    const pendingOrderIds = new Set(
+      (db.ordersByBranch[branchId] ?? []).filter((o) => !isOrderSettled(o)).map((o) => o.id),
     );
-    const refunds = (db.refundsByBranch[branchId] ?? []).filter(
-      (r) => r.organizationId === organizationId,
-    );
+    const isVisible = (entry: { organizationId: string; orderId: string; cashSessionId: string }) =>
+      entry.organizationId === organizationId &&
+      (canSeeLiveCash ||
+        !openSessionIds.has(entry.cashSessionId) ||
+        pendingOrderIds.has(entry.orderId));
+    const payments = (db.paymentsByBranch[branchId] ?? []).filter(isVisible);
+    const refunds = (db.refundsByBranch[branchId] ?? []).filter(isVisible);
 
     return {
       branchId,
@@ -775,7 +794,7 @@ export class CashService {
     input: RefundOrderInput,
     actor: { userId: string; fullName: string; authorizedBy: string },
     idempotencyKey?: string,
-  ): { refund: OrderRefundEntry; ticket: SaleTicketView } {
+  ): { refund: OrderRefundEntry; pointsReversed: number; ticket: SaleTicketView } {
     return this.executeIdempotent(
       organizationId,
       `cash.refund.${branchId}.${orderId}`,
@@ -853,6 +872,12 @@ export class CashService {
         }
         order.version += 1;
         order.updatedAt = refund.createdAt;
+        const pointsReversed = this.reverseLoyaltyPoints(
+          order,
+          refund,
+          alreadyRefundedCents + amountCents,
+          paidCents,
+        );
 
         this.store.persistAndAudit({
           organizationId,
@@ -862,15 +887,69 @@ export class CashService {
           action: 'cash.order_refunded',
           targetType: 'order',
           targetId: order.id,
-          reason: `Reembolso ${input.method} de $${(amountCents / 100).toFixed(2)} en ${order.folio}: ${reason}${actor.authorizedBy !== actor.fullName ? ` · Autorizó: ${actor.authorizedBy}` : ''}`,
+          reason: `Reembolso ${input.method} de $${(amountCents / 100).toFixed(2)} en ${order.folio}: ${reason}${pointsReversed > 0 ? ` · -${pointsReversed} pts` : ''}${actor.authorizedBy !== actor.fullName ? ` · Autorizó: ${actor.authorizedBy}` : ''}`,
         });
 
         return {
           refund,
+          pointsReversed,
           ticket: this.getOrderTicket(organizationId, branchId, order.id),
         };
       },
     );
+  }
+
+  /**
+   * Quita los puntos que dio la venta en proporción a lo reembolsado (todos si fue total).
+   * El saldo del cliente nunca baja de cero aunque ya los haya canjeado.
+   */
+  private reverseLoyaltyPoints(
+    order: PersistedOrder,
+    refund: OrderRefundEntry,
+    refundedCents: number,
+    paidCents: number,
+  ): number {
+    const db = this.store.getRawDatabase();
+    const { organizationId } = order;
+    const ledger = db.loyaltyLedgerByOrg[organizationId] ?? [];
+    const reversalPrefix = `refund-pts-${order.id}-`;
+    const earned = new Map<string, number>();
+    const reversed = new Map<string, number>();
+    for (const entry of ledger) {
+      if (
+        entry.eventKey === `store-pts-${order.id}` ||
+        entry.eventKey.startsWith(`cash-pts-${order.id}-`)
+      ) {
+        earned.set(entry.customerId, (earned.get(entry.customerId) ?? 0) + entry.pointsDelta);
+      } else if (entry.eventKey.startsWith(reversalPrefix)) {
+        reversed.set(entry.customerId, (reversed.get(entry.customerId) ?? 0) - entry.pointsDelta);
+      }
+    }
+
+    let total = 0;
+    const entries: LoyaltyPointEntry[] = [];
+    for (const [customerId, points] of earned) {
+      const customer = (db.customersByOrg[organizationId] ?? []).find((c) => c.id === customerId);
+      if (!customer) continue;
+      const target = Math.ceil((points * Math.min(refundedCents, paidCents)) / paidCents);
+      const delta = Math.min(customer.pointsBalance, target - (reversed.get(customerId) ?? 0));
+      if (delta <= 0) continue;
+      customer.pointsBalance -= delta;
+      customer.updatedAt = refund.createdAt;
+      total += delta;
+      entries.push({
+        id: `loy-${crypto.randomUUID()}`,
+        organizationId,
+        customerId,
+        type: 'reversion_reembolso',
+        pointsDelta: -delta,
+        reference: `Reembolso ${order.folio} ($${(refund.amountCents / 100).toFixed(2)})`,
+        eventKey: `${reversalPrefix}${refund.id}-${customerId}`,
+        createdAt: refund.createdAt,
+      });
+    }
+    if (entries.length > 0) db.loyaltyLedgerByOrg[organizationId] = [...entries, ...ledger];
+    return total;
   }
 
   closeSessionBlind(

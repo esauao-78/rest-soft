@@ -351,7 +351,7 @@ const DEFAULT_COUPONS: DemoCoupon[] = [
 
 const DEFAULT_PROMOTIONS: DemoPromotion[] = [
   { id: 'promo-hora-feliz', label: 'Hora Feliz (-15%)', description: '15% vespertino.', percent: 15 },
-  { id: 'promo-cumpleanero', label: 'Cortesía Cumpleañero (-$100)', description: '$100.00 de cortesía.', fixedCents: 10000 },
+  { id: 'promo-cumpleanero', label: 'Cortesía Cumpleañero (-$100)', description: '$100.00 de cortesía.', fixedCents: 10000, requiresManager: true },
 ];
 
 const SEED_TS = '2026-12-16T23:30:00.000Z';

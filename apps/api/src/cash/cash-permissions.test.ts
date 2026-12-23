@@ -230,4 +230,84 @@ describe('Permisos de caja y PIN de gerencia', () => {
     const byManager = (await put(manager)).body as { floor: FloorState };
     expect(read(byManager).appliedBenefit?.percent).toBe(99);
   });
+
+  it('el cajero no recibe cifras que delaten el efectivo esperado; el dueño sí', async () => {
+    setRole('cashier');
+    const cash = await openCash(employee);
+    await pay(employee, cash, 0).expect(201);
+    const state = async (token: string) =>
+      (
+        await request(app.getHttpServer())
+          .get(`${BRANCH}/cash`)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200)
+      ).body;
+    const hidden = {
+      netSalesCents: null,
+      tipsCents: null,
+      cashTipsCents: null,
+      cashPaymentsCents: null,
+      expectedCashCents: null,
+    };
+    const seen = await state(employee);
+    expect(seen.openSessions[0].totals).toMatchObject(hidden);
+    expect(seen.payments.some((p: { cashSessionId: string }) => p.cashSessionId === cash)).toBe(false);
+    const moved = await post(employee, `/cash/sessions/${cash}/movements`, {
+      type: 'retiro',
+      amountCents: 100,
+      reason: 'Hielo',
+    }).expect(201);
+    expect(moved.body.session.totals).toMatchObject(hidden);
+
+    const full = await state(owner);
+    expect(full.openSessions[0].totals.netSalesCents).toBe(subtotal());
+    expect(full.payments.some((p: { cashSessionId: string }) => p.cashSessionId === cash)).toBe(true);
+
+    const closed = await post(employee, `/cash/sessions/${cash}/close`, {
+      declaredCashCents: 100000 + subtotal() - 100,
+    }).expect(201);
+    expect(closed.body.session.differenceCents).toBe(0);
+    expect(closed.body.session.totals.netSalesCents).toBe(subtotal());
+  });
+
+  it('un pago parcial sigue visible para que el cajero cobre el resto', async () => {
+    setRole('cashier');
+    const cash = await openCash(employee);
+    await post(employee, `/orders/${ORDER_ID}/payments`, {
+      cashSessionId: cash,
+      payments: [{ method: 'efectivo', amountAppliedCents: 1000 }],
+    }).expect(201);
+    const res = await request(app.getHttpServer())
+      .get(`${BRANCH}/cash`)
+      .set('Authorization', `Bearer ${employee}`)
+      .expect(200);
+    expect(res.body.payments).toEqual(
+      expect.arrayContaining([expect.objectContaining({ orderId: ORDER_ID, amountAppliedCents: 1000 })]),
+    );
+  });
+
+  it('una cortesía pide PIN en caja y el mesero no puede dejarla puesta en la mesa', async () => {
+    const floor = store.getRawDatabase().floorsByBranch['branch-brisa-centro']!;
+    // Guardada antes de existir la marca: también debe pedir gerente
+    floor.promotions = [
+      { id: 'promo-cumpleanero', label: 'Cortesía', description: '', fixedCents: 10000 },
+    ];
+    const sent = structuredClone(floor);
+    const table = sent.tables.find((t) => t.status === 'ocupada')!;
+    table.appliedBenefit = { type: 'promocion', label: 'Cortesía', fixedCents: 10000 };
+    table.discountCents = 10000;
+    await request(app.getHttpServer())
+      .put(`${BRANCH}/floor`)
+      .set('Authorization', `Bearer ${employee}`)
+      .send({ floor: sent })
+      .expect(200);
+    const saved = store.getRawDatabase().floorsByBranch['branch-brisa-centro']!;
+    expect(saved.tables.find((t) => t.id === table.id)!.discountCents).toBe(0);
+
+    setRole('cashier');
+    const cash = await openCash(employee);
+    await setPin('roberto@brisadelpuerto.mx', MANAGER_PIN).expect(200);
+    await pay(employee, cash, 10000).expect(403);
+    await pay(employee, cash, 10000, { managerPin: MANAGER_PIN }).expect(201);
+  });
 });

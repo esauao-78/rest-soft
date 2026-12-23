@@ -288,7 +288,6 @@ export class OrdersService {
         }
 
         const existingList = db.ordersByBranch[branchId] ?? [];
-        const folioNum = String(existingList.length + 1).padStart(4, '0');
         const now = new Date().toISOString();
 
         const frozenItems = this.resolveFrozenLineItems(
@@ -300,7 +299,7 @@ export class OrdersService {
 
         const order: PersistedOrder = {
           id: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-          folio: `MN-${folioNum}`,
+          folio: this.store.nextOrderFolio(organizationId, branchId),
           organizationId,
           branchId,
           channel: input.channel,

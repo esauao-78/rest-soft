@@ -94,8 +94,15 @@ export interface DemoPromotion {
   endDate?: string;
   /** true = sugerir/aplicar automáticamente en Caja cuando esté vigente */
   autoApply?: boolean;
+  /** true = la caja necesita el PIN de un gerente para aplicarla (cortesías) */
+  requiresManager?: boolean;
   /** Subcategorías participantes (ej. ['Naturales', 'Empanizados']); vacío = todas las elegibles */
   applicableSubcategories?: string[];
+}
+
+/** La cortesía de cumpleaños de fábrica pide gerente aunque se haya guardado sin la marca. */
+export function promotionRequiresManager(promo: DemoPromotion): boolean {
+  return promo.requiresManager ?? promo.id === 'promo-cumpleanero';
 }
 
 /**
@@ -292,7 +299,7 @@ export function calculateDiscountCents(
 
 /**
  * Descuento máximo que la caja puede aplicar sin autorización: la mejor promoción
- * vigente configurada o el descuento automático del cliente (no se acumulan).
+ * vigente que no pide gerente o el descuento automático del cliente (no se acumulan).
  */
 export function calculatePolicyDiscountCents(input: {
   orderItems: OrderItem[];
@@ -303,7 +310,9 @@ export function calculatePolicyDiscountCents(input: {
   const subtotal = calculateSubtotalCents(input.orderItems);
   const customerPct = Math.min(100, Math.max(0, input.customerAutoDiscountPercent ?? 0));
   const promoDiscounts = input.promotions
-    .filter((promo) => isPromotionActiveOnDate(promo, input.now))
+    .filter(
+      (promo) => isPromotionActiveOnDate(promo, input.now) && !promotionRequiresManager(promo),
+    )
     .map((promo) =>
       calculateDiscountCents({
         orderItems: input.orderItems,

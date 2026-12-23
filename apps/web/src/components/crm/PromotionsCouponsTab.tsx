@@ -9,6 +9,7 @@ import {
   type DemoPromotion,
   type FloorState,
   type PromotionScheduleMode,
+  promotionRequiresManager,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
 import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
@@ -65,6 +66,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
   const [promoStartDate, setPromoStartDate] = useState('');
   const [promoEndDate, setPromoEndDate] = useState('');
   const [promoAutoApply, setPromoAutoApply] = useState(true);
+  const [promoRequiresManager, setPromoRequiresManager] = useState(false);
   const [promoSubcategories, setPromoSubcategories] = useState('');
 
   // Cupón
@@ -173,7 +175,8 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
         repeatWeekly: promoScheduleMode === 'weekly' ? promoRepeatWeekly : undefined,
         startDate: promoStartDate || undefined,
         endDate: promoEndDate || undefined,
-        autoApply: promoAutoApply,
+        autoApply: promoAutoApply && !promoRequiresManager,
+        requiresManager: promoRequiresManager,
         applicableSubcategories: promoSubcategories
           .split(',')
           .map((s) => s.trim())
@@ -199,7 +202,8 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
         repeatWeekly: promoScheduleMode === 'weekly' ? promoRepeatWeekly : undefined,
         startDate: promoStartDate || undefined,
         endDate: promoEndDate || undefined,
-        autoApply: promoAutoApply,
+        autoApply: promoAutoApply && !promoRequiresManager,
+        requiresManager: promoRequiresManager,
         applicableSubcategories: promoSubcategories
           .split(',')
           .map((s) => s.trim())
@@ -218,6 +222,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
     setPromoStartDate('');
     setPromoEndDate('');
     setPromoSubcategories('');
+    setPromoRequiresManager(false);
   };
 
   const handleSaveCoupon = async (e: React.FormEvent) => {
@@ -472,10 +477,19 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
               <label className="inline-flex cursor-pointer items-center gap-1.5 pt-1 text-[11px] font-semibold text-[#103D40]">
                 <input
                   type="checkbox"
-                  checked={promoAutoApply}
+                  checked={promoAutoApply && !promoRequiresManager}
+                  disabled={promoRequiresManager}
                   onChange={(e) => setPromoAutoApply(e.target.checked)}
                 />
                 Aplicar automáticamente en Caja cuando esté vigente
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5 pt-1 text-[11px] font-semibold text-[#103D40]">
+                <input
+                  type="checkbox"
+                  checked={promoRequiresManager}
+                  onChange={(e) => setPromoRequiresManager(e.target.checked)}
+                />
+                Pedir PIN de gerente en Caja (cortesías)
               </label>
             </div>
             <div className="flex gap-2">
@@ -493,6 +507,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
                     setEditingPromoId(null);
                     setPromoLabel('');
                     setPromoDesc('');
+                    setPromoRequiresManager(false);
                   }}
                   className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-3 font-semibold"
                 >
@@ -541,6 +556,11 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
                           Auto en Caja
                         </span>
                       )}
+                      {promotionRequiresManager(p) && (
+                        <span className="rounded-full bg-[#F0F2F4] px-2 py-0.5 font-bold text-[#103D40]">
+                          Pide PIN
+                        </span>
+                      )}
                       {p.applicableSubcategories && p.applicableSubcategories.length > 0 && (
                         <span className="rounded-full bg-blue-50 px-2 py-0.5 font-semibold text-blue-900">
                           Solo: {p.applicableSubcategories.join(', ')}
@@ -576,6 +596,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
                         setPromoStartDate(p.startDate ?? '');
                         setPromoEndDate(p.endDate ?? '');
                         setPromoAutoApply(p.autoApply ?? true);
+                        setPromoRequiresManager(promotionRequiresManager(p));
                         setPromoSubcategories((p.applicableSubcategories ?? []).join(', '));
                       }}
                       className="rounded border border-[#DFE5E8] p-1.5 text-[#103D40]"

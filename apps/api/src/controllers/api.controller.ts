@@ -1371,12 +1371,11 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
-    if (!this.auth.hasOperationalAction(session, 'finanzas.ver')) {
-      this.auth.assertOperationalAction(session, 'caja.cobrar');
-    }
+    const canSeeFinance = this.auth.hasOperationalAction(session, 'finanzas.ver');
+    if (!canSeeFinance) this.auth.assertOperationalAction(session, 'caja.cobrar');
     return {
       requestId: req.requestId ?? 'req-cash-state',
-      ...this.cash.listCashState(session.organization.id, branchId),
+      ...this.cash.listCashState(session.organization.id, branchId, canSeeFinance),
     };
   }
 

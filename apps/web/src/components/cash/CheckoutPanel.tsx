@@ -22,6 +22,7 @@ import {
   calculatePolicyDiscountCents,
   formatMxn,
   isPromotionActiveOnDate,
+  promotionRequiresManager,
   splitAmountEvenlyCents,
   type CatalogProduct,
   type CustomerRecord,
@@ -205,7 +206,7 @@ export function CheckoutPanel({
   const [autoPromo] = useState(() =>
     order.paymentStatus === 'pendiente' && currentDiscountCents === 0
       ? (activePromos
-          .filter(({ promo, cents }) => promo.autoApply && cents > 0)
+          .filter(({ promo, cents }) => promo.autoApply && cents > 0 && !promotionRequiresManager(promo))
           .sort((a, b) => b.cents - a.cents)[0] ?? null)
       : null,
   );
@@ -728,6 +729,7 @@ export function CheckoutPanel({
                       }
                     >
                       {promo.label} · −{formatMxn(cents)}
+                      {!canDiscount && promotionRequiresManager(promo) && ' · PIN de gerente'}
                     </Chip>
                   );
                 })}
