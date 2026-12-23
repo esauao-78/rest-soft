@@ -22,6 +22,13 @@ import type {
   CleaningTask,
   CleaningTemplate,
   CostingBudgetRecord,
+  DeliveryRouteRecord,
+  DeliveryTripRecord,
+  DriverSettlementRecord,
+  LogisticsBranchPolicy,
+  OrderServiceReviewRecord,
+  PushNotificationInboxItem,
+  ServiceRecoveryCaseRecord,
   SatDownloadBatchRequest,
   SatDownloadConnectorConfig,
   BudgetLineRecord,
@@ -288,6 +295,18 @@ export interface PersistedTenantDatabase {
   cleaningSettingsByBranch?: Record<string, CleaningBranchSettings>;
   cleaningTemplatesByBranch?: Record<string, CleaningTemplate[]>;
   cleaningTasksByBranch?: Record<string, CleaningTask[]>;
+  /** Fases 69A–69K · Logística, recepción, GPS, PIN, rutas, liquidación, evaluación y push */
+  logisticsPoliciesByBranch?: Record<string, LogisticsBranchPolicy>;
+  deliveryTripsByBranch?: Record<string, DeliveryTripRecord[]>;
+  deliveryPinSecretsByTripId?: Record<
+    string,
+    { hash: string; plainForClientView: string; consumed: boolean }
+  >;
+  deliveryRoutesByBranch?: Record<string, DeliveryRouteRecord[]>;
+  driverSettlementsByBranch?: Record<string, DriverSettlementRecord[]>;
+  serviceReviewsByBranch?: Record<string, OrderServiceReviewRecord[]>;
+  recoveryCasesByBranch?: Record<string, ServiceRecoveryCaseRecord[]>;
+  notificationInboxByOrg?: Record<string, PushNotificationInboxItem[]>;
   auditLogs: AuditLogEntry[];
 }
 

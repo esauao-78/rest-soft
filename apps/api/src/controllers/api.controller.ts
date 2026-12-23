@@ -51,6 +51,7 @@ import {
   type RefundOrderInput,
 } from '../cash/cash.service';
 import { CleaningService } from '../cleaning/cleaning.service';
+import { DeliveryLogisticsService } from '../delivery/delivery-logistics.service';
 import {
   CommerceService,
   type StorefrontCartItemInput,
@@ -240,6 +241,7 @@ export class ApiController {
     @Inject(KdsService) private readonly kds: KdsService,
     @Inject(CashService) private readonly cash: CashService,
     @Inject(CleaningService) private readonly cleaning: CleaningService,
+    @Inject(DeliveryLogisticsService) private readonly logistics: DeliveryLogisticsService,
     @Inject(PrintingService) private readonly printing: PrintingService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(FinanceService) private readonly finance: FinanceService,
@@ -5479,6 +5481,187 @@ export class ApiController {
         body?.tableNumber ?? 1,
         this.toActor(session),
       ),
+    };
+  }
+
+  // ── Fases 69A–69K · Recepción, Driver GPS, PIN 4 dígitos, Rutas, Liquidación, Evaluación y ETA IA ──
+
+  @Get('branches/:branchId/logistics/overview')
+  getLogisticsOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-log-ov',
+      ...this.logistics.getOverview(session, branchId),
+    };
+  }
+
+  @Patch('branches/:branchId/logistics/policy')
+  updateLogisticsPolicy(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { requireDeliveryPin?: boolean; maxPinAttempts?: number; allowMultiStopRoutes?: boolean; shadowEtaEnabled?: boolean },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    return {
+      requestId: req.requestId ?? 'req-log-pol',
+      policy: this.logistics.updatePolicy(session, branchId, body ?? {}),
+    };
+  }
+
+  @Post('branches/:branchId/logistics/dispatch/:orderId/handover')
+  handoverOrderToDriver(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: { driverUserId: string; driverName: string; forcePinForTest?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-log-handover',
+      ...this.logistics.handoverToDriver(session, branchId, orderId, body),
+    };
+  }
+
+  @Post('branches/:branchId/logistics/trips/:tripId/location')
+  recordTripLocation(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('tripId') tripId: string,
+    @Body() body: { lat: number; lng: number; accuracyMeters?: number; seq: number; measuredAt?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-log-loc',
+      trip: this.logistics.recordDriverLocation(session, branchId, tripId, body),
+    };
+  }
+
+  @Post('branches/:branchId/logistics/trips/:tripId/deliver')
+  confirmTripDelivery(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('tripId') tripId: string,
+    @Body() body: { pin?: string; supervisorOverrideReason?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-log-del',
+      ...this.logistics.confirmDelivery(session, branchId, tripId, body),
+    };
+  }
+
+  @Post('branches/:branchId/logistics/routes')
+  createDeliveryRoute(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { driverUserId: string; driverName: string; tripIds: string[] },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-log-route',
+      route: this.logistics.createMultiStopRoute(session, branchId, body),
+    };
+  }
+
+  @Get('public/logistics/track/:branchId/:orderId')
+  getPublicTripTracking(
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-log-trk',
+      tracking: this.logistics.getClientTripView(branchId, orderId),
+    };
+  }
+
+  @Post('branches/:branchId/logistics/settlements')
+  closeDriverSettlement(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      driverUserId: string;
+      driverName: string;
+      shiftDate: string;
+      openingFundCents: number;
+      cashCollectedCents: number;
+      cardCollectedCents?: number;
+      transferCollectedCents?: number;
+      prepaidOrdersCents?: number;
+      cashRefundsCents?: number;
+      authorizedExpensesCents?: number;
+      priorRemittancesCents?: number;
+      tipsCents?: number;
+      commissionCents?: number;
+      declaredCashCents: number;
+      idempotencyKey: string;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-log-stl',
+      ...this.logistics.closeDriverSettlement(session, branchId, body),
+    };
+  }
+
+  @Post('public/logistics/review/:branchId/:orderId')
+  submitPublicOrderReview(
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body()
+    body: {
+      organizationId: string;
+      orderFolio: string;
+      foodScore: number;
+      presentationScore: number;
+      punctualityScore: number;
+      deliveryScore?: number | null;
+      comment?: string;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-log-rev',
+      ...this.logistics.submitOrderReview(
+        body.organizationId,
+        branchId,
+        orderId,
+        body.orderFolio,
+        body,
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/logistics/eta-shadow')
+  evaluateShadowEta(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      basePrepMinutes: number;
+      estimatedQueueMinutes?: number;
+      estimatedDispatchMinutes?: number;
+      estimatedTransitMinutes?: number;
+      baseIncludesQueue?: boolean;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-log-eta',
+      prediction: this.logistics.evaluateShadowEta(session, branchId, body),
     };
   }
 

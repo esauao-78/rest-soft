@@ -1018,6 +1018,19 @@ export function FloorWorkspace({
                           />
                           {!sidebarCollapsed && <span>Limpieza y rotación</span>}
                         </Link>
+                        <Link
+                          href="/operacion/recepcion"
+                          title="Recepción, despacho, PIN y liquidación de repartidores"
+                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                            sidebarCollapsed ? 'justify-center px-0' : ''
+                          }`}
+                        >
+                          <Truck
+                            className="h-5 w-5 shrink-0 text-[#103D40]"
+                            aria-hidden="true"
+                          />
+                          {!sidebarCollapsed && <span>Recepción y despacho</span>}
+                        </Link>
                       </>
                     )}
                     {canView('tienda') && (

@@ -4980,4 +4980,175 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(201);
     expect(doneMesa.body.task.status).toBe('aprobada');
   });
+
+  it('Fases 69B–69K · Despacho, PIN 0042, privacidad de ruta multi-parada, liquidación $850, evaluación y predicción ETA sombra', async () => {
+    const ownerRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerRes.body.token as string;
+
+    // 1. Activar PIN 4 dígitos y rutas multi-parada
+    await request(app.getHttpServer())
+      .patch('/api/v1/branches/branch-brisa-centro/logistics/policy')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ requireDeliveryPin: true, allowMultiStopRoutes: true })
+      .expect(200);
+
+    // 2. Crear 2 pedidos para ruta multi-parada A -> B
+    const catRes = await request(app.getHttpServer())
+      .get('/api/v1/branches/branch-brisa-centro/catalog')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const prodId = catRes.body.products[0].id as string;
+
+    const ordA = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'domicilio',
+        customer: { name: 'Cliente A', address: 'Calle A 100' },
+        items: [{ productId: prodId, quantity: 1 }],
+        sendRound: true,
+      })
+      .expect(201);
+    const ordB = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'domicilio',
+        customer: { name: 'Cliente B', address: 'Calle B 200' },
+        items: [{ productId: prodId, quantity: 1 }],
+        sendRound: true,
+      })
+      .expect(201);
+
+    // 3. Recepción confirma traspaso físico con PIN 0042 para A y 1122 para B
+    const hoA = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/logistics/dispatch/${ordA.body.order.id}/handover`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ driverUserId: 'driver-1', driverName: 'Mario Reparto', forcePinForTest: '0042' })
+      .expect(201);
+    const hoB = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/logistics/dispatch/${ordB.body.order.id}/handover`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ driverUserId: 'driver-1', driverName: 'Mario Reparto', forcePinForTest: '1122' })
+      .expect(201);
+    expect(hoA.body.clientPinPreview).toBe('0042');
+
+    // 4. Crear ruta multi-parada A -> B y enviar posición GPS en tramo A
+    await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/logistics/routes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        driverUserId: 'driver-1',
+        driverName: 'Mario Reparto',
+        tripIds: [hoA.body.trip.id, hoB.body.trip.id],
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/logistics/trips/${hoA.body.trip.id}/location`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ lat: 23.2494, lng: -106.4111, seq: 1 })
+      .expect(201);
+
+    // Privacidad 69H: Cliente A ve GPS; Cliente B NO ve GPS durante tramo A
+    const trkA = await request(app.getHttpServer())
+      .get(`/api/v1/public/logistics/track/branch-brisa-centro/${ordA.body.order.id}`)
+      .expect(200);
+    expect(trkA.body.tracking.canSeeMap).toBe(true);
+    expect(trkA.body.tracking.location.lat).toBe(23.2494);
+
+    const trkB = await request(app.getHttpServer())
+      .get(`/api/v1/public/logistics/track/branch-brisa-centro/${ordB.body.order.id}`)
+      .expect(200);
+    expect(trkB.body.tracking.canSeeMap).toBe(false);
+    expect(trkB.body.tracking.location).toBeNull();
+
+    // 5. PIN erróneo falla; PIN correcto 0042 confirma entrega, borra GPS y es idempotente
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/logistics/trips/${hoA.body.trip.id}/deliver`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ pin: '9999' })
+      .expect(400);
+
+    const delA = await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/logistics/trips/${hoA.body.trip.id}/deliver`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ pin: '0042' })
+      .expect(201);
+    expect(delA.body.trip.stage).toBe('entregado');
+    expect(delA.body.trip.lastLocation).toBeNull();
+
+    // Posición tardía tras entregar es rechazada (409)
+    await request(app.getHttpServer())
+      .post(`/api/v1/branches/branch-brisa-centro/logistics/trips/${hoA.body.trip.id}/location`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ lat: 23.25, lng: -106.41, seq: 2 })
+      .expect(409);
+
+    // 6. Fase 69I · Liquidación: Fondo $200 + efvo $1,200 - dev $100 - gasto $50 - remesa $400 = $850; entrega $830 -> dif -$20
+    const stl = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/logistics/settlements')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        driverUserId: 'driver-1',
+        driverName: 'Mario Reparto',
+        shiftDate: '2026-12-23',
+        openingFundCents: 20000,
+        cashCollectedCents: 120000,
+        cardCollectedCents: 50000,
+        cashRefundsCents: 10000,
+        authorizedExpensesCents: 5000,
+        priorRemittancesCents: 40000,
+        commissionCents: 8000,
+        declaredCashCents: 83000,
+        idempotencyKey: 'stl-test-69i',
+      })
+      .expect(201);
+    expect(stl.body.settlement.expectedCashCents).toBe(85000);
+    expect(stl.body.settlement.differenceCents).toBe(-2000);
+
+    // 7. Fase 69J · Evaluación comida 5, pres 4, puntualidad 2, reparto 5 -> abre 1 caso de puntualidad
+    const rev1 = await request(app.getHttpServer())
+      .post(`/api/v1/public/logistics/review/branch-brisa-centro/${ordA.body.order.id}`)
+      .send({
+        organizationId: ownerRes.body.session.organization.id,
+        orderFolio: ordA.body.order.folio,
+        foodScore: 5,
+        presentationScore: 4,
+        punctualityScore: 2,
+        deliveryScore: 5,
+      })
+      .expect(201);
+    expect(rev1.body.recoveryCase.stageCause).toBe('puntualidad');
+
+    const revDup = await request(app.getHttpServer())
+      .post(`/api/v1/public/logistics/review/branch-brisa-centro/${ordA.body.order.id}`)
+      .send({
+        organizationId: ownerRes.body.session.organization.id,
+        orderFolio: ordA.body.order.folio,
+        foodScore: 5,
+        presentationScore: 4,
+        punctualityScore: 2,
+        deliveryScore: 5,
+      })
+      .expect(201);
+    expect(revDup.body.duplicateIgnored).toBe(true);
+
+    // 8. Fase 69K · Predicción ETA modo sombra: 15 + 5 + 3 + 12 = 35 min (20 hasta listo)
+    const eta = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/logistics/eta-shadow')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        basePrepMinutes: 15,
+        estimatedQueueMinutes: 5,
+        estimatedDispatchMinutes: 3,
+        estimatedTransitMinutes: 12,
+      })
+      .expect(201);
+    expect(eta.body.prediction.projectedReadyMinutes).toBe(20);
+    expect(eta.body.prediction.projectedDeliveryMinutes).toBe(35);
+  });
 });

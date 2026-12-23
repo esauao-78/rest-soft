@@ -30,6 +30,7 @@ export * from './tax-workpapers';
 export * from './portfolio';
 export * from './v2-modules';
 export * from './cleaning';
+export * from './v4-logistics';
 export * from './v3-accounting-suite';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
