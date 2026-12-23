@@ -182,6 +182,7 @@ import type {
   OrderCustomerInfo,
   OrderInventoryEventAction,
   OrderPaymentEntry,
+  OrderPaymentStatus,
   OrderRefundEntry,
   OrganizationSummary,
   OwnDriverRecord,
@@ -1016,6 +1017,8 @@ export const apiClient = {
         tipCents?: number;
         externalReference?: string | null;
       }>;
+      /** Saldo que vio el cajero, antes de descuentos nuevos; si cambió se rechaza */
+      expectedBalanceCents?: number;
       discountCents?: number;
       appliedBenefit?: AppliedBenefit | null;
       customerId?: string | null;
@@ -1026,7 +1029,7 @@ export const apiClient = {
     return apiFetch<{
       requestId: string;
       orderId: string;
-      paymentStatus: 'pendiente' | 'parcial' | 'pagado';
+      paymentStatus: OrderPaymentStatus;
       balanceDueCents: number;
       changeTotalCents: number;
       createdPayments: OrderPaymentEntry[];

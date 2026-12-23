@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   formatMxn,
+  isOrderSettled,
   type CatalogCategory,
   type CatalogProduct,
   type DiningTable,
@@ -188,7 +189,7 @@ export default function RestiaMeserosPage() {
       orders.find(
         (o) =>
           o.tableId === selectedTable.id &&
-          o.paymentStatus !== 'pagado' &&
+          !isOrderSettled(o) &&
           o.elaborationStatus !== 'cancelado',
       ) ?? null
     );

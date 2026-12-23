@@ -133,7 +133,9 @@ export class FinanceService {
 
     // 1. Ventas netas (ya descontando promociones/descuentos, sin propinas) y Costo Vendido (COGS)
     const paidOrderIds = new Set(
-      orders.filter((o) => o.paymentStatus !== 'pendiente').map((o) => o.id),
+      orders
+        .filter((o) => o.paymentStatus !== 'pendiente' && o.paymentStatus !== 'reembolsado')
+        .map((o) => o.id),
     );
     const grossPaidCents = payments.reduce((sum, p) => sum + p.amountAppliedCents, 0);
     const totalRefundsCents = refunds.reduce((sum, r) => sum + r.amountCents, 0);

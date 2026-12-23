@@ -11,7 +11,9 @@ import {
   evaluateProductSelection,
   resolveProductBasePriceCents,
   splitAmountEvenlyCents,
+  calculatePersistedOrderDiscountCents,
   calculatePersistedOrderTotalCents,
+  isOrderSettled,
   type KitchenTicket,
   type OrderChannel,
   type OrderCustomerInfo,
@@ -164,6 +166,8 @@ export class OrdersService {
         unitPriceCents,
         quantity: req.quantity,
         note: fullNote,
+        subcategory: product.subcategory ?? null,
+        eligibleForPromos: product.eligibleForPromos !== false,
         prepAreaName,
         isDraft: true,
         roundNumber: null,
@@ -181,7 +185,7 @@ export class OrdersService {
     branchId: string,
     order: PersistedOrder,
   ): void {
-    if (order.channel !== 'mesa' || !order.tableId) return;
+    if (order.channel !== 'mesa' || !order.tableId || isOrderSettled(order)) return;
     const db = this.store.getRawDatabase();
     const floor = db.floorsByBranch[branchId];
     if (!floor) return;
@@ -203,7 +207,11 @@ export class OrdersService {
         quantity: i.quantity,
         note: i.note,
         isDraft: i.isDraft,
+        subcategory: i.subcategory ?? null,
+        eligibleForPromos: i.eligibleForPromos !== false,
       }));
+    table.discountCents = order.discountCents;
+    table.appliedBenefit = order.appliedBenefit ?? null;
     table.updatedAt = new Date().toISOString();
     void organizationId;
   }
@@ -255,6 +263,8 @@ export class OrdersService {
 
         let tableId: string | null = null;
         let tableNumber: number | null = null;
+        let tableDiscountCents = 0;
+        let tableBenefit: PersistedOrder['appliedBenefit'] = null;
 
         if (input.channel === 'mesa') {
           if (!input.tableId) {
@@ -267,6 +277,8 @@ export class OrdersService {
           }
           tableId = table.id;
           tableNumber = table.number;
+          tableDiscountCents = table.discountCents ?? 0;
+          tableBenefit = table.appliedBenefit ?? null;
         }
 
         if (input.channel === 'domicilio' && !input.customer?.address?.trim()) {
@@ -311,7 +323,8 @@ export class OrdersService {
           items: frozenItems,
           kitchenTickets: [],
           corrections: [],
-          discountCents: 0,
+          discountCents: tableDiscountCents,
+          appliedBenefit: tableBenefit,
           createdAt: now,
           updatedAt: now,
         };
@@ -388,6 +401,12 @@ export class OrdersService {
         if (input.expectedVersion !== order.version) {
           throw new ConflictException(
             `Conflicto de versión: tu pantalla tenía la versión ${input.expectedVersion}, pero el pedido ya está en la versión ${order.version}. Actualiza para no sobrescribir cambios.`,
+          );
+        }
+
+        if (isOrderSettled(order) && (input.items ?? []).length > 0) {
+          throw new ConflictException(
+            `La cuenta ${order.folio} ya se cobró. Abre un pedido nuevo para agregar productos.`,
           );
         }
 
@@ -498,6 +517,9 @@ export class OrdersService {
     if (order.channel !== 'mesa' || !order.tableId) {
       throw new BadRequestException('Solo se pueden trasladar o unir pedidos de mesa.');
     }
+    if (isOrderSettled(order)) {
+      throw new ConflictException(`La cuenta ${order.folio} ya se cobró; no se puede mover.`);
+    }
     if (input.expectedVersion !== order.version) {
       throw new ConflictException(
         `Conflicto de versión (esperada ${input.expectedVersion}, actual ${order.version}).`,
@@ -560,13 +582,38 @@ export class OrdersService {
     // MODO UNIR MESAS (merge)
     const branchOrders = db.ordersByBranch[branchId] ?? [];
     const targetOrder = branchOrders.find(
-      (o) => o.tableId === targetTable.id && o.paymentStatus !== 'pagado',
+      (o) =>
+        o.id !== order.id &&
+        o.tableId === targetTable.id &&
+        o.elaborationStatus !== 'cancelado' &&
+        !isOrderSettled(o),
     );
     if (!targetOrder) {
       throw new BadRequestException(
         `La Mesa ${targetTable.number} no tiene un pedido activo para unir. Usa «Trasladar».`,
       );
     }
+
+    // Conservar descuentos y pagos parciales de ambas cuentas
+    const sourceDiscountCents = calculatePersistedOrderDiscountCents(order);
+    if (sourceDiscountCents > 0) {
+      targetOrder.discountCents =
+        calculatePersistedOrderDiscountCents(targetOrder) + sourceDiscountCents;
+      targetOrder.appliedBenefit = {
+        type: 'descuento_fijo',
+        label: 'Descuentos de mesas unidas',
+        fixedCents: targetOrder.discountCents,
+      };
+    }
+    const movedEntries = [
+      ...(db.paymentsByBranch[branchId] ?? []),
+      ...(db.refundsByBranch[branchId] ?? []),
+    ].filter((entry) => entry.orderId === order.id);
+    for (const entry of movedEntries) {
+      entry.orderId = targetOrder.id;
+      entry.orderFolio = targetOrder.folio;
+    }
+    if (order.paymentStatus === 'parcial') targetOrder.paymentStatus = 'parcial';
 
     targetOrder.items = [...targetOrder.items, ...order.items];
     targetOrder.guests += order.guests;
@@ -585,6 +632,8 @@ export class OrdersService {
     sourceTable.waiterName = null;
     sourceTable.elapsedMinutes = null;
     sourceTable.orderItems = [];
+    sourceTable.discountCents = 0;
+    sourceTable.appliedBenefit = null;
     sourceTable.updatedAt = now;
 
     this.syncOrderToFloorTable(organizationId, branchId, targetOrder);

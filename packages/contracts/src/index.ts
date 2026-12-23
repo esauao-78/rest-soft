@@ -146,6 +146,8 @@ export interface ProductCatalogItem {
   category: string;
   /** Precio unitario base en centavos MXN enteros */
   priceCents: number;
+  subcategory?: string | null;
+  eligibleForPromos?: boolean;
   description?: string;
   variants?: import('./catalog').ProductVariant[];
   modifierGroups?: import('./catalog').ModifierGroup[];

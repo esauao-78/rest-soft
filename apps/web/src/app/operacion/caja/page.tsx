@@ -27,9 +27,11 @@ import {
   PAYMENT_STATUS_LABELS,
   buildLoyaltyCardCode,
   calculateDiscountCents,
+  calculatePersistedOrderDiscountCents,
   calculatePersistedOrderTotalCents,
   calculatePolicyDiscountCents,
   formatMxn,
+  isOrderSettled,
   isPromotionActiveOnDate,
   sessionHasAction,
   type CashMovementType,
@@ -67,6 +69,11 @@ function pesosToCents(raw: string): number {
 
 function centsToInput(cents: number): string {
   return (cents / 100).toFixed(2);
+}
+
+/** En efectivo el cliente entrega al menos la cuenta más la propina */
+function tenderedFor(amountMxn: string, tipMxn: string): string {
+  return centsToInput(pesosToCents(amountMxn) + pesosToCents(tipMxn));
 }
 
 export default function CajaVentasPage() {
@@ -178,7 +185,7 @@ export default function CajaVentasPage() {
     setSelectedOrderId((prev) =>
       prev && ordersRes.orders.some((o) => o.id === prev)
         ? prev
-        : (ordersRes.orders.find((o) => o.paymentStatus !== 'pagado')?.id ??
+        : (ordersRes.orders.find((o) => !isOrderSettled(o))?.id ??
           ordersRes.orders[0]?.id ??
           null),
     );
@@ -233,6 +240,7 @@ export default function CajaVentasPage() {
 
   const getOrderBalanceCents = useCallback(
     (order: PersistedOrder) => {
+      if (isOrderSettled(order)) return 0;
       const total = calculatePersistedOrderTotalCents(order);
       const paid = payments
         .filter((p) => p.orderId === order.id)
@@ -251,6 +259,34 @@ export default function CajaVentasPage() {
     const extraDisc = pesosToCents(extraDiscountMxn);
     return Math.max(0, baseBalance - extraDisc);
   }, [selectedOrder, getOrderBalanceCents, extraDiscountMxn]);
+
+  // Cortesía del 100% o saldo ya cubierto: se cierra la cuenta sin línea de pago
+  const closesWithoutPayment =
+    !!selectedOrder &&
+    !isOrderSettled(selectedOrder) &&
+    selectedOrderBalanceCents === 0 &&
+    selectedOrder.items.some((i) => i.elaborationStatus !== 'cancelado');
+
+  /** Deja un solo pago por el saldo, conservando método y propina capturados */
+  const resetToSinglePayment = (netCents: number, keepReference = true) => {
+    const first = paymentLines[0];
+    const amountMxn = centsToInput(netCents);
+    const tipMxn = first?.tipMxn ?? '0.00';
+    setPaymentLines(
+      netCents > 0
+        ? [
+            {
+              id: `line-${Date.now()}`,
+              method: first?.method ?? 'efectivo',
+              amountMxn,
+              tenderedMxn: tenderedFor(amountMxn, tipMxn),
+              tipMxn,
+              externalReference: keepReference ? (first?.externalReference ?? '') : '',
+            },
+          ]
+        : [],
+    );
+  };
 
   const activeTodayPromotions = useMemo(
     () => branchPromotions.filter((p) => isPromotionActiveOnDate(p)),
@@ -306,7 +342,7 @@ export default function CajaVentasPage() {
       return false;
     }
     return (
-      selectedOrder.discountCents + extra >
+      calculatePersistedOrderDiscountCents(selectedOrder) + extra >
       calculatePolicyDiscountCents({
         orderItems: toPromoItems(selectedOrder),
         promotions: branchPromotions,
@@ -335,7 +371,11 @@ export default function CajaVentasPage() {
     const bal = getOrderBalanceCents(selectedOrder);
     let autoDiscCents = 0;
     let chosenPromoId: string | null = null;
-    if (selectedOrder.discountCents === 0 && bal > 0) {
+    if (
+      selectedOrder.paymentStatus === 'pendiente' &&
+      calculatePersistedOrderDiscountCents(selectedOrder) === 0 &&
+      bal > 0
+    ) {
       for (const promo of activeTodayPromotions) {
         if (!promo.autoApply) continue;
         const d = computePromoDiscountForOrder(selectedOrder, promo);
@@ -444,20 +484,22 @@ export default function CajaVentasPage() {
     setNotice(null);
     setSubmitting(true);
     try {
-      const idemKey = `pay-${selectedOrder.id}-v${selectedOrder.version}-${Date.now()}`;
+      // Misma clave mientras la cuenta no cambie: reintentar no cobra dos veces
+      const idemKey = `pay-${selectedOrder.id}-v${selectedOrder.version}`;
       const extraDiscCents = pesosToCents(extraDiscountMxn);
       const res = await apiClient.payOrder(
         branchId,
         selectedOrder.id,
         {
           cashSessionId: activeCashSessionId,
+          expectedBalanceCents: getOrderBalanceCents(selectedOrder),
           customerId: selectedCustomerId || null,
           discountCents:
             extraDiscCents > 0
-              ? selectedOrder.discountCents + extraDiscCents
+              ? calculatePersistedOrderDiscountCents(selectedOrder) + extraDiscCents
               : undefined,
           managerPin: discountNeedsPin ? discountPin.trim() || undefined : undefined,
-          payments: paymentLines.map((l) => ({
+          payments: (closesWithoutPayment ? [] : paymentLines).map((l) => ({
             method: l.method,
             amountAppliedCents: pesosToCents(l.amountMxn),
             tenderedCents:
@@ -476,6 +518,9 @@ export default function CajaVentasPage() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar el cobro.');
+      if (err instanceof ApiClientError && err.status === 409) {
+        await loadAll(branchId).catch(() => undefined);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -498,6 +543,7 @@ export default function CajaVentasPage() {
     setError(null);
     setNotice(null);
     setSubmitting(true);
+    const refundVersion = orders.find((o) => o.id === activeTicket.orderId)?.version ?? 0;
     try {
       const res = await apiClient.refundOrder(
         branchId,
@@ -509,7 +555,7 @@ export default function CajaVentasPage() {
           reason: refundReason.trim(),
           managerPin: refundPin.trim() || undefined,
         },
-        `ref-${activeTicket.orderId}-${Date.now()}`,
+        `ref-${activeTicket.orderId}-v${refundVersion}`,
       );
       setActiveTicket(res.ticket);
       setRefundAmountMxn('');
@@ -521,6 +567,13 @@ export default function CajaVentasPage() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar el reembolso.');
+      if (err instanceof ApiClientError && err.status === 409) {
+        await loadAll(branchId).catch(() => undefined);
+        await apiClient
+          .getOrderTicket(branchId, activeTicket.orderId)
+          .then((fresh) => setActiveTicket(fresh.ticket))
+          .catch(() => undefined);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -800,7 +853,7 @@ export default function CajaVentasPage() {
                             </span>
                             <span
                               className={`rounded px-2 py-0.5 text-[10px] font-bold ${
-                                order.paymentStatus === 'pagado'
+                                isOrderSettled(order)
                                   ? 'bg-[#E8F7F0] text-[#0B6640]'
                                   : order.paymentStatus === 'parcial'
                                     ? 'bg-[#EAF2FF] text-[#134B9A]'
@@ -820,7 +873,11 @@ export default function CajaVentasPage() {
                             {formatMxn(total)}
                           </div>
                           <div className="text-[11px] font-semibold text-[#BD400D]">
-                            {balance > 0 ? `Saldo: ${formatMxn(balance)}` : 'Liquidado'}
+                            {balance > 0
+                              ? `Saldo: ${formatMxn(balance)}`
+                              : isOrderSettled(order)
+                                ? PAYMENT_STATUS_LABELS[order.paymentStatus]
+                                : 'Sin saldo'}
                           </div>
                         </div>
                       </div>
@@ -865,7 +922,12 @@ export default function CajaVentasPage() {
                     </button>
                   </div>
 
-                  {selectedOrder.paymentStatus === 'pagado' ? (
+                  {selectedOrder.paymentStatus === 'reembolsado' ? (
+                    <div className="rounded-xl border border-[#F5C26B] bg-[#FFFBEB] p-4 text-sm font-semibold text-[#8C4300]">
+                      Esta cuenta se reembolsó completa y no tiene saldo por cobrar. Si el cliente
+                      vuelve a pagar, crea un pedido nuevo.
+                    </div>
+                  ) : selectedOrder.paymentStatus === 'pagado' ? (
                     <div className="rounded-xl border border-[#9AD8BC] bg-[#E8F7F0] p-4 text-sm font-semibold text-[#0B6640]">
                       Esta cuenta ya está liquidada. El sistema bloquea cualquier cobro duplicado.
                       Pulsa «Ver Ticket / Reembolso» si necesitas consultar el comprobante o emitir
@@ -919,31 +981,13 @@ export default function CajaVentasPage() {
                               );
                               const netCents = Math.max(0, baseBal - discCents);
                               setExtraDiscountMxn(centsToInput(discCents));
-                              setPaymentLines([
-                                {
-                                  id: `line-${Date.now()}`,
-                                  method: paymentLines[0]?.method ?? 'efectivo',
-                                  amountMxn: centsToInput(netCents),
-                                  tenderedMxn: centsToInput(netCents),
-                                  tipMxn: paymentLines[0]?.tipMxn ?? '0.00',
-                                  externalReference: paymentLines[0]?.externalReference ?? '',
-                                },
-                              ]);
+                              resetToSinglePayment(netCents);
                               setNotice(
                                 `Descuento automático del ${cust.autoDiscountPercent}% aplicado por cliente ${cust.name} (-${formatMxn(discCents)}).`,
                               );
                             } else {
                               setExtraDiscountMxn('');
-                              setPaymentLines([
-                                {
-                                  id: `line-${Date.now()}`,
-                                  method: paymentLines[0]?.method ?? 'efectivo',
-                                  amountMxn: centsToInput(baseBal),
-                                  tenderedMxn: centsToInput(baseBal),
-                                  tipMxn: paymentLines[0]?.tipMxn ?? '0.00',
-                                  externalReference: paymentLines[0]?.externalReference ?? '',
-                                },
-                              ]);
+                              resetToSinglePayment(baseBal);
                             }
                           }}
                           className="h-9 w-full rounded-lg border border-[#B5D1FB] bg-white px-2.5 text-xs font-semibold text-[#162A32]"
@@ -1009,16 +1053,7 @@ export default function CajaVentasPage() {
                                 );
                                 const netCents = Math.max(0, baseBal - discCents);
                                 setExtraDiscountMxn(centsToInput(discCents));
-                                setPaymentLines([
-                                  {
-                                    id: `line-${Date.now()}`,
-                                    method: paymentLines[0]?.method ?? 'efectivo',
-                                    amountMxn: centsToInput(netCents),
-                                    tenderedMxn: centsToInput(netCents),
-                                    tipMxn: paymentLines[0]?.tipMxn ?? '0.00',
-                                    externalReference: paymentLines[0]?.externalReference ?? '',
-                                  },
-                                ]);
+                                resetToSinglePayment(netCents);
                               }
                               setNotice(
                                 `Tarjeta QR escaneada: ${match.name} (${buildLoyaltyCardCode(match.id)} · ${match.pointsBalance} pts).`,
@@ -1134,16 +1169,7 @@ export default function CajaVentasPage() {
                                   const baseBal = getOrderBalanceCents(selectedOrder);
                                   setAppliedPromoId(null);
                                   setExtraDiscountMxn('');
-                                  setPaymentLines([
-                                    {
-                                      id: `line-${Date.now()}`,
-                                      method: paymentLines[0]?.method ?? 'efectivo',
-                                      amountMxn: centsToInput(baseBal),
-                                      tenderedMxn: centsToInput(baseBal),
-                                      tipMxn: paymentLines[0]?.tipMxn ?? '0.00',
-                                      externalReference: '',
-                                    },
-                                  ]);
+                                  resetToSinglePayment(baseBal, false);
                                 }}
                                 className="text-[11px] font-bold text-[#103D40] underline"
                               >
@@ -1164,16 +1190,7 @@ export default function CajaVentasPage() {
                                     const netBal = Math.max(0, baseBal - disc);
                                     setAppliedPromoId(promo.id);
                                     setExtraDiscountMxn(disc > 0 ? centsToInput(disc) : '');
-                                    setPaymentLines([
-                                      {
-                                        id: `line-${Date.now()}`,
-                                        method: paymentLines[0]?.method ?? 'efectivo',
-                                        amountMxn: centsToInput(netBal),
-                                        tenderedMxn: centsToInput(netBal),
-                                        tipMxn: paymentLines[0]?.tipMxn ?? '0.00',
-                                        externalReference: '',
-                                      },
-                                    ]);
+                                    resetToSinglePayment(netBal, false);
                                   }}
                                   className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-bold ${
                                     isApplied
@@ -1211,16 +1228,13 @@ export default function CajaVentasPage() {
                             setExtraDiscountMxn(e.target.value);
                             setAppliedPromoId(null);
                             // Con un solo pago por el total, el importe sigue al descuento
-                            if (paymentLines.length === 1 && selectedPartialItemIds.length === 0) {
-                              const net = centsToInput(
+                            if (paymentLines.length <= 1 && selectedPartialItemIds.length === 0) {
+                              resetToSinglePayment(
                                 Math.max(
                                   0,
                                   getOrderBalanceCents(selectedOrder) -
                                     pesosToCents(e.target.value),
                                 ),
-                              );
-                              setPaymentLines((prev) =>
-                                prev.map((l) => ({ ...l, amountMxn: net, tenderedMxn: net })),
                               );
                             }
                           }}
@@ -1320,7 +1334,11 @@ export default function CajaVentasPage() {
                                     setPaymentLines((prev) =>
                                       prev.map((item) =>
                                         item.id === line.id
-                                          ? { ...item, method: nextMethod }
+                                          ? {
+                                              ...item,
+                                              method: nextMethod,
+                                              tenderedMxn: tenderedFor(item.amountMxn, item.tipMxn),
+                                            }
                                           : item,
                                       ),
                                     );
@@ -1359,7 +1377,7 @@ export default function CajaVentasPage() {
                                               amountMxn: val,
                                               tenderedMxn:
                                                 item.method === 'efectivo'
-                                                  ? val
+                                                  ? tenderedFor(val, item.tipMxn)
                                                   : item.tenderedMxn,
                                             }
                                           : item,
@@ -1384,7 +1402,18 @@ export default function CajaVentasPage() {
                                     const val = e.target.value;
                                     setPaymentLines((prev) =>
                                       prev.map((item) =>
-                                        item.id === line.id ? { ...item, tipMxn: val } : item,
+                                        item.id === line.id
+                                          ? {
+                                              ...item,
+                                              tipMxn: val,
+                                              tenderedMxn: centsToInput(
+                                                Math.max(
+                                                  pesosToCents(item.tenderedMxn),
+                                                  pesosToCents(item.amountMxn) + pesosToCents(val),
+                                                ),
+                                              ),
+                                            }
+                                          : item,
                                       ),
                                     );
                                   }}
@@ -1509,18 +1538,20 @@ export default function CajaVentasPage() {
                           submitting ||
                           !canOperateCash ||
                           !activeCashSessionId ||
-                          paymentLines.length === 0 ||
+                          (paymentLines.length === 0 && !closesWithoutPayment) ||
                           (discountNeedsPin && !discountPin.trim())
                         }
                         className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#BD400D] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-[#9F350A] disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                         <span>
-                          Confirmar cobro ({formatMxn(totalDraftAppliedCents)}
-                          {totalDraftTipsCents > 0
-                            ? ` + ${formatMxn(totalDraftTipsCents)} propina`
-                            : ''}
-                          )
+                          {closesWithoutPayment
+                            ? 'Cerrar cuenta sin cobro'
+                            : `Confirmar cobro (${formatMxn(totalDraftAppliedCents)}${
+                                totalDraftTipsCents > 0
+                                  ? ` + ${formatMxn(totalDraftTipsCents)} propina`
+                                  : ''
+                              })`}
                         </span>
                       </button>
                     </form>
@@ -1888,6 +1919,11 @@ export default function CajaVentasPage() {
                         <div className="font-mono text-sm font-extrabold text-[#103D40]">
                           {formatMxn(s.totals.tipsCents)}
                         </div>
+                        {s.totals.cashTipsCents > 0 && (
+                          <div className="text-[11px] text-[#48606A]">
+                            En efectivo, dentro del cajón: {formatMxn(s.totals.cashTipsCents)}
+                          </div>
+                        )}
                       </div>
                       <div>
                         <div className="text-[#48606A]">Tarjeta externa</div>
@@ -1902,6 +1938,13 @@ export default function CajaVentasPage() {
                         </div>
                       </div>
                     </div>
+
+                    {s.totals.cashTipsCents > 0 && (
+                      <p className="text-xs text-[#48606A]">
+                        El arqueo cuenta las propinas en efectivo. Si ya las entregaste al personal,
+                        regístralas como retiro antes de cerrar.
+                      </p>
+                    )}
 
                     {s.movements.length > 0 && (
                       <div className="space-y-1 rounded-lg border border-[#DFE5E8] p-3 text-xs">
@@ -2066,6 +2109,11 @@ export default function CajaVentasPage() {
                         <div className="font-mono text-sm font-extrabold">
                           {formatMxn(s.totals.tipsCents)}
                         </div>
+                        {s.totals.cashTipsCents > 0 && (
+                          <div className="text-[11px] text-[#48606A]">
+                            En efectivo: {formatMxn(s.totals.cashTipsCents)}
+                          </div>
+                        )}
                       </div>
                       <div className="rounded-lg bg-[#F6F7F9] p-2.5">
                         <div className="text-[#48606A]">Tarjeta externa</div>

@@ -51,6 +51,7 @@ export function AuthenticatedFloorShell() {
   const [error, setError] = useState<{ code: string; message: string } | null>(
     null,
   );
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
   const loadBranchFloor = useCallback(async (branchId: string) => {
     setSwitchingBranch(true);
@@ -142,17 +143,37 @@ export function AuthenticatedFloorShell() {
     async (next: FloorState) => {
       if (!activeBranchId) return;
       try {
-        await apiClient.saveBranchFloor(activeBranchId, next);
+        const saved = await apiClient.saveBranchFloor(activeBranchId, next);
+        const savedLineIds = new Set(
+          saved.floor.tables.flatMap((t) => t.orderItems.map((i) => i.id)),
+        );
+        const rejected = next.tables.flatMap((t) =>
+          t.orderItems
+            .filter((i) => !savedLineIds.has(i.id))
+            .map((i) => `${i.name} (Mesa ${t.number})`),
+        );
+        if (rejected.length > 0) {
+          await loadBranchFloor(activeBranchId);
+          setSaveNotice(
+            `No se guardó: ${rejected.join(', ')}. La cuenta ya se cobró o el producto ya no está en el menú. Las mesas se actualizaron.`,
+          );
+        } else {
+          setSaveNotice(null);
+        }
       } catch (err) {
         if (err instanceof ApiClientError && (err.status === 401 || err.status === 403)) {
           setFloorState(null);
           setSession(null);
           setStoredToken(null);
           setError({ code: err.code, message: err.message });
+          return;
         }
+        setSaveNotice(
+          `No se guardó el último cambio en mesas. ${err instanceof ApiClientError ? err.message : 'Revisa tu conexión.'}`,
+        );
       }
     },
-    [activeBranchId],
+    [activeBranchId, loadBranchFloor],
   );
 
   const handleSwitchBranch = useCallback(
@@ -283,14 +304,31 @@ export function AuthenticatedFloorShell() {
   }
 
   return (
-    <FloorWorkspace
-      key={activeBranchId}
-      authSession={session}
-      activeBranchId={activeBranchId}
-      initialFloorState={floorState}
-      onPersistFloor={handlePersistFloor}
-      onSwitchBranch={handleSwitchBranch}
-      onLogout={handleLogout}
-    />
+    <>
+      {saveNotice && (
+        <div
+          role="alert"
+          className="fixed inset-x-3 top-3 z-50 mx-auto flex max-w-xl items-start justify-between gap-3 rounded-xl border border-[#F5B5B5] bg-[#FFF2F2] p-3 text-sm font-semibold text-[#9B1C1C] shadow-lg"
+        >
+          <span>{saveNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSaveNotice(null)}
+            className="min-h-[32px] shrink-0 rounded-lg px-2 text-xs font-bold underline"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+      <FloorWorkspace
+        key={activeBranchId}
+        authSession={session}
+        activeBranchId={activeBranchId}
+        initialFloorState={floorState}
+        onPersistFloor={handlePersistFloor}
+        onSwitchBranch={handleSwitchBranch}
+        onLogout={handleLogout}
+      />
+    </>
   );
 }

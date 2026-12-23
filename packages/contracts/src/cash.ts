@@ -1,3 +1,5 @@
+import type { OrderPaymentStatus } from './orders';
+
 export type PaymentMethod = 'efectivo' | 'tarjeta_externa' | 'transferencia';
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -85,6 +87,8 @@ export interface CashSessionTotals {
   netSalesCents: number;
   /** Propinas voluntarias acumuladas aparte */
   tipsCents: number;
+  /** Propinas recibidas en efectivo: están físicamente en el cajón hasta que se retiran */
+  cashTipsCents: number;
   cashPaymentsCents: number;
   externalCardPaymentsCents: number;
   transferPaymentsCents: number;
@@ -144,7 +148,7 @@ export interface SaleTicketView {
   refundedCents: number;
   balanceDueCents: number;
   changeTotalCents: number;
-  paymentStatus: 'pendiente' | 'parcial' | 'pagado';
+  paymentStatus: OrderPaymentStatus;
   items: Array<{
     name: string;
     quantity: number;

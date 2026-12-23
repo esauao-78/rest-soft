@@ -568,7 +568,7 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
               orderItems: [
                 {
                   id: 'floor-item-m1-1',
-                  productId: 'prod-aguachile',
+                  productId: 'prod-aguachile-verde',
                   name: 'Aguachile Verde',
                   unitPriceCents: 21500,
                   quantity: 2,
@@ -767,7 +767,8 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     const closeTerraza = await request(app.getHttpServer())
       .post(`/api/v1/branches/branch-brisa-centro/cash/sessions/${terrazaSessionId}/close`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ declaredCashCents: 53500 })
+      // $500 fondo + $35 venta + $10 de propina en efectivo que sigue en el cajón
+      .send({ declaredCashCents: 54500 })
       .expect(201);
     expect(closeTerraza.body.session.totals.netSalesCents).toBe(3500);
     expect(closeTerraza.body.session.totals.tipsCents).toBe(1000);

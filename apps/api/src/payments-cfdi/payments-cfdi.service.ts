@@ -10,6 +10,7 @@ import {
 import * as crypto from 'node:crypto';
 import {
   calculatePersistedOrderTotalCents,
+  isOrderSettled,
   formatMxn,
   type CfdiCancellationReason,
   type CfdiGlobalPeriodicity,
@@ -216,8 +217,14 @@ export class PaymentsCfdiService {
     const grossPaid = payments.reduce((sum, p) => sum + p.amountAppliedCents, 0);
     const totalRefunded = refunds.reduce((sum, r) => sum + r.amountCents, 0);
     const paidCents = Math.max(0, grossPaid - totalRefunded);
-    const balanceCents = Math.max(0, totalCents - paidCents);
+    const balanceCents = isOrderSettled(order) ? 0 : Math.max(0, totalCents - paidCents);
     return { totalCents, paidCents, balanceCents };
+  }
+
+  /** Importe facturable: lo vendido menos lo reembolsado. */
+  private invoiceableCents(branchId: string, order: PersistedOrder): number {
+    const { totalCents, paidCents } = this.computeOrderMoney(branchId, order);
+    return Math.min(totalCents, paidCents);
   }
 
   private ensureMerchantConfig(
@@ -645,7 +652,7 @@ export class PaymentsCfdiService {
       });
     }
     const money = this.computeOrderMoney(branchId, order);
-    if (money.balanceCents <= 0 || order.paymentStatus === 'pagado') {
+    if (money.balanceCents <= 0 || isOrderSettled(order)) {
       throw new BadRequestException({
         code: 'ORDER_ALREADY_PAID',
         message: 'Este pedido ya no tiene saldo pendiente por cobrar.',
@@ -1289,7 +1296,7 @@ export class PaymentsCfdiService {
     const existingPacRecord = db.pacSandboxIssuedByRequestId[pacRequestId];
     const now = new Date().toISOString();
     const folioNum = String(orgInvoices.length + 1).padStart(4, '0');
-    const totalCents = calculatePersistedOrderTotalCents(order);
+    const totalCents = this.invoiceableCents(branchId, order);
     const { subtotalCents, ivaCents } = this.splitSubtotalAndIva(totalCents);
     const paymentForm = input.paymentForm || '04';
     const ticketToken = this.generateTicketToken(session.organization.id, branchId, order.id);
@@ -1691,11 +1698,11 @@ export class PaymentsCfdiService {
           orderFolio: order.folio,
           invoiceUuid: activeInv.uuid ?? 'PENDIENTE_VERIFICACION_PAC',
         });
-      } else {
+      } else if (this.invoiceableCents(branchId, order) > 0) {
         eligibleOrders.push({
           orderId: order.id,
           orderFolio: order.folio,
-          totalCents: calculatePersistedOrderTotalCents(order),
+          totalCents: this.invoiceableCents(branchId, order),
           paidAt: order.updatedAt,
         });
       }
@@ -1836,7 +1843,10 @@ export class PaymentsCfdiService {
     const branch = db.branches.find((b) => b.id === found.branchId);
     const cfg = this.ensureTaxpayerConfig(found.organizationId, found.branchId);
     const activeInv = this.getActiveInvoiceForOrder(found.organizationId, found.order.id);
-    const totalCents = calculatePersistedOrderTotalCents(found.order);
+    const totalCents =
+      found.order.paymentStatus === 'pagado'
+        ? this.invoiceableCents(found.order.branchId, found.order)
+        : calculatePersistedOrderTotalCents(found.order);
     const { subtotalCents, ivaCents } = this.splitSubtotalAndIva(totalCents);
 
     const windowHours = Math.max(1, cfg.selfInvoiceWindowHours || 72);

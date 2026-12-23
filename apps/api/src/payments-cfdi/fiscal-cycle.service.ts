@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
+import { calculatePersistedOrderTotalCents } from '@mesa-norte/contracts';
 import type {
   CfdiCancellationReason,
   CfdiGlobalPeriodicity,
@@ -563,11 +564,19 @@ export class FiscalCycleService {
     const excludedTickets: GlobalExcludedTicket[] = [];
 
     for (const order of orders) {
-      const subtotal = (order.items ?? []).reduce(
-        (s, it) => s + it.unitPriceCents * it.quantity,
+      const paidCents = (db.paymentsByBranch?.[branchId] ?? [])
+        .filter((p) => p.orderId === order.id)
+        .reduce((sum, p) => sum + p.amountAppliedCents, 0);
+      const refundedCents = (db.refundsByBranch?.[branchId] ?? [])
+        .filter((r) => r.orderId === order.id)
+        .reduce((sum, r) => sum + r.amountCents, 0);
+      // Facturable: lo vendido (sin líneas canceladas) menos lo reembolsado
+      const orderTotalCents = Math.max(
         0,
+        refundedCents > 0
+          ? Math.min(calculatePersistedOrderTotalCents(order), paidCents - refundedCents)
+          : calculatePersistedOrderTotalCents(order),
       );
-      const orderTotalCents = Math.max(0, subtotal - (order.discountCents ?? 0));
 
       const activeInvoice = invoices.find(
         (inv) =>

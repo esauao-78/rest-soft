@@ -21,8 +21,13 @@ import {
   type MembershipRole,
   type ModifierGroup,
   type OnboardingState,
+  calculatePersistedOrderSubtotalCents,
+  calculatePersistedOrderTotalCents,
+  getProductPriceRangeCents,
+  isOrderSettled,
   isPromotionActiveOnDate,
   type AppliedBenefit,
+  type DiningTable,
   type OperationalActionKey,
   type OperationalProfileConfig,
   type OperationalProfileKey,
@@ -58,6 +63,9 @@ function sameBenefit(
   );
 }
 
+/** Líneas creadas al aumentar la cantidad de un platillo ya enviado */
+const EXTRA_LINE_SUFFIX = /:mas\d+$/;
+
 @Injectable()
 export class TenantStoreService {
   private db: PersistedTenantDatabase;
@@ -69,6 +77,7 @@ export class TenantStoreService {
       ? null
       : path.resolve(process.cwd(), '.data', 'mesa-norte-store.json');
     this.db = this.loadFromDiskOrSeed();
+    this.normalizeStoredOrders(this.db);
   }
 
   private loadFromDiskOrSeed(): PersistedTenantDatabase {
@@ -229,6 +238,49 @@ export class TenantStoreService {
     const seed = createSeedDatabase();
     this.saveToDisk(seed);
     return seed;
+  }
+
+  /**
+   * Datos guardados antes de fijar el descuento al cobrar y del estado «reembolsado».
+   * Es idempotente: volver a ejecutarla no cambia nada.
+   */
+  private normalizeStoredOrders(db: PersistedTenantDatabase): void {
+    for (const [branchId, orders] of Object.entries(db.ordersByBranch)) {
+      for (const order of orders) {
+        const products = db.productsByOrg[order.organizationId] ?? [];
+        for (const item of order.items) {
+          if (item.eligibleForPromos !== undefined) continue;
+          const product = products.find((p) => p.id === item.productId);
+          item.subcategory = product?.subcategory ?? null;
+          item.eligibleForPromos = product?.eligibleForPromos !== false;
+        }
+        const benefit = order.appliedBenefit;
+        if (benefit && order.paymentStatus !== 'pendiente') {
+          const subtotal = calculatePersistedOrderSubtotalCents(order.items);
+          const charged = Math.min(
+            subtotal,
+            benefit.percent
+              ? Math.round((subtotal * benefit.percent) / 100)
+              : benefit.fixedCents || Math.max(0, order.discountCents),
+          );
+          order.discountCents = charged;
+          order.appliedBenefit =
+            charged > 0 ? { type: benefit.type, label: benefit.label, fixedCents: charged } : null;
+        }
+
+        if (isOrderSettled(order)) continue;
+        const refunded = (db.refundsByBranch[branchId] ?? [])
+          .filter((r) => r.orderId === order.id)
+          .reduce((sum, r) => sum + r.amountCents, 0);
+        if (refunded <= 0) continue;
+        const paid = (db.paymentsByBranch[branchId] ?? [])
+          .filter((p) => p.orderId === order.id)
+          .reduce((sum, p) => sum + p.amountAppliedCents, 0);
+        if (paid >= calculatePersistedOrderTotalCents(order)) {
+          order.paymentStatus = paid - refunded <= 0 ? 'reembolsado' : 'pagado';
+        }
+      }
+    }
   }
 
   private saveToDisk(data: PersistedTenantDatabase): void {
@@ -528,6 +580,8 @@ export class TenantStoreService {
           name: p.name,
           category: catMap.get(p.categoryId) ?? 'General',
           priceCents: resolveProductBasePriceCents(p, branch.id, 'mesa'),
+          subcategory: p.subcategory ?? null,
+          eligibleForPromos: p.eligibleForPromos !== false,
           description: p.description,
           variants: p.variants,
           modifierGroups: p.modifierGroups,
@@ -564,7 +618,7 @@ export class TenantStoreService {
     }
 
     const current = this.db.floorsByBranch[branch.id];
-    let tables = floor.tables;
+    let tables = this.sanitizeFloorTables(organizationId, branch.id, floor.tables);
     if (!canDiscount) {
       const configured = [
         ...(current?.promotions ?? []).filter((promo) => isPromotionActiveOnDate(promo)),
@@ -572,7 +626,7 @@ export class TenantStoreService {
       ];
       // Un descuento manual sin permiso no se guarda: la mesa conserva el que tenía
       // en el servidor, sin perder el resto de los cambios del mesero.
-      tables = floor.tables.map((table) => {
+      tables = tables.map((table) => {
         const benefit = table.appliedBenefit;
         const discount = table.discountCents ?? 0;
         const fromCatalog = benefit
@@ -593,6 +647,7 @@ export class TenantStoreService {
     const sanitized: FloorState = {
       ...floor,
       tables,
+      catalog: current?.catalog ?? [],
       // Solo quien puede dar descuentos modifica promociones y cupones
       ...(canDiscount
         ? {}
@@ -609,7 +664,13 @@ export class TenantStoreService {
     };
 
     this.db.floorsByBranch[branch.id] = sanitized;
-    this.syncFloorOrdersToPersisted(organizationId, branch.id, sanitized, actor);
+    this.syncFloorOrdersToPersisted(
+      organizationId,
+      branch.id,
+      sanitized,
+      actor,
+      current?.tables ?? [],
+    );
     this.appendAudit({
       organizationId,
       branchId: branch.id,
@@ -622,6 +683,88 @@ export class TenantStoreService {
     });
     this.saveToDisk(this.db);
     return { ok: true, floor: sanitized };
+  }
+
+  /**
+   * El salón llega completo desde el navegador: precios, cantidades y líneas ya cobradas
+   * se corrigen aquí contra el catálogo y los pedidos del servidor.
+   */
+  private sanitizeFloorTables(
+    organizationId: string,
+    branchId: string,
+    tables: DiningTable[],
+  ): DiningTable[] {
+    const products = this.db.productsByOrg[organizationId] ?? [];
+    const orders = this.db.ordersByBranch[branchId] ?? [];
+    const known = new Map<string, { productId: string; name: string; unitPriceCents: number }>();
+    for (const table of this.db.floorsByBranch[branchId]?.tables ?? []) {
+      for (const item of table.orderItems) known.set(item.id, item);
+    }
+    const settledLineIds = new Set<string>();
+    for (const order of orders) {
+      for (const item of order.items) {
+        if (isOrderSettled(order)) settledLineIds.add(item.id);
+        else known.set(item.id, item);
+      }
+    }
+
+    return tables.map((table) => {
+      const fresh = table.orderItems.filter((item) => !settledLineIds.has(item.id));
+      const orderItems = fresh.flatMap((item) => {
+        if (!Number.isInteger(item.quantity) || item.quantity <= 0) return [];
+        const product = products.find((p) => p.id === item.productId);
+        const promo = product
+          ? {
+              subcategory: product.subcategory ?? null,
+              eligibleForPromos: product.eligibleForPromos !== false,
+            }
+          : {};
+        const previous = known.get(item.id);
+        if (previous) {
+          return [
+            {
+              ...item,
+              ...promo,
+              productId: previous.productId,
+              name: previous.name,
+              unitPriceCents: previous.unitPriceCents,
+            },
+          ];
+        }
+        if (!product) return products.length > 0 ? [] : [item];
+        const range = getProductPriceRangeCents(product, branchId, 'mesa');
+        const price = Math.round(Number(item.unitPriceCents));
+        const valid = price >= range.minCents && price <= range.maxCents;
+        return [
+          {
+            ...item,
+            ...promo,
+            name: product.name,
+            unitPriceCents: valid ? price : range.baseCents,
+          },
+        ];
+      });
+
+      // Pantalla desactualizada: la cuenta ya se cobró y la mesa quedó libre
+      if (orderItems.length === 0 && fresh.length < table.orderItems.length) {
+        return {
+          ...table,
+          status: 'libre',
+          guests: 0,
+          waiterName: null,
+          elapsedMinutes: null,
+          orderItems: [],
+          discountCents: 0,
+          appliedBenefit: null,
+          tipCents: 0,
+        };
+      }
+      // Una mesa libre no hereda el descuento de los clientes anteriores
+      if (table.status === 'libre' && orderItems.length === 0) {
+        return { ...table, orderItems, discountCents: 0, appliedBenefit: null };
+      }
+      return { ...table, orderItems };
+    });
   }
 
   private resolvePrepAreaNameForFloorItem(
@@ -651,11 +794,52 @@ export class TenantStoreService {
     return config.prepAreas[0]?.name ?? 'Cocina Principal';
   }
 
+  /**
+   * Subir la cantidad de un platillo ya enviado a cocina no cambia esa comanda:
+   * las piezas de más entran como un borrador nuevo para enviarse y cobrarse.
+   */
+  private buildExtraQuantityDrafts(
+    frozenItems: readonly OrderLineItem[],
+    table: DiningTable,
+  ): OrderLineItem[] {
+    const baseId = (id: string) => id.replace(EXTRA_LINE_SUFFIX, '');
+    const inTable = new Map(table.orderItems.map((item) => [item.id, item.quantity]));
+    const families = new Map<string, OrderLineItem[]>();
+    for (const item of frozenItems) {
+      const key = baseId(item.id);
+      families.set(key, [...(families.get(key) ?? []), item]);
+    }
+
+    return [...families].flatMap(([key, lines]) => {
+      const shown = lines.reduce((sum, l) => sum + (inTable.get(l.id) ?? 0), 0);
+      const sent = lines
+        .filter((l) => l.elaborationStatus !== 'cancelado' || inTable.has(l.id))
+        .reduce((sum, l) => sum + l.quantity, 0);
+      const source = lines.find((l) => inTable.has(l.id));
+      if (!source || shown <= sent) return [];
+      return [
+        {
+          ...source,
+          id: `${key}:mas${lines.length}`,
+          quantity: shown - sent,
+          isDraft: true,
+          roundNumber: null,
+          elaborationStatus: 'borrador',
+          sentAt: null,
+          canceledAt: null,
+          cancelReason: null,
+          canceledBy: null,
+        },
+      ];
+    });
+  }
+
   private syncFloorOrdersToPersisted(
     organizationId: string,
     branchId: string,
     floor: FloorState,
     actor: { userId: string; fullName: string },
+    previousTables: readonly DiningTable[],
   ): void {
     const orders = this.db.ordersByBranch[branchId] ?? [];
     const org = this.findOrganizationById(organizationId);
@@ -669,16 +853,31 @@ export class TenantStoreService {
     const now = new Date().toISOString();
 
     for (const table of floor.tables) {
-      const existing = orders.find(
+      const openOrders = orders.filter(
         (o) =>
           o.channel === 'mesa' &&
           o.elaborationStatus !== 'cancelado' &&
-          o.elaborationStatus !== 'entregado' &&
-          (o.tableId === table.id || o.tableNumber === table.number),
+          !isOrderSettled(o) &&
+          (o.tableId ? o.tableId === table.id : o.tableNumber === table.number),
       );
+      // Una cuenta entregada sin pagar sigue siendo la misma si comparte líneas con la mesa
+      const lineIds = new Set(
+        [
+          ...table.orderItems,
+          ...(previousTables.find((t) => t.id === table.id)?.orderItems ?? []),
+        ].map((item) => item.id),
+      );
+      const existing =
+        openOrders.find((o) => o.items.some((item) => lineIds.has(item.id))) ??
+        openOrders.find((o) => o.elaborationStatus !== 'entregado');
 
       if (table.orderItems.length === 0) {
-        if (existing && existing.roundsSent === 0 && existing.elaborationStatus === 'borrador') {
+        if (
+          existing &&
+          existing.roundsSent === 0 &&
+          existing.elaborationStatus === 'borrador' &&
+          existing.paymentStatus === 'pendiente'
+        ) {
           const idx = orders.indexOf(existing);
           if (idx >= 0) orders.splice(idx, 1);
         }
@@ -709,6 +908,8 @@ export class TenantStoreService {
             unitPriceCents: item.unitPriceCents,
             quantity: item.quantity,
             note: item.note,
+            subcategory: item.subcategory ?? null,
+            eligibleForPromos: item.eligibleForPromos !== false,
             prepAreaName: this.resolvePrepAreaNameForFloorItem(
               organizationId,
               branchId,
@@ -732,7 +933,10 @@ export class TenantStoreService {
         };
         orders.unshift(newOrder);
       } else {
-        const frozenItems = existing.items.filter((i) => !i.isDraft);
+        const hasSentItems = existing.items.some((i) => !i.isDraft);
+        const frozenItems = existing.items.filter(
+          (i) => !i.isDraft || i.elaborationStatus === 'cancelado',
+        );
         const frozenIds = new Set(frozenItems.map((i) => i.id));
         const syncedDrafts: OrderLineItem[] = table.orderItems
           .filter((item) => !frozenIds.has(item.id))
@@ -745,6 +949,8 @@ export class TenantStoreService {
               unitPriceCents: item.unitPriceCents,
               quantity: item.quantity,
               note: item.note,
+              subcategory: item.subcategory ?? null,
+              eligibleForPromos: item.eligibleForPromos !== false,
               prepAreaName:
                 prevDraft?.prepAreaName ??
                 this.resolvePrepAreaNameForFloorItem(
@@ -764,17 +970,22 @@ export class TenantStoreService {
           });
 
         // Solo sobreescribir borradores si el salón trae ítems distintos o adicionales
-        if (frozenItems.length === 0) {
-          existing.items = syncedDrafts;
+        if (!hasSentItems) {
+          existing.items = [...frozenItems, ...syncedDrafts];
         } else {
-          // Mantener congelados + cualquier borrador nuevo del salón que no sea copia de un congelado
-          const frozenSignature = new Set(
-            frozenItems.map((f) => `${f.productId}::${f.name}::${f.note}`),
+          // Mantener congelados + borradores nuevos (repetir un platillo ya enviado es otra venta)
+          const extraDrafts = [
+            ...syncedDrafts,
+            ...this.buildExtraQuantityDrafts(frozenItems, table),
+          ];
+          const existingPureDrafts = existing.items.filter(
+            // Un borrador que estaba en la mesa y ya no viene fue quitado por el mesero
+            (i) =>
+              i.isDraft &&
+              !frozenIds.has(i.id) &&
+              !lineIds.has(i.id) &&
+              !EXTRA_LINE_SUFFIX.test(i.id),
           );
-          const extraDrafts = syncedDrafts.filter(
-            (d) => !frozenSignature.has(`${d.productId}::${d.name}::${d.note}`),
-          );
-          const existingPureDrafts = existing.items.filter((i) => i.isDraft);
           const mergedDraftMap = new Map<string, OrderLineItem>();
           for (const d of existingPureDrafts) mergedDraftMap.set(d.id, d);
           for (const d of extraDrafts) mergedDraftMap.set(d.id, d);
@@ -783,8 +994,11 @@ export class TenantStoreService {
 
         existing.guests = table.guests || existing.guests;
         existing.waiterName = table.waiterName || existing.waiterName;
-        existing.discountCents = table.discountCents ?? existing.discountCents;
-        existing.appliedBenefit = table.appliedBenefit ?? existing.appliedBenefit;
+        // Tras el primer cobro el descuento lo fija la caja
+        if (existing.paymentStatus === 'pendiente') {
+          existing.discountCents = table.discountCents ?? 0;
+          existing.appliedBenefit = table.appliedBenefit ?? null;
+        }
         existing.updatedAt = now;
       }
     }

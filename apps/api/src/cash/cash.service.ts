@@ -9,7 +9,10 @@ import {
 import * as crypto from 'node:crypto';
 import {
   ORDER_CHANNEL_LABELS,
+  calculatePersistedOrderDiscountCents,
   calculatePolicyDiscountCents,
+  isOrderSettled,
+  type OrderPaymentStatus,
   calculatePersistedOrderSubtotalCents,
   calculatePersistedOrderTotalCents,
   type AppliedBenefit,
@@ -59,6 +62,8 @@ export interface PayOrderInput {
   appliedBenefit?: AppliedBenefit | null;
   /** Cliente opcional para acumular puntos automáticamente al cobrar */
   customerId?: string | null;
+  /** Saldo que el cajero tenía en pantalla; si cambió, no se cobra */
+  expectedBalanceCents?: number;
   /** PIN de Gerente/Dueño para descuentos fuera de promociones vigentes */
   managerPin?: string;
 }
@@ -166,6 +171,9 @@ export class CashService {
       grossAppliedCents - cashRefundsCents - otherRefundsCents,
     );
     const tipsCents = payments.reduce((sum, p) => sum + p.tipCents, 0);
+    const cashTipsCents = payments
+      .filter((p) => p.method === 'efectivo')
+      .reduce((sum, p) => sum + p.tipCents, 0);
 
     const ingresosCents = session.movements
       .filter((m) => m.type === 'ingreso')
@@ -177,9 +185,11 @@ export class CashService {
       .filter((m) => m.type === 'gasto_caja')
       .reduce((sum, m) => sum + m.amountCents, 0);
 
+    // La propina en efectivo entra al cajón; al repartirla se registra un retiro
     const actualExpectedCashCents =
       session.openingFloatCents +
       cashPaymentsCents +
+      cashTipsCents +
       ingresosCents -
       retirosCents -
       gastosCajaCents -
@@ -190,6 +200,7 @@ export class CashService {
       totals: {
         netSalesCents,
         tipsCents,
+        cashTipsCents,
         cashPaymentsCents,
         externalCardPaymentsCents,
         transferPaymentsCents,
@@ -413,7 +424,7 @@ export class CashService {
     authorizeDiscount?: () => string,
   ): {
     orderId: string;
-    paymentStatus: 'pendiente' | 'parcial' | 'pagado';
+    paymentStatus: OrderPaymentStatus;
     balanceDueCents: number;
     changeTotalCents: number;
     createdPayments: OrderPaymentEntry[];
@@ -447,23 +458,48 @@ export class CashService {
           );
         }
 
-        if (!Array.isArray(input.payments) || input.payments.length === 0) {
+        if (isOrderSettled(order)) {
+          throw new ConflictException(
+            `El pedido ${order.folio} ya fue liquidado. Se bloqueó el doble cobro.`,
+          );
+        }
+        if (!Array.isArray(input.payments)) {
           throw new BadRequestException('Agrega al menos una línea de pago.');
         }
 
-        // El descuento se calcula aparte y solo se guarda si el cobro completo es válido
-        const discountCents =
-          input.discountCents !== undefined
-            ? Math.max(0, Math.round(Number(input.discountCents) || 0))
-            : order.discountCents;
-        const appliedBenefit =
-          input.appliedBenefit !== undefined ? input.appliedBenefit : order.appliedBenefit;
+        const netPaidCents = this.netPaidCents(branchId, order.id);
+        const balanceBeforeCents = Math.max(
+          0,
+          calculatePersistedOrderTotalCents(order) - netPaidCents,
+        );
+        if (
+          input.expectedBalanceCents !== undefined &&
+          Math.round(Number(input.expectedBalanceCents)) !== balanceBeforeCents
+        ) {
+          throw new ConflictException(
+            `La cuenta ${order.folio} cambió: el saldo actual es $${(balanceBeforeCents / 100).toFixed(2)}. Revísala antes de cobrar.`,
+          );
+        }
+
+        // El descuento se calcula aparte y solo se guarda si el cobro completo es válido.
+        // `input.discountCents` es el descuento total de la cuenta y sustituye al de la mesa.
+        const currentDiscountCents = calculatePersistedOrderDiscountCents(order);
+        const priced: PersistedOrder = {
+          ...order,
+          ...(input.discountCents !== undefined
+            ? {
+                discountCents: Math.max(0, Math.round(Number(input.discountCents) || 0)),
+                appliedBenefit: null,
+              }
+            : {}),
+          ...(input.appliedBenefit ? { appliedBenefit: input.appliedBenefit } : {}),
+        };
+        const discountCents = calculatePersistedOrderDiscountCents(priced);
         let discountAuthorizedBy: string | null = null;
         if (
-          order.paymentStatus !== 'pagado' &&
-          (Boolean(input.appliedBenefit) ||
-            (discountCents > order.discountCents &&
-              discountCents > this.policyDiscountCents(organizationId, branchId, order, input)))
+          Boolean(input.appliedBenefit) ||
+          (discountCents > currentDiscountCents &&
+            discountCents > this.policyDiscountCents(organizationId, branchId, order, input))
         ) {
           if (!authorizeDiscount) {
             throw new ForbiddenException('Este descuento requiere autorización de gerencia.');
@@ -471,33 +507,22 @@ export class CashService {
           discountAuthorizedBy = authorizeDiscount();
         }
 
-        const totalDueCents = calculatePersistedOrderTotalCents({
-          ...order,
-          discountCents,
-          appliedBenefit,
-        });
-        const existingPayments = (db.paymentsByBranch[branchId] ?? []).filter(
-          (p) => p.orderId === order.id,
-        );
-        const existingRefunds = (db.refundsByBranch[branchId] ?? []).filter(
-          (r) => r.orderId === order.id,
-        );
-        const alreadyPaidCents = existingPayments.reduce(
-          (sum, p) => sum + p.amountAppliedCents,
-          0,
-        );
-        const alreadyRefundedCents = existingRefunds.reduce(
-          (sum, r) => sum + r.amountCents,
-          0,
-        );
-        const currentBalanceCents = Math.max(
-          0,
-          totalDueCents - (alreadyPaidCents - alreadyRefundedCents),
-        );
+        const totalDueCents = calculatePersistedOrderTotalCents(priced);
+        if (discountCents > currentDiscountCents && totalDueCents < netPaidCents) {
+          throw new BadRequestException(
+            'El descuento es mayor al saldo pendiente. Para devolver dinero usa un reembolso.',
+          );
+        }
+        const currentBalanceCents = Math.max(0, totalDueCents - netPaidCents);
+        const hasItems = order.items.some((i) => i.elaborationStatus !== 'cancelado');
 
-        if (order.paymentStatus === 'pagado' || currentBalanceCents <= 0) {
+        // Cortesía del 100% o saldo ya cubierto: se cierra la cuenta sin línea de pago
+        if (input.payments.length === 0 && (currentBalanceCents > 0 || !hasItems)) {
+          throw new BadRequestException('Agrega al menos una línea de pago.');
+        }
+        if (input.payments.length > 0 && currentBalanceCents <= 0) {
           throw new ConflictException(
-            `El pedido ${order.folio} ya fue liquidado. Se bloqueó el doble cobro.`,
+            `La cuenta ${order.folio} no tiene saldo por cobrar. Ciérrala sin líneas de pago.`,
           );
         }
 
@@ -571,8 +596,16 @@ export class CashService {
           );
         }
 
+        // Al cobrar, el descuento queda fijo en pesos para reportes, ticket y factura
         order.discountCents = discountCents;
-        order.appliedBenefit = appliedBenefit;
+        order.appliedBenefit =
+          priced.appliedBenefit && discountCents > 0
+            ? {
+                type: priced.appliedBenefit.type,
+                label: priced.appliedBenefit.label,
+                fixedCents: discountCents,
+              }
+            : null;
         db.paymentsByBranch[branchId] = [
           ...(db.paymentsByBranch[branchId] ?? []),
           ...createdPayments,
@@ -587,10 +620,22 @@ export class CashService {
         if (order.paymentStatus === 'pagado' && order.channel === 'mesa') {
           const floor = db.floorsByBranch[branchId];
           if (floor) {
-            const table = floor.tables.find(
-              (t) => t.id === order.tableId || t.number === order.tableNumber,
+            const table = floor.tables.find((t) =>
+              order.tableId ? t.id === order.tableId : t.number === order.tableNumber,
             );
-            if (table) {
+            // Si ya hay otra cuenta abierta en esa mesa, no se toca a los nuevos clientes
+            const paidLineIds = new Set(order.items.map((i) => i.id));
+            const hasOtherOpenOrder = (db.ordersByBranch[branchId] ?? []).some(
+              (o) =>
+                o.id !== order.id &&
+                o.channel === 'mesa' &&
+                o.tableId === table?.id &&
+                o.elaborationStatus !== 'cancelado' &&
+                !isOrderSettled(o),
+            );
+            if (table && hasOtherOpenOrder) {
+              table.orderItems = table.orderItems.filter((i) => !paidLineIds.has(i.id));
+            } else if (table) {
               table.status = 'libre';
               table.guests = 0;
               table.waiterName = null;
@@ -675,6 +720,17 @@ export class CashService {
         };
       },
     );
+  }
+
+  private netPaidCents(branchId: string, orderId: string): number {
+    const db = this.store.getRawDatabase();
+    const paid = (db.paymentsByBranch[branchId] ?? [])
+      .filter((p) => p.orderId === orderId)
+      .reduce((sum, p) => sum + p.amountAppliedCents, 0);
+    const refunded = (db.refundsByBranch[branchId] ?? [])
+      .filter((r) => r.orderId === orderId)
+      .reduce((sum, r) => sum + r.amountCents, 0);
+    return paid - refunded;
   }
 
   /** Descuento permitido sin PIN: promociones vigentes o descuento automático del cliente. */
@@ -789,13 +845,12 @@ export class CashService {
         ];
 
         const netPaidAfter = paidCents - (alreadyRefundedCents + amountCents);
-        const totalDue = calculatePersistedOrderTotalCents(order);
-        order.paymentStatus =
-          netPaidAfter <= 0
-            ? 'pendiente'
-            : netPaidAfter >= totalDue
-              ? 'pagado'
-              : 'parcial';
+        // Reembolsar una cuenta liquidada no la vuelve a poner por cobrar
+        if (isOrderSettled(order)) {
+          order.paymentStatus = netPaidAfter <= 0 ? 'reembolsado' : 'pagado';
+        } else {
+          order.paymentStatus = netPaidAfter <= 0 ? 'pendiente' : 'parcial';
+        }
         order.version += 1;
         order.updatedAt = refund.createdAt;
 
@@ -975,10 +1030,9 @@ export class CashService {
     const refundedCents = refunds.reduce((sum, r) => sum + r.amountCents, 0);
     const tipsTotalCents = payments.reduce((sum, p) => sum + p.tipCents, 0);
     const changeTotalCents = payments.reduce((sum, p) => sum + p.changeCents, 0);
-    const balanceDueCents = Math.max(
-      0,
-      netSalesTotalCents - (paidAppliedCents - refundedCents),
-    );
+    const balanceDueCents = isOrderSettled(order)
+      ? 0
+      : Math.max(0, netSalesTotalCents - (paidAppliedCents - refundedCents));
 
     return {
       orderId: order.id,

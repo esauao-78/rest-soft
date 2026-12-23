@@ -1,4 +1,4 @@
-import type { AppliedBenefit } from './index';
+import { calculateDiscountCents, type AppliedBenefit } from './index';
 
 export type OrderChannel =
   | 'mesa'
@@ -32,13 +32,19 @@ export const ELABORATION_LABELS: Record<ElaborationStatus, string> = {
   cancelado: 'Cancelado',
 };
 
-export type OrderPaymentStatus = 'pendiente' | 'parcial' | 'pagado';
+export type OrderPaymentStatus = 'pendiente' | 'parcial' | 'pagado' | 'reembolsado';
 
 export const PAYMENT_STATUS_LABELS: Record<OrderPaymentStatus, string> = {
   pendiente: 'Pago pendiente',
   parcial: 'Pago parcial',
   pagado: 'Pagado',
+  reembolsado: 'Reembolsado',
 };
+
+/** Cuenta terminada: ya no admite cobros, productos nuevos ni ocupa la mesa. */
+export function isOrderSettled(order: { paymentStatus: string }): boolean {
+  return order.paymentStatus === 'pagado' || order.paymentStatus === 'reembolsado';
+}
 
 export interface OrderLineItem {
   id: string;
@@ -49,6 +55,9 @@ export interface OrderLineItem {
   unitPriceCents: number;
   quantity: number;
   note: string;
+  /** Datos del catálogo para evaluar promociones por subcategoría */
+  subcategory?: string | null;
+  eligibleForPromos?: boolean;
   prepAreaName: string;
   /** true = editable en borrador; false = congelada tras enviar ronda a cocina */
   isDraft: boolean;
@@ -147,17 +156,24 @@ export function calculatePersistedOrderSubtotalCents(
 }
 
 /**
+ * Descuento efectivo del pedido (cupón, promoción N×M, porcentaje o monto fijo).
+ */
+export function calculatePersistedOrderDiscountCents(
+  order: Pick<PersistedOrder, 'items' | 'discountCents' | 'appliedBenefit'>,
+): number {
+  return calculateDiscountCents({
+    orderItems: order.items.filter((item) => item.elaborationStatus !== 'cancelado'),
+    discountCents: order.discountCents,
+    appliedBenefit: order.appliedBenefit ?? null,
+  });
+}
+
+/**
  * Calcula total neto del pedido en centavos MXN enteros.
  */
 export function calculatePersistedOrderTotalCents(order: PersistedOrder): number {
   const subtotal = calculatePersistedOrderSubtotalCents(order.items);
-  let discount = Math.max(0, order.discountCents);
-  if (order.appliedBenefit?.percent) {
-    discount = Math.round((subtotal * order.appliedBenefit.percent) / 100);
-  } else if (order.appliedBenefit?.fixedCents) {
-    discount = order.appliedBenefit.fixedCents;
-  }
-  return Math.max(0, subtotal - Math.min(subtotal, discount));
+  return Math.max(0, subtotal - calculatePersistedOrderDiscountCents(order));
 }
 
 /**

@@ -175,6 +175,29 @@ export function resolveProductBasePriceCents(
 }
 
 /**
+ * Precio mínimo y máximo que puede alcanzar un producto combinando variantes y extras.
+ */
+export function getProductPriceRangeCents(
+  product: CatalogProduct,
+  branchId?: string,
+  channel: SalesChannel = 'mesa',
+): { minCents: number; maxCents: number; baseCents: number } {
+  const baseCents = resolveProductBasePriceCents(product, branchId, channel);
+  const deltas = [0, ...(product.variants ?? []).map((v) => v.priceDeltaCents)];
+  let minCents = baseCents + Math.min(...deltas);
+  let maxCents = baseCents + Math.max(...deltas);
+  for (const group of product.modifierGroups ?? []) {
+    const prices = group.options.map((o) => o.priceCents).sort((a, b) => a - b);
+    const minRequired = group.required ? Math.max(1, group.minSelect) : group.minSelect;
+    minCents += prices.slice(0, minRequired).reduce((sum, c) => sum + c, 0);
+    maxCents += prices
+      .slice(-Math.max(1, group.maxSelect))
+      .reduce((sum, c) => sum + Math.max(0, c), 0);
+  }
+  return { minCents: Math.max(0, minCents), maxCents: Math.max(0, maxCents), baseCents };
+}
+
+/**
  * Valida variantes y extras (obligatorios, mínimos y máximos) y calcula el precio exacto en centavos MXN.
  */
 export function evaluateProductSelection(

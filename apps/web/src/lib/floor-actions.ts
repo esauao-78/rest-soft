@@ -166,6 +166,8 @@ export function addProductToTable(
       quantity: 1,
       note: cleanNote,
       isDraft: true,
+      subcategory: product.subcategory ?? null,
+      eligibleForPromos: product.eligibleForPromos !== false,
     };
 
     return {
@@ -256,6 +258,7 @@ export function releaseTableToFree(state: FloorState, tableId: string): FloorSta
     elapsedMinutes: null,
     orderItems: [],
     discountCents: 0,
+    appliedBenefit: null,
     tipCents: 0,
     reservation: null,
   }));
