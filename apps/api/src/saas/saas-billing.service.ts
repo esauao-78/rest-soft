@@ -28,6 +28,7 @@ import {
   type SessionContext,
 } from '@mesa-norte/contracts';
 import { testShortcutsAllowed } from '../common/runtime-env';
+import { encryptValue } from '../common/data-cipher';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface SelfServiceRegisterInput {
@@ -1271,17 +1272,7 @@ export class SaasBillingService {
     const cfg = this.getGlobalPaymentConfigInternal();
     db.encryptedPaymentSecrets = db.encryptedPaymentSecrets ?? {};
 
-    const encryptGlobal = (plain: string) => {
-      const key = crypto
-        .createHash('sha256')
-        .update(process.env.PAYMENT_CFDI_ENCRYPTION_KEY || 'restia-global-pay-key')
-        .digest();
-      const iv = crypto.randomBytes(12);
-      const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-      const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
-      const tag = cipher.getAuthTag();
-      return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
-    };
+    const encryptGlobal = (plain: string) => encryptValue('payments', plain);
 
     if (typeof input.stripeEnabled === 'boolean') cfg.stripeEnabled = input.stripeEnabled;
     if (input.stripeMode === 'test' || input.stripeMode === 'live') {

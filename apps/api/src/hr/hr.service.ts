@@ -22,6 +22,7 @@ import {
   type SessionContext,
 } from '@mesa-norte/contracts';
 import { SaasBillingService } from '../saas/saas-billing.service';
+import { encryptValue, ephemeralKey } from '../common/data-cipher';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface CreateHrEmployerInput {
@@ -105,14 +106,6 @@ export interface UploadHrDocumentInput {
   expiresAt?: string | null;
 }
 
-const HR_ENCRYPTION_KEY = crypto
-  .createHash('sha256')
-  .update(process.env.HR_DATA_ENCRYPTION_KEY || 'restia-hr-pii-aes256-key-v2')
-  .digest();
-
-const HR_DOC_TOKEN_KEY =
-  process.env.HR_DOC_TOKEN_SECRET || 'restia-hr-doc-temp-link-v2';
-
 function maskSensitive(value: string, visibleStart = 3, visibleEnd = 3): string {
   const clean = value.trim();
   if (!clean) return '';
@@ -126,14 +119,6 @@ export class HrService {
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
   ) {}
-
-  private encryptPii(plain: string): string {
-    const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv('aes-256-gcm', HR_ENCRYPTION_KEY, iv);
-    const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
-  }
 
   private assertHrAccess(session: SessionContext, branchId: string): void {
     // 1. Validar módulo habilitado en servidor (plan / complemento / excepción)
@@ -503,25 +488,25 @@ export class HrService {
     // Cifrar datos sensibles en reposo (AES-256-GCM) y nunca guardar PII en logs
     if (input.curp?.trim()) {
       const clean = input.curp.trim().toUpperCase();
-      secrets[`hr:curp:${person.id}`] = this.encryptPii(clean);
+      secrets[`hr:curp:${person.id}`] = encryptValue('hr', clean);
       person.hasCurp = true;
       person.curpMasked = maskSensitive(clean, 4, 3);
     }
     if (input.rfc?.trim()) {
       const clean = input.rfc.trim().toUpperCase();
-      secrets[`hr:rfc:${person.id}`] = this.encryptPii(clean);
+      secrets[`hr:rfc:${person.id}`] = encryptValue('hr', clean);
       person.hasRfc = true;
       person.rfcMasked = maskSensitive(clean, 4, 3);
     }
     if (input.nss?.trim()) {
       const clean = input.nss.trim();
-      secrets[`hr:nss:${person.id}`] = this.encryptPii(clean);
+      secrets[`hr:nss:${person.id}`] = encryptValue('hr', clean);
       person.hasNss = true;
       person.nssMasked = maskSensitive(clean, 2, 3);
     }
     if (input.bankClabe?.trim()) {
       const clean = input.bankClabe.trim();
-      secrets[`hr:clabe:${person.id}`] = this.encryptPii(clean);
+      secrets[`hr:clabe:${person.id}`] = encryptValue('hr', clean);
       person.hasBankClabe = true;
       person.bankClabeMasked = maskSensitive(clean, 3, 4);
     }
@@ -876,7 +861,7 @@ export class HrService {
       'utf8',
     ).toString('base64url');
     const sig = crypto
-      .createHmac('sha256', HR_DOC_TOKEN_KEY)
+      .createHmac('sha256', ephemeralKey('hr-document-link', 'HR_DOC_TOKEN_SECRET'))
       .update(payload)
       .digest('base64url');
 

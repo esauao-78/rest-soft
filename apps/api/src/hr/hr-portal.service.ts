@@ -24,6 +24,7 @@ import type {
   SessionContext,
 } from '@mesa-norte/contracts';
 import { SaasBillingService } from '../saas/saas-billing.service';
+import { encryptValue } from '../common/data-cipher';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface PortalLoginInput {
@@ -63,19 +64,6 @@ export interface PortalCreateSwapInput {
   shiftAssignmentId: string;
   targetEmploymentId: string;
   reason: string;
-}
-
-const HR_ENCRYPTION_KEY = crypto
-  .createHash('sha256')
-  .update(process.env.HR_DATA_ENCRYPTION_KEY || 'restia-hr-pii-aes256-key-v2')
-  .digest();
-
-function encryptPii(plaintext: string): string {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', HR_ENCRYPTION_KEY, iv);
-  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `aes256gcm:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
 }
 
 function maskSensitive(value: string, visibleStart = 3, visibleEnd = 4): string {
@@ -755,7 +743,7 @@ export class HrPortalService {
       if (!/^\d{18}$/.test(cleanClabe)) {
         throw new BadRequestException('La CLABE interbancaria debe tener 18 dígitos.');
       }
-      secrets[`hr:clabe:${person.id}`] = encryptPii(cleanClabe);
+      secrets[`hr:clabe:${person.id}`] = encryptValue('hr', cleanClabe);
       person.hasBankClabe = true;
       person.bankClabeMasked = maskSensitive(cleanClabe, 3, 4);
     }
@@ -764,7 +752,7 @@ export class HrPortalService {
       if (cleanRfc.length < 12 || cleanRfc.length > 13) {
         throw new BadRequestException('RFC inválido (12 o 13 caracteres).');
       }
-      secrets[`hr:rfc:${person.id}`] = encryptPii(cleanRfc);
+      secrets[`hr:rfc:${person.id}`] = encryptValue('hr', cleanRfc);
       person.hasRfc = true;
       person.rfcMasked = maskSensitive(cleanRfc, 4, 3);
     }

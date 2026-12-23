@@ -221,6 +221,7 @@ export interface PersistedTenantDatabase {
   platformSupportGrants: PlatformSupportAccessGrant[];
   globalPaymentConfig?: GlobalPaymentGatewayConfig;
   encryptedPaymentSecrets?: Record<string, string>;
+  encryptionKeyState?: { keyId: string; since: string };
   saasModuleEntitlements?: SaasModuleEntitlement[];
   hrEmployersByOrg?: Record<string, HrEmployer[]>;
   hrPeopleByOrg?: Record<string, HrPerson[]>;

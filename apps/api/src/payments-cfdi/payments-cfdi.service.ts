@@ -32,6 +32,12 @@ import {
   type SessionContext,
 } from '@mesa-norte/contracts';
 import { CashService } from '../cash/cash.service';
+import {
+  decryptValue,
+  encryptValue,
+  processKey,
+  ticketSigningKeys,
+} from '../common/data-cipher';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface UpdateMerchantPaymentConfigInput {
@@ -110,73 +116,29 @@ export interface SelfInvoiceInput {
   usoCfdi: CfdiUso;
 }
 
-const MASTER_ENCRYPTION_KEY = crypto
-  .createHash('sha256')
-  .update(
-    process.env.PAYMENT_CFDI_ENCRYPTION_KEY ||
-      'mesa-norte-phase13-sandbox-aes256-key',
-  )
-  .digest();
-
-const TICKET_TOKEN_HMAC_KEY =
-  process.env.SELF_INVOICE_TOKEN_KEY || 'mesa-norte-self-invoice-ticket-hmac-v1';
-
 @Injectable()
 export class PaymentsCfdiService {
-  /** Secretos cifrados en memoria (AES-256-GCM) por sucursal; nunca se devuelven en texto plano */
-  private readonly encryptedWebhookSecretByBranch = new Map<string, string>();
-  private readonly encryptedAccessTokenByBranch = new Map<string, string>();
-  private readonly encryptedCsdByBranch = new Map<string, string>();
-
   constructor(
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
     @Inject(CashService) private readonly cash: CashService,
   ) {}
 
-  private encryptSecret(plain: string): string {
-    const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv('aes-256-gcm', MASTER_ENCRYPTION_KEY, iv);
-    const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    return `${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
-  }
-
-  private decryptSecret(payload: string): string {
-    const [ivHex, tagHex, dataHex] = payload.split(':');
-    if (!ivHex || !tagHex || !dataHex) {
-      throw new BadRequestException({
-        code: 'INVALID_ENCRYPTED_SECRET',
-        message: 'Secreto cifrado inválido.',
-      });
-    }
-    const decipher = crypto.createDecipheriv(
-      'aes-256-gcm',
-      MASTER_ENCRYPTION_KEY,
-      Buffer.from(ivHex, 'hex'),
-    );
-    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(dataHex, 'hex')),
-      decipher.final(),
-    ]);
-    return decrypted.toString('utf8');
-  }
-
-  private getWebhookSecretPlain(branchId: string): string {
-    const encrypted = this.encryptedWebhookSecretByBranch.get(branchId);
-    if (encrypted) {
-      return this.decryptSecret(encrypted);
-    }
-    const defaultPlain = `whsec_sandbox_${branchId}`;
-    this.encryptedWebhookSecretByBranch.set(branchId, this.encryptSecret(defaultPlain));
-    return defaultPlain;
+  /**
+   * Secreto con el que se validan los avisos de cobro de la sucursal. Sin uno guardado se
+   * usa uno aleatorio de este proceso: solo lo conoce el simulador, nunca alguien externo.
+   */
+  private getWebhookSecret(branchId: string): string | Buffer {
+    const name = `mp:webhook:${branchId}`;
+    const stored = this.store.getRawDatabase().encryptedPaymentSecrets?.[name];
+    const plain = stored ? decryptValue('payments', stored) : null;
+    return plain ?? processKey(name);
   }
 
   private computeWebhookSignature(
     branchId: string,
     payload: MercadoPagoWebhookPayload,
   ): string {
-    const secret = this.getWebhookSecretPlain(branchId);
+    const secret = this.getWebhookSecret(branchId);
     const canonical = `${payload.eventId}|${payload.providerPaymentId}|${payload.externalReference}|${payload.merchantAccountId}|${payload.amountCents}|${payload.currency}|${payload.providerStatus}|${payload.eventSequence}`;
     return crypto.createHmac('sha256', secret).update(canonical).digest('hex');
   }
@@ -291,10 +253,15 @@ export class PaymentsCfdiService {
   }
 
   /** Token protegido determinista por pedido para autofacturación en /facturar */
-  generateTicketToken(organizationId: string, branchId: string, orderId: string): string {
+  generateTicketToken(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    key: string | Buffer = ticketSigningKeys().current,
+  ): string {
     const raw = `${organizationId}:${branchId}:${orderId}`;
     const sig = crypto
-      .createHmac('sha256', TICKET_TOKEN_HMAC_KEY)
+      .createHmac('sha256', key)
       .update(raw)
       .digest('hex')
       .slice(0, 12)
@@ -308,10 +275,19 @@ export class PaymentsCfdiService {
   ): { organizationId: string; branchId: string; order: PersistedOrder } | null {
     const normalized = ticketToken.trim().toUpperCase();
     const db = this.store.getRawDatabase();
+    const { current, previous } = ticketSigningKeys();
+    const since = db.encryptionKeyState?.since ?? '';
     for (const [branchId, orders] of Object.entries(db.ordersByBranch)) {
       for (const order of orders) {
-        const expected = this.generateTicketToken(order.organizationId, branchId, order.id);
-        if (expected === normalized) {
+        // Los tickets impresos antes de cambiar la clave siguen sirviendo para facturar
+        const keys = order.createdAt < since ? [current, ...previous] : [current];
+        if (
+          keys.some(
+            (key) =>
+              this.generateTicketToken(order.organizationId, branchId, order.id, key) ===
+              normalized,
+          )
+        ) {
           return { organizationId: order.organizationId, branchId, order };
         }
       }
@@ -554,8 +530,7 @@ export class PaymentsCfdiService {
     db.encryptedPaymentSecrets = db.encryptedPaymentSecrets ?? {};
     if (input.accessToken?.trim()) {
       const clean = input.accessToken.trim();
-      const enc = this.encryptSecret(clean);
-      this.encryptedAccessTokenByBranch.set(branchId, enc);
+      const enc = encryptValue('payments', clean);
       db.encryptedPaymentSecrets[`mp:access:${branchId}`] = enc;
       cfg.hasAccessToken = true;
       cfg.accessTokenMasked = `${clean.slice(0, 4)}****${clean.slice(-4)}`;
@@ -565,8 +540,7 @@ export class PaymentsCfdiService {
     }
     if (input.webhookSecret?.trim()) {
       const clean = input.webhookSecret.trim();
-      const enc = this.encryptSecret(clean);
-      this.encryptedWebhookSecretByBranch.set(branchId, enc);
+      const enc = encryptValue('payments', clean);
       db.encryptedPaymentSecrets[`mp:webhook:${branchId}`] = enc;
       cfg.hasWebhookSecret = true;
       cfg.webhookSecretMasked = `${clean.slice(0, 6)}****${clean.slice(-4)}`;
@@ -582,7 +556,7 @@ export class PaymentsCfdiService {
     }
     if (input.stripeSecretKey?.trim()) {
       const clean = input.stripeSecretKey.trim();
-      db.encryptedPaymentSecrets[`stripe:secret:${branchId}`] = this.encryptSecret(clean);
+      db.encryptedPaymentSecrets[`stripe:secret:${branchId}`] = encryptValue('payments', clean);
       cfg.hasStripeSecretKey = true;
       cfg.stripeSecretKeyMasked = `${clean.slice(0, 7)}****${clean.slice(-4)}`;
       if (input.stripeEnabled === undefined) {
@@ -591,7 +565,7 @@ export class PaymentsCfdiService {
     }
     if (input.stripeWebhookSecret?.trim()) {
       const clean = input.stripeWebhookSecret.trim();
-      db.encryptedPaymentSecrets[`stripe:webhook:${branchId}`] = this.encryptSecret(clean);
+      db.encryptedPaymentSecrets[`stripe:webhook:${branchId}`] = encryptValue('payments', clean);
       cfg.hasStripeWebhookSecret = true;
       cfg.stripeWebhookSecretMasked = `${clean.slice(0, 6)}****${clean.slice(-4)}`;
     }
@@ -1186,7 +1160,6 @@ export class PaymentsCfdiService {
       }
     }
     if (input.csdKeySecret?.trim()) {
-      this.encryptedCsdByBranch.set(branchId, this.encryptSecret(input.csdKeySecret.trim()));
       cfg.hasCsdEncrypted = true;
     }
     if (input.pacApiSecret?.trim()) {

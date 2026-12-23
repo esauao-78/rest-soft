@@ -13,6 +13,7 @@ import type {
   ResilienceSimulationResult,
   RestoreDrillResult,
 } from '@mesa-norte/contracts';
+import { ephemeralKey } from '../common/data-cipher';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 interface EncryptedPayload {
@@ -24,10 +25,8 @@ interface EncryptedPayload {
 @Injectable()
 export class OpsService {
   private readonly startedAt = Date.now();
-  private readonly encryptionKey = crypto
-    .createHash('sha256')
-    .update(process.env.BACKUP_ENCRYPTION_KEY || 'mesa-norte-staging-backup-key-local')
-    .digest();
+  /** Los respaldos de simulacro viven en memoria: no hay copias anteriores que leer */
+  private readonly encryptionKey = ephemeralKey('ops-backup', 'BACKUP_ENCRYPTION_KEY');
 
   private readonly backups: BackupSnapshotRecord[] = [];
   private readonly encryptedBlobs = new Map<string, EncryptedPayload>();

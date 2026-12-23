@@ -39,6 +39,7 @@ import {
   type UserViewKey,
 } from '@mesa-norte/contracts';
 import { createSeedDatabase, type PersistedTenantDatabase } from './seed-data';
+import { describeRotation, rotateStoredSecrets } from '../common/data-cipher';
 import { readStateFile, writeStateFile } from './state-file';
 
 /** PIN que estuvo publicado en pantalla y en el repositorio. */
@@ -65,13 +66,21 @@ const EXTRA_LINE_SUFFIX = /:mas\d+$/;
 export class TenantStoreService {
   private db: PersistedTenantDatabase;
   private readonly persistPath: string | null;
+  private readonly isTest = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
   constructor() {
-    const isTest = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
     this.persistPath =
-      isTest ? null : path.resolve(process.cwd(), '.data', 'mesa-norte-store.json');
+      this.isTest ? null : path.resolve(process.cwd(), '.data', 'mesa-norte-store.json');
     this.db = this.loadFromDiskOrSeed();
     this.normalizeStoredOrders(this.db);
+    this.protectStoredSecrets();
+  }
+
+  /** Pasa lo cifrado con claves anteriores a APP_ENCRYPTION_KEY y avisa si algo no se puede leer */
+  private protectStoredSecrets(): void {
+    const result = rotateStoredSecrets(this.db);
+    if (result.changed) this.saveToDisk(this.db);
+    if (!this.isTest) describeRotation(result).forEach((line) => console.warn(line));
   }
 
   private loadFromDiskOrSeed(): PersistedTenantDatabase {
