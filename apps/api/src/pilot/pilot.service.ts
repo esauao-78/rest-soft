@@ -56,7 +56,7 @@ export class PilotService {
       rehearsalPassed: true,
       activationAuthorizedBy: null,
       activationAuthorizedAt: null,
-      supportOwner: 'Soporte Mesa Norte L2',
+      supportOwner: 'Soporte Restia L2',
       updatedAt: new Date().toISOString(),
     },
     {
@@ -74,7 +74,7 @@ export class PilotService {
       rehearsalPassed: false,
       activationAuthorizedBy: null,
       activationAuthorizedAt: null,
-      supportOwner: 'Soporte Mesa Norte L1',
+      supportOwner: 'Soporte Restia L1',
       updatedAt: new Date().toISOString(),
     },
     {
@@ -92,7 +92,7 @@ export class PilotService {
       rehearsalPassed: false,
       activationAuthorizedBy: null,
       activationAuthorizedAt: null,
-      supportOwner: 'Soporte Mesa Norte L1',
+      supportOwner: 'Soporte Restia L1',
       updatedAt: new Date().toISOString(),
     },
     {
@@ -110,7 +110,7 @@ export class PilotService {
       rehearsalPassed: false,
       activationAuthorizedBy: null,
       activationAuthorizedAt: null,
-      supportOwner: 'Soporte Mesa Norte L2',
+      supportOwner: 'Soporte Restia L2',
       updatedAt: new Date().toISOString(),
     },
   ];
@@ -124,7 +124,7 @@ export class PilotService {
       category: 'Impresión térmica',
       title: 'Ajuste de ancho de papel 80 mm en barra fría',
       description: 'Se configuró margen derecho de 2 mm en ticket de barra fría durante ensayo.',
-      ownerName: 'Soporte Mesa Norte L2',
+      ownerName: 'Soporte Restia L2',
       status: 'resuelta',
       resolutionNote: 'Validado en prueba de reimpresión sin corte de texto.',
       createdAt: new Date(Date.now() - 3600_000).toISOString(),
@@ -174,7 +174,7 @@ export class PilotService {
       rehearsalPassed: false,
       activationAuthorizedBy: null,
       activationAuthorizedAt: null,
-      supportOwner: (input.supportOwner ?? '').trim() || 'Soporte Mesa Norte L1',
+      supportOwner: (input.supportOwner ?? '').trim() || 'Soporte Restia L1',
       updatedAt: new Date().toISOString(),
     };
 

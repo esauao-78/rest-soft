@@ -228,7 +228,7 @@ export class PrintingService {
     const template = buildEscPosTemplate({
       paperWidthMm: printer.paperWidthMm,
       destination: printer.destination,
-      organizationName: org?.name ?? 'Mesa Norte',
+      organizationName: org?.name ?? 'Restia',
       branchName: branch.name,
       documentTitle: input.documentTitle || 'DOCUMENTO',
       folio: input.orderFolio || 'S/F',
@@ -378,7 +378,7 @@ export class PrintingService {
     const template = buildEscPosTemplate({
       paperWidthMm: printer.paperWidthMm,
       destination: original.destination,
-      organizationName: org?.name ?? 'Mesa Norte',
+      organizationName: org?.name ?? 'Restia',
       branchName: branch?.name ?? branchId,
       documentTitle: original.documentTitle,
       folio: original.orderFolio ?? 'S/F',

@@ -23,4 +23,12 @@ describe('Archivo local', () => {
     expect(JSON.stringify(readStateFile(file))).toBe(JSON.stringify(state));
     expect(fs.readdirSync(dir)).toEqual(['datos.json']);
   });
+
+  it('cambia el subdominio guardado con la marca anterior', () => {
+    const seed = createSeedDatabase();
+    const [branchId, store] = Object.entries(seed.storefrontByBranch)[0]!;
+    const before = { ...store, subdomain: 'mi-local.mesanorte.mx' };
+    const state = hydrateState({ ...seed, storefrontByBranch: { [branchId]: before } });
+    expect(state.storefrontByBranch[branchId]).toEqual({ ...before, subdomain: 'mi-local.restia.mx' });
+  });
 });

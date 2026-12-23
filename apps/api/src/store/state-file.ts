@@ -8,6 +8,18 @@ import {
 } from './catalog-seed';
 import { createSeedDatabase, type PersistedTenantDatabase } from './seed-data';
 
+/** Las tiendas creadas con la marca anterior guardaron su subdominio con ese nombre */
+function renameLegacySubdomains(
+  stores: PersistedTenantDatabase['storefrontByBranch'],
+): PersistedTenantDatabase['storefrontByBranch'] {
+  return Object.fromEntries(
+    Object.entries(stores).map(([branchId, store]) => [
+      branchId,
+      { ...store, subdomain: store.subdomain?.replace(/\.mesanorte\.mx$/, '.restia.mx') },
+    ]),
+  );
+}
+
 /** Completa las secciones que no existían cuando se guardaron los datos */
 export function hydrateState(input: object): PersistedTenantDatabase {
   const parsed = input as Partial<PersistedTenantDatabase>;
@@ -47,7 +59,9 @@ export function hydrateState(input: object): PersistedTenantDatabase {
     loyaltyConfigByOrg: parsed.loyaltyConfigByOrg ?? seed.loyaltyConfigByOrg,
     loyaltyLedgerByOrg: parsed.loyaltyLedgerByOrg ?? {},
     reservationsByBranch: parsed.reservationsByBranch ?? {},
-    storefrontByBranch: parsed.storefrontByBranch ?? seed.storefrontByBranch,
+    storefrontByBranch: renameLegacySubdomains(
+      parsed.storefrontByBranch ?? seed.storefrontByBranch,
+    ),
     qrSessionsByBranch: parsed.qrSessionsByBranch ?? {},
     driversByBranch: parsed.driversByBranch ?? seed.driversByBranch,
     deliveryAssignmentsByBranch: parsed.deliveryAssignmentsByBranch ?? {},

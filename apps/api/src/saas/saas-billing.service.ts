@@ -101,7 +101,7 @@ export interface GrantSupportAccessInput {
 }
 
 const DEFAULT_PLATFORM_ADMIN_EMAIL = 'admin@mesanorte.mx';
-const PLATFORM_ADMIN_NAME = 'Dirección SaaS Mesa Norte';
+const PLATFORM_ADMIN_NAME = 'Dirección SaaS Restia';
 const DEFAULT_PLATFORM_TEST_MFA_CODE = '654321';
 
 function safeStringEqual(a: string, b: string): boolean {

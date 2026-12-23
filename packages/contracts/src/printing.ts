@@ -191,7 +191,7 @@ export function buildEscPosTemplate(params: {
     }
   }
   out.push(sep);
-  out.push(center(`ANCHO ${params.paperWidthMm}MM · MESA NORTE`));
+  out.push(center(`ANCHO ${params.paperWidthMm}MM · RESTIA`));
 
   const previewText = out.join('\n');
 

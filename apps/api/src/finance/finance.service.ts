@@ -826,7 +826,7 @@ export class FinanceService {
 
     if (format === 'csv') {
       return {
-        filename: `mesa-norte-finanzas-${branchId}.csv`,
+        filename: `restia-finanzas-${branchId}.csv`,
         mimeType: 'text/csv; charset=utf-8',
         content: buildSafeCsv(headers, rows),
       };
@@ -849,7 +849,7 @@ export class FinanceService {
         .join('');
       const content = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Finanzas"><Table>${xmlRows}</Table></Worksheet></Workbook>`;
       return {
-        filename: `mesa-norte-finanzas-${branchId}.xls`,
+        filename: `restia-finanzas-${branchId}.xls`,
         mimeType: 'application/vnd.ms-excel; charset=utf-8',
         content,
       };
@@ -867,9 +867,9 @@ export class FinanceService {
           `<tr>${r.map((c) => `<td style="border:1px solid #ccc;padding:6px;">${htmlEscape(c)}</td>`).join('')}</tr>`,
       )
       .join('');
-    const content = `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><title>Reporte Financiero Mesa Norte</title></head><body style="font-family:sans-serif;padding:24px;"><h1>Estado de Resultados y Movimientos · Mesa Norte</h1><p>Ventas Netas: ${formatMxn(overview.incomeStatement.netSalesCents)} · Costo Vendido: ${formatMxn(overview.incomeStatement.costOfGoodsSoldCents)} · Margen Bruto: ${formatMxn(overview.incomeStatement.grossMarginCents)} · Resultado Operativo: ${formatMxn(overview.incomeStatement.operatingResultCents)}</p><table style="border-collapse:collapse;width:100%;font-size:12px;"><thead><tr>${headers.map((h) => `<th style="border:1px solid #ccc;padding:6px;background:#103D40;color:#fff;">${h}</th>`).join('')}</tr></thead><tbody>${trHtml}</tbody></table></body></html>`;
+    const content = `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><title>Reporte Financiero Restia</title></head><body style="font-family:sans-serif;padding:24px;"><h1>Estado de Resultados y Movimientos · Restia</h1><p>Ventas Netas: ${formatMxn(overview.incomeStatement.netSalesCents)} · Costo Vendido: ${formatMxn(overview.incomeStatement.costOfGoodsSoldCents)} · Margen Bruto: ${formatMxn(overview.incomeStatement.grossMarginCents)} · Resultado Operativo: ${formatMxn(overview.incomeStatement.operatingResultCents)}</p><table style="border-collapse:collapse;width:100%;font-size:12px;"><thead><tr>${headers.map((h) => `<th style="border:1px solid #ccc;padding:6px;background:#103D40;color:#fff;">${h}</th>`).join('')}</tr></thead><tbody>${trHtml}</tbody></table></body></html>`;
     return {
-      filename: `mesa-norte-finanzas-${branchId}.html`,
+      filename: `restia-finanzas-${branchId}.html`,
       mimeType: 'text/html; charset=utf-8',
       content,
     };

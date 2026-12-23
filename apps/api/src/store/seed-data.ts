@@ -1218,7 +1218,7 @@ export function createSeedDatabase(): PersistedTenantDatabase {
         organizationId: orgBrisa.id,
         branchId: branchBrisaCentro.id,
         slug: 'brisa-del-puerto',
-        subdomain: 'brisa-del-puerto.mesanorte.mx',
+        subdomain: 'brisa-del-puerto.restia.mx',
         customDomain: null,
         customDomainVerified: false,
         brandTitle: 'Brisa del Puerto · Mazatlán',

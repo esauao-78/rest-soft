@@ -44,7 +44,7 @@ async function bootstrap() {
   const app = await createConfiguredApp();
   const port = Number(process.env.API_PORT || 4000);
   await app.listen(port);
-  console.log(`Mesa Norte API escuchando en http://localhost:${port}/api/v1`);
+  console.log(`Restia API escuchando en http://localhost:${port}/api/v1`);
 }
 
 if (require.main === module) {

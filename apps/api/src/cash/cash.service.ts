@@ -1037,7 +1037,7 @@ export class CashService {
     return {
       orderId: order.id,
       folio: order.folio,
-      organizationName: org?.name ?? 'Mesa Norte',
+      organizationName: org?.name ?? 'Restia',
       branchName: branch?.name ?? branchId,
       channelLabel: ORDER_CHANNEL_LABELS[order.channel],
       tableNumber: order.tableNumber,

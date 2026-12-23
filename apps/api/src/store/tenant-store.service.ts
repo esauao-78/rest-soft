@@ -311,7 +311,7 @@ export class TenantStoreService {
       branchId,
       organizationId: orgId,
       slug: `${slugBase}-${stamp}`,
-      subdomain: `${slugBase}.mesanorte.mx`,
+      subdomain: `${slugBase}.restia.mx`,
       customDomain: null,
       customDomainVerified: false,
       brandTitle: orgName,

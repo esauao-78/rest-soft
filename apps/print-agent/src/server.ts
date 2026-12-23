@@ -28,5 +28,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Mesa Norte Agente de Impresión Windows escuchando en http://127.0.0.1:${PORT}`);
+  console.log(`Restia Agente de Impresión Windows escuchando en http://127.0.0.1:${PORT}`);
 });
