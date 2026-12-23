@@ -169,6 +169,7 @@ import {
 import { FixedAssetsService, type CreateFixedAssetInput } from '../accounting/fixed-assets.service';
 import { AccountingSuiteV3Service } from '../accounting/accounting-suite-v3.service';
 import { PostgresRedisService } from '../store/postgres-redis.service';
+import { getStatePersistence } from '../store/state-persistence';
 import {
   FiscalCycleService,
   type CreateCreditNoteInput,
@@ -320,7 +321,7 @@ export class ApiController {
       ok: true,
       requestId: req.requestId ?? 'req-health',
       authProvider: this.auth.provider,
-      storageMode: process.env.DATABASE_URL ? 'postgresql_prisma' : 'local_tenant_store',
+      storageMode: getStatePersistence() ? 'postgres' : 'local_file',
       phase: '02',
     };
   }

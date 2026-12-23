@@ -41,6 +41,7 @@ import {
 import { createSeedDatabase, type PersistedTenantDatabase } from './seed-data';
 import { describeRotation, rotateStoredSecrets } from '../common/data-cipher';
 import { readStateFile, writeStateFile } from './state-file';
+import { getStatePersistence, STATE_FILE } from './state-persistence';
 
 /** PIN que estuvo publicado en pantalla y en el repositorio. */
 const PUBLIC_DEMO_PIN = '1234';
@@ -68,11 +69,19 @@ export class TenantStoreService {
   private readonly persistPath: string | null;
   private readonly isTest = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
+  private readonly persistence = getStatePersistence();
+
   constructor() {
     this.persistPath =
-      this.isTest ? null : path.resolve(process.cwd(), '.data', 'mesa-norte-store.json');
-    this.db = this.loadFromDiskOrSeed();
+      this.isTest || this.persistence ? null : path.resolve(process.cwd(), STATE_FILE);
+    this.db = this.persistence?.initialState ?? this.loadFromDiskOrSeed();
     this.normalizeStoredOrders(this.db);
+    this.persistence?.attach(
+      () => this.db,
+      (state) => {
+        this.db = state;
+      },
+    );
     this.protectStoredSecrets();
   }
 
@@ -136,6 +145,10 @@ export class TenantStoreService {
   }
 
   private saveToDisk(data: PersistedTenantDatabase): void {
+    if (this.persistence) {
+      this.persistence.markDirty();
+      return;
+    }
     if (this.persistPath) writeStateFile(this.persistPath, data);
   }
 

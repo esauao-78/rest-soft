@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.build.json",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
+    "state:export": "tsx src/store/export-state.ts",
     "test": "vitest run"
   },
   "dependencies": {
