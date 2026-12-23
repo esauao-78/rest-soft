@@ -6,6 +6,8 @@ import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { AuthService } from './auth/auth.service';
 import { ApiExceptionFilter } from './common/api-exception.filter';
+import { getStatePersistence, initStatePersistence } from './store/state-persistence';
+import { LIVENESS_PATH, StatePersistenceInterceptor } from './store/state-persistence.interceptor';
 
 export async function createConfiguredApp() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -36,6 +38,17 @@ export async function createConfiguredApp() {
     if (process.env.NODE_ENV === 'production') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
+    // Sin base de datos no se atiende: mejor un error claro que una venta sin guardar
+    if (!req.path.endsWith(LIVENESS_PATH)) {
+      try {
+        getStatePersistence()?.assertAvailable();
+      } catch (err) {
+        res
+          .status(503)
+          .json({ code: 'HTTP_503', message: (err as Error).message, requestId });
+        return;
+      }
+    }
     // Usar la app mantiene viva la sesión: el navegador guarda el token renovado
     const renewed = auth.renewToken(req.header('authorization'));
     if (renewed) res.setHeader('x-session-token', renewed);
@@ -43,16 +56,25 @@ export async function createConfiguredApp() {
   });
 
   app.useGlobalFilters(new ApiExceptionFilter());
+  app.useGlobalInterceptors(new StatePersistenceInterceptor());
   return app;
 }
 
 async function bootstrap() {
+  await initStatePersistence();
   const app = await createConfiguredApp();
+  const persistence = getStatePersistence();
+  // Los servicios completan datos al arrancar; quedan guardados antes de atender
+  persistence?.markDirty();
+  await persistence?.settle();
   const port = Number(process.env.API_PORT || 4000);
   await app.listen(port);
   console.log(`Restia API escuchando en http://localhost:${port}/api/v1`);
 }
 
 if (require.main === module) {
-  void bootstrap();
+  bootstrap().catch((err: Error) => {
+    console.error(`[arranque] ${err.message}`);
+    process.exit(1);
+  });
 }
