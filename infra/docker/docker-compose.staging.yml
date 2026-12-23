@@ -72,10 +72,18 @@ services:
       API_PORT: 4000
       DATABASE_URL: ${DATABASE_URL:?Definir DATABASE_URL}
       REDIS_URL: ${REDIS_URL:?Definir REDIS_URL}
-      AUTH_PROVIDER: ${AUTH_PROVIDER:-local_test_adapter}
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-clerk}
       AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:?Definir AUTH_TOKEN_SECRET}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:-}
+      # Sin estas dos claves, /plataforma permanece cerrado.
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:-}
+      PLATFORM_MFA_CODE: ${PLATFORM_MFA_CODE:-}
       RELEASE_VERSION: ${RELEASE_VERSION:-v0.15.0-staging}
       TZ: America/Mazatlan
+    volumes:
+      # La API guarda aquí todos los datos operativos; sin volumen se pierden en cada despliegue.
+      - mesanorte_staging_api_data:/app/apps/api/.data
     networks:
       - mesanorte_private
       - mesanorte_edge
@@ -124,6 +132,7 @@ services:
       dockerfile: infra/docker/Dockerfile.web
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.pruebas.mesanorte.mx/api/v1}
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
     restart: unless-stopped
     depends_on:
       api:
@@ -133,6 +142,7 @@ services:
       APP_ENV: staging
       PORT: 3000
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.pruebas.mesanorte.mx/api/v1}
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
       TZ: America/Mazatlan
     networks:
       - mesanorte_edge
@@ -159,3 +169,4 @@ volumes:
   mesanorte_pgdata:
   mesanorte_wal_archive:
   mesanorte_redis:
+  mesanorte_staging_api_data:

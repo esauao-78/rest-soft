@@ -27,6 +27,7 @@ import {
   type SaasUsageSummary,
   type SessionContext,
 } from '@mesa-norte/contracts';
+import { testShortcutsAllowed } from '../common/runtime-env';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface SelfServiceRegisterInput {
@@ -108,6 +109,22 @@ function safeStringEqual(a: string, b: string): boolean {
   const bufB = Buffer.from(b, 'utf8');
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/** Fuera de desarrollo local, /plataforma permanece cerrado sin contraseña y MFA propios. */
+function assertPlatformCredentialsConfigured(): void {
+  if (testShortcutsAllowed()) return;
+  const password = process.env.PLATFORM_ADMIN_PASSWORD?.trim() ?? '';
+  const mfaCode = process.env.PLATFORM_MFA_CODE?.trim() ?? '';
+  if (
+    password.length < 12 ||
+    !/^\d{6}$/.test(mfaCode) ||
+    mfaCode === DEFAULT_PLATFORM_TEST_MFA_CODE
+  ) {
+    throw new ForbiddenException(
+      'El panel /plataforma está cerrado: configura en el servidor PLATFORM_ADMIN_PASSWORD (mínimo 12 caracteres) y PLATFORM_MFA_CODE (6 dígitos propios).',
+    );
+  }
 }
 
 @Injectable()
@@ -1033,6 +1050,7 @@ export class SaasBillingService {
     mfaRequired: true;
     hint: string;
   } {
+    assertPlatformCredentialsConfigured();
     const configuredEmail = (
       process.env.PLATFORM_ADMIN_EMAIL || DEFAULT_PLATFORM_ADMIN_EMAIL
     )
@@ -1070,6 +1088,7 @@ export class SaasBillingService {
     platformToken: string;
     admin: { email: string; fullName: string; mfaVerified: true };
   } {
+    assertPlatformCredentialsConfigured();
     const challenge = this.pendingMfaChallenges.get(challengeId);
     if (!challenge) {
       throw new UnauthorizedException('Desafío MFA inválido o expirado.');

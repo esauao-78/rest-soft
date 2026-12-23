@@ -47,6 +47,7 @@ import {
   calculateOrderTotalCents,
   formatMxn,
   resolveMemberAllowedViews,
+  sessionHasAction,
   type AppliedBenefit,
   type UserViewKey,
   type AreaId,
@@ -657,6 +658,9 @@ export function FloorWorkspace({
           coupons={floorState.coupons}
           promotions={floorState.promotions}
           isMobileSheet={isMobileSheet}
+          canApplyManualDiscount={
+            !authSession || sessionHasAction(authSession, 'descuentos.aplicar')
+          }
           onClose={() => {
             setIsDrawerOpen(false);
             if (!isMobileSheet) {

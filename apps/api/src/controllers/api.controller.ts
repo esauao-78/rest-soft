@@ -313,6 +313,7 @@ export class ApiController {
 
   @Get('auth/test-accounts')
   listTestAccounts(@Req() req: RequestWithId) {
+    this.auth.assertPasswordlessLoginAllowed();
     return {
       requestId: req.requestId ?? 'req-accounts',
       authProvider: this.auth.provider,
@@ -433,6 +434,7 @@ export class ApiController {
       branchId,
       body.floor,
       this.toActor(session),
+      this.auth.hasOperationalAction(session, 'descuentos.aplicar'),
     );
     if (!saved.ok) {
       throw new BadRequestException(
@@ -887,7 +889,13 @@ export class ApiController {
       orderId,
       body,
       this.toActor(session),
-      session.role,
+      () =>
+        this.auth.authorizeProtectedAction(
+          session,
+          branchId,
+          'comandas.cancelar_enviada',
+          body.managerPin,
+        ),
     );
     return {
       requestId: req.requestId ?? 'req-order-cancel-line',
@@ -1363,6 +1371,9 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    if (!this.auth.hasOperationalAction(session, 'finanzas.ver')) {
+      this.auth.assertOperationalAction(session, 'caja.cobrar');
+    }
     return {
       requestId: req.requestId ?? 'req-cash-state',
       ...this.cash.listCashState(session.organization.id, branchId),
@@ -1379,6 +1390,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    this.auth.assertOperationalAction(session, 'caja.cobrar');
     const res = this.cash.openSession(
       session.organization.id,
       branchId,
@@ -1399,6 +1411,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    this.auth.assertOperationalAction(session, 'caja.cobrar');
     const res = this.cash.addMovement(
       session.organization.id,
       branchId,
@@ -1420,6 +1433,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    this.auth.assertOperationalAction(session, 'caja.cobrar');
     const res = this.cash.closeSessionBlind(
       session.organization.id,
       branchId,
@@ -1462,13 +1476,18 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    this.auth.assertOperationalAction(session, 'caja.cobrar');
+    // El PIN no forma parte de la huella de idempotencia ni se guarda
+    const { managerPin, ...input } = body;
     const res = this.cash.payOrder(
       session.organization.id,
       branchId,
       orderId,
-      body,
+      input,
       this.toActor(session),
       idempotencyKey,
+      () =>
+        this.auth.authorizeProtectedAction(session, branchId, 'descuentos.aplicar', managerPin),
     );
     return { requestId: req.requestId ?? 'req-cash-pay', ...res };
   }
@@ -1484,12 +1503,20 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    this.auth.assertOperationalAction(session, 'caja.cobrar');
+    const { managerPin, ...input } = body;
+    const authorizedBy = this.auth.authorizeProtectedAction(
+      session,
+      branchId,
+      'caja.reembolsar',
+      managerPin,
+    );
     const res = this.cash.refundOrder(
       session.organization.id,
       branchId,
       orderId,
-      body,
-      { ...this.toActor(session), role: session.role },
+      input,
+      { ...this.toActor(session), authorizedBy },
       idempotencyKey,
     );
     return { requestId: req.requestId ?? 'req-cash-refund', ...res };
@@ -2159,6 +2186,21 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    // El descuento automático se cobra sin PIN: solo lo fija quien puede dar descuentos
+    if (!this.auth.hasOperationalAction(session, 'descuentos.aplicar')) {
+      const requested = Number(body.autoDiscountPercent ?? 0) || 0;
+      const current =
+        this.store
+          .getRawDatabase()
+          .customersByOrg[session.organization.id]?.find((c) => c.id === body.id)
+          ?.autoDiscountPercent ?? 0;
+      if (requested > 0 && requested !== current) {
+        throw new ForbiddenException(
+          'El descuento automático de un cliente solo lo asigna quien tiene permiso de descuentos.',
+        );
+      }
+      delete body.autoDiscountPercent;
+    }
     return {
       requestId: req.requestId ?? 'req-crm-cust',
       ...this.crm.upsertCustomer(session.organization.id, body, this.toActor(session)),

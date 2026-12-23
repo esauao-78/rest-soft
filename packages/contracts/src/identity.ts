@@ -348,6 +348,18 @@ export const DEFAULT_VIEWS_BY_ROLE: Record<MembershipRole, UserViewKey[]> = {
   delivery: ['tienda', 'pedidos'],
 };
 
+/** El Dueño siempre puede; los demás según las acciones de su perfil operativo. */
+export function sessionHasAction(
+  session: Pick<SessionContext, 'role' | 'operationalProfile'> | null | undefined,
+  action: OperationalActionKey,
+): boolean {
+  if (!session) return false;
+  return (
+    session.role === 'owner' ||
+    Boolean(session.operationalProfile?.allowedActions.includes(action))
+  );
+}
+
 export function resolveMemberAllowedViews(
   role: MembershipRole,
   customViews?: UserViewKey[] | null,

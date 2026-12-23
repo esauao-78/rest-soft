@@ -41,6 +41,8 @@ interface TableDetailPanelProps {
   coupons?: readonly DemoCoupon[];
   promotions?: readonly DemoPromotion[];
   isMobileSheet?: boolean;
+  /** Descuentos manuales; cupones y promociones configurados siempre se pueden usar */
+  canApplyManualDiscount?: boolean;
   onClose: () => void;
   onOpenTable: (tableId: string, guests: number, waiterName: string) => string | null;
   onUpdateGuests: (tableId: string, guests: number) => string | null;
@@ -63,6 +65,7 @@ export function TableDetailPanel({
   coupons = [],
   promotions = [],
   isMobileSheet = false,
+  canApplyManualDiscount = true,
   onClose,
   onOpenTable,
   onUpdateGuests,
@@ -108,7 +111,7 @@ export function TableDetailPanel({
   // Estado local para descuentos, cupones y promociones
   const [showBenefitPanel, setShowBenefitPanel] = useState(false);
   const [benefitTab, setBenefitTab] = useState<'descuento' | 'cupon' | 'promocion'>(
-    'descuento',
+    canApplyManualDiscount ? 'descuento' : 'cupon',
   );
   const [customPercent, setCustomPercent] = useState('10');
   const [customAmountPesos, setCustomAmountPesos] = useState('');
@@ -898,9 +901,9 @@ export function TableDetailPanel({
                   <div
                     role="tablist"
                     aria-label="Tipo de beneficio"
-                    className="grid grid-cols-3 gap-1 rounded-xl bg-[#F6F7F9] p-1"
+                    className={`grid gap-1 rounded-xl bg-[#F6F7F9] p-1 ${canApplyManualDiscount ? 'grid-cols-3' : 'grid-cols-2'}`}
                   >
-                    <button
+                    {canApplyManualDiscount && (<button
                       type="button"
                       role="tab"
                       aria-selected={benefitTab === 'descuento'}
@@ -916,7 +919,7 @@ export function TableDetailPanel({
                     >
                       <Percent className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Descuento</span>
-                    </button>
+                    </button>)}
                     <button
                       type="button"
                       role="tab"
@@ -963,7 +966,7 @@ export function TableDetailPanel({
                   )}
 
                   {/* TAB: DESCUENTO MANUAL */}
-                  {benefitTab === 'descuento' && (
+                  {canApplyManualDiscount && benefitTab === 'descuento' && (
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap gap-1.5">
                         {[5, 10, 15, 20].map((pct) => (

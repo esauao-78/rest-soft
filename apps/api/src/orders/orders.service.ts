@@ -13,7 +13,6 @@ import {
   splitAmountEvenlyCents,
   calculatePersistedOrderTotalCents,
   type KitchenTicket,
-  type MembershipRole,
   type OrderChannel,
   type OrderCustomerInfo,
   type OrderLineItem,
@@ -609,7 +608,8 @@ export class OrdersService {
     orderId: string,
     input: CancelLineInput,
     actor: { userId: string; fullName: string },
-    role: MembershipRole,
+    /** Autoriza la cancelación de líneas ya enviadas y devuelve quién autorizó */
+    authorizeSentLine: () => string,
   ): PersistedOrder {
     const order = this.getOrder(organizationId, branchId, orderId);
     if (input.expectedVersion !== order.version) {
@@ -634,12 +634,7 @@ export class OrdersService {
     }
 
     // Cancelación de líneas enviadas/congeladas requiere permiso de gerencia o PIN autorizado
-    const isAdmin = role === 'owner' || role === 'manager';
-    if (!line.isDraft && !isAdmin && input.managerPin !== '1234') {
-      throw new ForbiddenException(
-        'Cancelar una línea ya enviada a cocina requiere rol de Gerente/Dueño o PIN de autorización (demo: 1234).',
-      );
-    }
+    const authorizedBy = line.isDraft ? actor.fullName : authorizeSentLine();
 
     const now = new Date().toISOString();
     line.elaborationStatus = 'cancelado';
@@ -656,7 +651,7 @@ export class OrdersService {
       quantityDelta: -line.quantity,
       amountDeltaCents: -(line.unitPriceCents * line.quantity),
       reason: cleanReason,
-      authorizedBy: isAdmin ? actor.fullName : `${actor.fullName} (PIN gerencia)`,
+      authorizedBy,
       createdAt: now,
     });
 
@@ -673,7 +668,7 @@ export class OrdersService {
       action: 'order.line_canceled',
       targetType: 'order_item',
       targetId: line.id,
-      reason: `Cancelado ${line.quantity}× ${line.name}: ${cleanReason}`,
+      reason: `Cancelado ${line.quantity}× ${line.name}: ${cleanReason}${authorizedBy !== actor.fullName ? ` · Autorizó: ${authorizedBy}` : ''}`,
     });
 
     return order;

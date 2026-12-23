@@ -1019,6 +1019,7 @@ export const apiClient = {
       discountCents?: number;
       appliedBenefit?: AppliedBenefit | null;
       customerId?: string | null;
+      managerPin?: string;
     },
     idempotencyKey?: string,
   ) {

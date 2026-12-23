@@ -24,6 +24,7 @@ import {
   PAYMENT_STATUS_LABELS,
   calculatePersistedOrderTotalCents,
   formatMxn,
+  sessionHasAction,
   type CatalogProduct,
   type DiningTable,
   type OrderChannel,
@@ -385,7 +386,7 @@ export default function PedidosComandasPage() {
     }
   };
 
-  const isAdmin = session?.role === 'owner' || session?.role === 'manager';
+  const canCancelSent = sessionHasAction(session, 'comandas.cancelar_enviada');
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
@@ -1045,12 +1046,16 @@ export default function PedidosComandasPage() {
                                 placeholder="Motivo obligatorio..."
                                 className="h-9 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
                               />
-                              {!line.isDraft && !isAdmin && (
+                              {!line.isDraft && !canCancelSent && (
                                 <input
                                   type="password"
                                   value={cancelPin}
                                   onChange={(e) => setCancelPin(e.target.value)}
-                                  placeholder="PIN gerencia (1234)"
+                                  placeholder="PIN de gerente"
+                                  aria-label="PIN de autorización del gerente"
+                                  inputMode="numeric"
+                                  autoComplete="one-time-code"
+                                  maxLength={6}
                                   className="h-9 w-36 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
                                 />
                               )}

@@ -289,6 +289,38 @@ export function calculateDiscountCents(
 }
 
 /**
+ * Descuento máximo que la caja puede aplicar sin autorización: la mejor promoción
+ * vigente configurada o el descuento automático del cliente (no se acumulan).
+ */
+export function calculatePolicyDiscountCents(input: {
+  orderItems: OrderItem[];
+  promotions: readonly DemoPromotion[];
+  customerAutoDiscountPercent?: number | null;
+  now?: Date;
+}): number {
+  const subtotal = calculateSubtotalCents(input.orderItems);
+  const customerPct = Math.min(100, Math.max(0, input.customerAutoDiscountPercent ?? 0));
+  const promoDiscounts = input.promotions
+    .filter((promo) => isPromotionActiveOnDate(promo, input.now))
+    .map((promo) =>
+      calculateDiscountCents({
+        orderItems: input.orderItems,
+        discountCents: 0,
+        appliedBenefit: {
+          type: 'promocion',
+          label: promo.label,
+          percent: promo.percent,
+          fixedCents: promo.fixedCents,
+          buyQty: promo.buyQty,
+          payQty: promo.payQty,
+          applicableSubcategories: promo.applicableSubcategories,
+        },
+      }),
+    );
+  return Math.max(0, Math.round((subtotal * customerPct) / 100), ...promoDiscounts);
+}
+
+/**
  * Calcula el total de consumo (subtotal - descuentos) sin sumar propina a ventas.
  */
 export function calculateOrderTotalCents(

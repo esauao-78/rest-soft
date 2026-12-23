@@ -9,6 +9,7 @@ import {
 import * as crypto from 'node:crypto';
 import {
   ORDER_CHANNEL_LABELS,
+  calculatePolicyDiscountCents,
   calculatePersistedOrderSubtotalCents,
   calculatePersistedOrderTotalCents,
   type AppliedBenefit,
@@ -22,6 +23,7 @@ import {
   type OrderPaymentEntry,
   type OrderRefundEntry,
   type PaymentMethod,
+  type PersistedOrder,
   type SaleTicketView,
 } from '@mesa-norte/contracts';
 import { TenantStoreService } from '../store/tenant-store.service';
@@ -57,6 +59,8 @@ export interface PayOrderInput {
   appliedBenefit?: AppliedBenefit | null;
   /** Cliente opcional para acumular puntos automáticamente al cobrar */
   customerId?: string | null;
+  /** PIN de Gerente/Dueño para descuentos fuera de promociones vigentes */
+  managerPin?: string;
 }
 
 export interface RefundOrderInput {
@@ -64,6 +68,7 @@ export interface RefundOrderInput {
   method: PaymentMethod;
   amountCents: number;
   reason: string;
+  /** Lo valida el controlador contra el PIN real de un Gerente/Dueño */
   managerPin?: string;
 }
 
@@ -404,6 +409,8 @@ export class CashService {
     input: PayOrderInput,
     actor: { userId: string; fullName: string },
     idempotencyKey?: string,
+    /** Autoriza un descuento manual y devuelve quién autorizó; sin él se rechaza */
+    authorizeDiscount?: () => string,
   ): {
     orderId: string;
     paymentStatus: 'pendiente' | 'parcial' | 'pagado';
@@ -444,21 +451,31 @@ export class CashService {
           throw new BadRequestException('Agrega al menos una línea de pago.');
         }
 
-        // Aplicar descuento opcional si el pedido aún no está pagado
+        // El descuento se calcula aparte y solo se guarda si el cobro completo es válido
+        const discountCents =
+          input.discountCents !== undefined
+            ? Math.max(0, Math.round(Number(input.discountCents) || 0))
+            : order.discountCents;
+        const appliedBenefit =
+          input.appliedBenefit !== undefined ? input.appliedBenefit : order.appliedBenefit;
+        let discountAuthorizedBy: string | null = null;
         if (
           order.paymentStatus !== 'pagado' &&
-          (input.discountCents !== undefined || input.appliedBenefit !== undefined)
+          (Boolean(input.appliedBenefit) ||
+            (discountCents > order.discountCents &&
+              discountCents > this.policyDiscountCents(organizationId, branchId, order, input)))
         ) {
-          if (input.appliedBenefit !== undefined) {
-            order.appliedBenefit = input.appliedBenefit;
+          if (!authorizeDiscount) {
+            throw new ForbiddenException('Este descuento requiere autorización de gerencia.');
           }
-          if (input.discountCents !== undefined) {
-            const d = Math.max(0, Math.round(Number(input.discountCents) || 0));
-            order.discountCents = d;
-          }
+          discountAuthorizedBy = authorizeDiscount();
         }
 
-        const totalDueCents = calculatePersistedOrderTotalCents(order);
+        const totalDueCents = calculatePersistedOrderTotalCents({
+          ...order,
+          discountCents,
+          appliedBenefit,
+        });
         const existingPayments = (db.paymentsByBranch[branchId] ?? []).filter(
           (p) => p.orderId === order.id,
         );
@@ -554,6 +571,8 @@ export class CashService {
           );
         }
 
+        order.discountCents = discountCents;
+        order.appliedBenefit = appliedBenefit;
         db.paymentsByBranch[branchId] = [
           ...(db.paymentsByBranch[branchId] ?? []),
           ...createdPayments,
@@ -642,7 +661,7 @@ export class CashService {
           action: 'cash.order_paid',
           targetType: 'order',
           targetId: order.id,
-          reason: `Cobro en ${order.folio}: $${(totalAppliedNowCents / 100).toFixed(2)} aplicado${tipsSummary > 0 ? ` + $${(tipsSummary / 100).toFixed(2)} propina` : ''}${pointsEarned > 0 ? ` · +${pointsEarned} pts` : ''} (${order.paymentStatus})`,
+          reason: `Cobro en ${order.folio}: $${(totalAppliedNowCents / 100).toFixed(2)} aplicado${tipsSummary > 0 ? ` + $${(tipsSummary / 100).toFixed(2)} propina` : ''}${pointsEarned > 0 ? ` · +${pointsEarned} pts` : ''}${discountAuthorizedBy ? ` · Descuento $${(discountCents / 100).toFixed(2)} autorizado por ${discountAuthorizedBy}` : ''} (${order.paymentStatus})`,
         });
 
         return {
@@ -658,24 +677,49 @@ export class CashService {
     );
   }
 
+  /** Descuento permitido sin PIN: promociones vigentes o descuento automático del cliente. */
+  private policyDiscountCents(
+    organizationId: string,
+    branchId: string,
+    order: PersistedOrder,
+    input: PayOrderInput,
+  ): number {
+    const db = this.store.getRawDatabase();
+    const products = db.productsByOrg[organizationId] ?? [];
+    const customer = input.customerId
+      ? (db.customersByOrg[organizationId] ?? []).find((c) => c.id === input.customerId)
+      : undefined;
+    return calculatePolicyDiscountCents({
+      orderItems: order.items
+        .filter((item) => item.elaborationStatus !== 'cancelado')
+        .map((item) => {
+          const product = products.find((p) => p.id === item.productId);
+          return {
+            id: item.id,
+            productId: item.productId,
+            name: item.name,
+            unitPriceCents: item.unitPriceCents,
+            quantity: item.quantity,
+            note: item.note,
+            isDraft: item.isDraft,
+            subcategory: product?.subcategory ?? null,
+            eligibleForPromos: product?.eligibleForPromos !== false,
+          };
+        }),
+      promotions: db.floorsByBranch[branchId]?.promotions ?? [],
+      customerAutoDiscountPercent: customer?.autoDiscountPercent,
+    });
+  }
+
+  /** `authorizedBy` lo resuelve el servidor (rol o PIN de gerencia), nunca el cuerpo de la petición. */
   refundOrder(
     organizationId: string,
     branchId: string,
     orderId: string,
     input: RefundOrderInput,
-    actor: { userId: string; fullName: string; role: MembershipRole },
+    actor: { userId: string; fullName: string; authorizedBy: string },
     idempotencyKey?: string,
   ): { refund: OrderRefundEntry; ticket: SaleTicketView } {
-    const canAuthorize =
-      actor.role === 'owner' ||
-      actor.role === 'manager' ||
-      input.managerPin === '1234';
-    if (!canAuthorize) {
-      throw new ForbiddenException(
-        'Solo Dueño o Gerente (o PIN de autorización) pueden emitir reembolsos.',
-      );
-    }
-
     return this.executeIdempotent(
       organizationId,
       `cash.refund.${branchId}.${orderId}`,
@@ -735,7 +779,7 @@ export class CashService {
           method: input.method,
           amountCents,
           reason,
-          authorizedBy: actor.fullName,
+          authorizedBy: actor.authorizedBy,
           createdAt: new Date().toISOString(),
         };
 
@@ -763,7 +807,7 @@ export class CashService {
           action: 'cash.order_refunded',
           targetType: 'order',
           targetId: order.id,
-          reason: `Reembolso ${input.method} de $${(amountCents / 100).toFixed(2)} en ${order.folio}: ${reason}`,
+          reason: `Reembolso ${input.method} de $${(amountCents / 100).toFixed(2)} en ${order.folio}: ${reason}${actor.authorizedBy !== actor.fullName ? ` · Autorizó: ${actor.authorizedBy}` : ''}`,
         });
 
         return {

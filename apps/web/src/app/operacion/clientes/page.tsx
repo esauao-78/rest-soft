@@ -19,6 +19,7 @@ import {
   CUSTOMER_GROUP_LABELS,
   RESERVATION_STATUS_LABELS,
   formatMxn,
+  sessionHasAction,
   type CatalogProduct,
   type CustomerGroup,
   type CustomerRecord,
@@ -66,6 +67,7 @@ export default function ClientesReservasPage() {
   const [custEmail, setCustEmail] = useState('');
   const [custGroup, setCustGroup] = useState<CustomerGroup>('nuevo');
   const [custPrefs, setCustPrefs] = useState('');
+  const [canDiscount, setCanDiscount] = useState(false);
   const [custAutoDiscount, setCustAutoDiscount] = useState('0');
   const [lastOrderPreview, setLastOrderPreview] = useState<{
     customerId: string;
@@ -105,6 +107,7 @@ export default function ClientesReservasPage() {
       .getMe()
       .then(async (me) => {
         if (!active) return;
+        setCanDiscount(sessionHasAction(me.session, 'descuentos.aplicar'));
         const stored = getStoredBranchId();
         const branch =
           me.session.allowedBranches.find((b) => b.id === stored) ??
@@ -148,7 +151,7 @@ export default function ClientesReservasPage() {
         email: custEmail.trim(),
         group: custGroup,
         preferences: custPrefs.trim(),
-        autoDiscountPercent: autoDisc,
+        ...(canDiscount ? { autoDiscountPercent: autoDisc } : {}),
         consentEmail: Boolean(custEmail.trim()),
         consentWhatsapp: Boolean(custPhone.trim()),
       });
@@ -833,6 +836,8 @@ export default function ClientesReservasPage() {
                     min={0}
                     max={100}
                     step="1"
+                    disabled={!canDiscount}
+                    title={canDiscount ? undefined : 'Requiere permiso de descuentos'}
                     value={custAutoDiscount}
                     onChange={(e) => setCustAutoDiscount(e.target.value)}
                     placeholder="Ej. 10 (0 = sin descuento automático)"
@@ -852,6 +857,7 @@ export default function ClientesReservasPage() {
         ) : activeTab === 'promos' && branchId ? (
           <PromotionsCouponsTab
             branchId={branchId}
+            canEdit={canDiscount}
             onNotice={(msg) => setNotice(msg)}
             onError={(msg) => setError(msg)}
           />

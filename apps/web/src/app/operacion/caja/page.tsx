@@ -28,8 +28,10 @@ import {
   buildLoyaltyCardCode,
   calculateDiscountCents,
   calculatePersistedOrderTotalCents,
+  calculatePolicyDiscountCents,
   formatMxn,
   isPromotionActiveOnDate,
+  sessionHasAction,
   type CashMovementType,
   type CashRegisterConfig,
   type CashSessionView,
@@ -109,6 +111,7 @@ export default function CajaVentasPage() {
   const [refundAmountMxn, setRefundAmountMxn] = useState('');
   const [refundReason, setRefundReason] = useState('');
   const [refundPin, setRefundPin] = useState('');
+  const [discountPin, setDiscountPin] = useState('');
 
   // Movimientos de caja (por sesión abierta)
   const [movSessionId, setMovSessionId] = useState('');
@@ -197,8 +200,15 @@ export default function CajaVentasPage() {
           setLoading(false);
           return;
         }
-        setBranchId(branch.id);
         setBranchLabel(`${me.session.organization.name} · ${branch.name}`);
+        if (
+          !sessionHasAction(me.session, 'caja.cobrar') &&
+          !sessionHasAction(me.session, 'finanzas.ver')
+        ) {
+          setLoading(false);
+          return;
+        }
+        setBranchId(branch.id);
         await loadAll(branch.id);
         if (active) setLoading(false);
       })
@@ -247,25 +257,31 @@ export default function CajaVentasPage() {
     [branchPromotions],
   );
 
+  const toPromoItems = useCallback(
+    (order: PersistedOrder) =>
+      order.items
+        .filter((it) => !it.canceledAt)
+        .map((it) => {
+          const catalogProd = branchProducts.find((p) => p.id === it.productId);
+          return {
+            id: it.id,
+            productId: it.productId,
+            name: it.name,
+            unitPriceCents: it.unitPriceCents,
+            quantity: it.quantity,
+            note: it.note,
+            isDraft: it.isDraft,
+            subcategory: catalogProd?.subcategory ?? null,
+            eligibleForPromos: catalogProd?.eligibleForPromos !== false,
+          };
+        }),
+    [branchProducts],
+  );
+
   const computePromoDiscountForOrder = useCallback(
     (order: PersistedOrder, promo: DemoPromotion) =>
       calculateDiscountCents({
-        orderItems: order.items
-          .filter((it) => !it.canceledAt)
-          .map((it) => {
-            const catalogProd = branchProducts.find((p) => p.id === it.productId);
-            return {
-              id: it.id,
-              productId: it.productId,
-              name: it.name,
-              unitPriceCents: it.unitPriceCents,
-              quantity: it.quantity,
-              note: it.note,
-              isDraft: it.isDraft,
-              subcategory: catalogProd?.subcategory ?? null,
-              eligibleForPromos: catalogProd?.eligibleForPromos !== false,
-            };
-          }),
+        orderItems: toPromoItems(order),
         discountCents: 0,
         appliedBenefit: {
           type: 'promocion',
@@ -277,8 +293,36 @@ export default function CajaVentasPage() {
           applicableSubcategories: promo.applicableSubcategories,
         },
       }),
-    [branchProducts],
+    [toPromoItems],
   );
+
+  const canOperateCash = sessionHasAction(session, 'caja.cobrar');
+  const canViewCash = canOperateCash || sessionHasAction(session, 'finanzas.ver');
+
+  // Mismo criterio que el servidor: promociones y descuento del cliente no piden PIN
+  const discountNeedsPin = useMemo(() => {
+    const extra = pesosToCents(extraDiscountMxn);
+    if (!selectedOrder || extra <= 0 || sessionHasAction(session, 'descuentos.aplicar')) {
+      return false;
+    }
+    return (
+      selectedOrder.discountCents + extra >
+      calculatePolicyDiscountCents({
+        orderItems: toPromoItems(selectedOrder),
+        promotions: branchPromotions,
+        customerAutoDiscountPercent: customers.find((c) => c.id === selectedCustomerId)
+          ?.autoDiscountPercent,
+      })
+    );
+  }, [
+    selectedOrder,
+    extraDiscountMxn,
+    session,
+    toPromoItems,
+    branchPromotions,
+    customers,
+    selectedCustomerId,
+  ]);
 
   // Inicializar línea de pago al cambiar de pedido (y auto-aplicar promo vigente si aplica)
   useEffect(() => {
@@ -306,6 +350,7 @@ export default function CajaVentasPage() {
     setExtraDiscountMxn(autoDiscCents > 0 ? centsToInput(autoDiscCents) : '');
     setSelectedPartialItemIds([]);
     setSelectedCustomerId('');
+    setDiscountPin('');
     setPaymentLines(
       netBal > 0
         ? [
@@ -411,6 +456,7 @@ export default function CajaVentasPage() {
             extraDiscCents > 0
               ? selectedOrder.discountCents + extraDiscCents
               : undefined,
+          managerPin: discountNeedsPin ? discountPin.trim() || undefined : undefined,
           payments: paymentLines.map((l) => ({
             method: l.method,
             amountAppliedCents: pesosToCents(l.amountMxn),
@@ -422,6 +468,7 @@ export default function CajaVentasPage() {
         },
         idemKey,
       );
+      setDiscountPin('');
       setActiveTicket(res.ticket);
       await loadAll(branchId);
       setNotice(
@@ -561,6 +608,7 @@ export default function CajaVentasPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <span
+            hidden={!canViewCash}
             className={`rounded-full px-3 py-1 text-xs font-bold ${
               openSessions.length > 0
                 ? 'bg-[#16A34A]/25 text-[#BBF7D0]'
@@ -612,11 +660,26 @@ export default function CajaVentasPage() {
           </div>
         )}
 
+        {session && !canOperateCash && (
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-xl border border-[#F5C26B] bg-[#FFFBEB] p-3.5 text-sm font-semibold text-[#8C4300]"
+          >
+            <Lock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>
+              {canViewCash
+                ? 'Solo consulta: tu perfil no puede abrir, cerrar ni cobrar en caja.'
+                : 'Tu perfil no tiene acceso a caja. Pide al Dueño o Gerente que active «Cobrar y cerrar cuentas» en Configuración → Equipo.'}
+            </span>
+          </div>
+        )}
+
         {/* Navegación interna de Caja */}
         <div
           role="tablist"
           aria-label="Secciones de Caja"
-          className="flex flex-wrap gap-2 rounded-xl border border-[#DFE5E8] bg-white p-1.5"
+          hidden={Boolean(session) && !canViewCash}
+          className="flex flex-wrap gap-2 rounded-xl border border-[#DFE5E8] bg-white p-1.5 [&[hidden]]:hidden"
         >
           <button
             type="button"
@@ -666,7 +729,7 @@ export default function CajaVentasPage() {
           <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
             Cargando módulo de caja y ventas...
           </div>
-        ) : activeTab === 'cobros' ? (
+        ) : session && !canViewCash ? null : activeTab === 'cobros' ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* COLUMNA IZQUIERDA: Cuentas y Pedidos */}
             <section className="space-y-3 lg:col-span-5">
@@ -1144,10 +1207,47 @@ export default function CajaVentasPage() {
                           step="0.01"
                           min="0"
                           value={extraDiscountMxn}
-                          onChange={(e) => setExtraDiscountMxn(e.target.value)}
+                          onChange={(e) => {
+                            setExtraDiscountMxn(e.target.value);
+                            setAppliedPromoId(null);
+                            // Con un solo pago por el total, el importe sigue al descuento
+                            if (paymentLines.length === 1 && selectedPartialItemIds.length === 0) {
+                              const net = centsToInput(
+                                Math.max(
+                                  0,
+                                  getOrderBalanceCents(selectedOrder) -
+                                    pesosToCents(e.target.value),
+                                ),
+                              );
+                              setPaymentLines((prev) =>
+                                prev.map((l) => ({ ...l, amountMxn: net, tenderedMxn: net })),
+                              );
+                            }
+                          }}
                           placeholder="0.00"
                           className="h-9 w-32 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-right font-mono text-xs font-bold"
                         />
+                        {discountNeedsPin && (
+                          <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-[#DFE5E8] pt-2">
+                            <label
+                              htmlFor="discount-pin-input"
+                              className="text-xs font-semibold text-[#8C4300]"
+                            >
+                              Este descuento necesita el PIN de un gerente
+                            </label>
+                            <input
+                              id="discount-pin-input"
+                              type="password"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
+                              maxLength={6}
+                              value={discountPin}
+                              onChange={(e) => setDiscountPin(e.target.value)}
+                              placeholder="PIN"
+                              className="h-9 w-32 rounded-lg border border-[#F5C26B] bg-white px-2.5 text-center font-mono text-xs font-bold"
+                            />
+                          </div>
+                        )}
                       </div>
 
                       {/* Líneas de pago (parciales o mixtas) */}
@@ -1397,9 +1497,21 @@ export default function CajaVentasPage() {
                         </div>
                       </div>
 
+                      {/* El aviso superior queda fuera de vista al llegar a este botón */}
+                      {error && (
+                        <p className="rounded-lg border border-[#F5B5B5] bg-[#FFF2F2] px-3 py-2 text-xs font-semibold text-[#9B1C1C]">
+                          {error}
+                        </p>
+                      )}
                       <button
                         type="submit"
-                        disabled={submitting || !activeCashSessionId || paymentLines.length === 0}
+                        disabled={
+                          submitting ||
+                          !canOperateCash ||
+                          !activeCashSessionId ||
+                          paymentLines.length === 0 ||
+                          (discountNeedsPin && !discountPin.trim())
+                        }
                         className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#BD400D] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-[#9F350A] disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
@@ -1513,6 +1625,7 @@ export default function CajaVentasPage() {
 
                   {/* Reembolso autorizado */}
                   {activeTicket.paidAppliedCents - activeTicket.refundedCents > 0 &&
+                    canOperateCash &&
                     openSessions.length > 0 && (
                       <form
                         onSubmit={(e) => void handleRefundOrder(e)}
@@ -1522,6 +1635,11 @@ export default function CajaVentasPage() {
                           <RotateCcw className="h-4 w-4" aria-hidden="true" />
                           <span>Emitir reembolso autorizado</span>
                         </div>
+                        {error && (
+                          <p className="rounded-lg border border-[#F5B5B5] bg-[#FFF2F2] px-3 py-2 text-xs font-semibold text-[#9B1C1C]">
+                            {error}
+                          </p>
+                        )}
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                           <select
                             value={refundMethod}
@@ -1547,7 +1665,12 @@ export default function CajaVentasPage() {
                               type="password"
                               value={refundPin}
                               onChange={(e) => setRefundPin(e.target.value)}
-                              placeholder="PIN Gerente (1234)"
+                              placeholder="PIN de gerente"
+                              aria-label="PIN de autorización del gerente"
+                              required
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
+                              maxLength={6}
                               className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
                             />
                           )}
@@ -1630,7 +1753,7 @@ export default function CajaVentasPage() {
                 </div>
                 <button
                   type="submit"
-                  disabled={submitting || !openRegisterId}
+                  disabled={submitting || !canOperateCash || !openRegisterId}
                   className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#BD400D] px-4 text-sm font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
                 >
                   <Wallet className="h-4 w-4" aria-hidden="true" />
@@ -1710,7 +1833,7 @@ export default function CajaVentasPage() {
                   </div>
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || !canOperateCash}
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#103D40] px-4 text-xs font-bold text-white hover:bg-[#0B2D30]"
                   >
                     {movType === 'ingreso' ? (
@@ -1847,7 +1970,7 @@ export default function CajaVentasPage() {
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="submit"
-                            disabled={submitting}
+                            disabled={submitting || !canOperateCash}
                             className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-4 text-xs font-bold text-white"
                           >
                             Confirmar cierre ciego

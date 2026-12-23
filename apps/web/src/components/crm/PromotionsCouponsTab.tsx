@@ -40,11 +40,12 @@ function describeSchedule(p: DemoPromotion): string {
 
 interface Props {
   branchId: string;
+  canEdit: boolean;
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
 }
 
-export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
+export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: Props) {
   const [floor, setFloor] = useState<FloorState | null>(null);
   const [busy, setBusy] = useState(false);
   const [storeSlug, setStoreSlug] = useState('');
@@ -267,6 +268,12 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
         )}
       </div>
 
+      {!canEdit && (
+        <p className="rounded-xl border border-[#F5C26B] bg-[#FFFBEB] px-4 py-2.5 font-semibold text-[#8C4300]">
+          Solo consulta: crear o cambiar promociones y cupones requiere permiso de descuentos.
+        </p>
+      )}
+      <fieldset disabled={!canEdit} className="contents disabled:[&_button]:opacity-50">
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* PROMOCIONES */}
         <section className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4">
@@ -727,6 +734,7 @@ export function PromotionsCouponsTab({ branchId, onNotice, onError }: Props) {
           )}
         </section>
       </div>
+      </fieldset>
     </div>
   );
 }

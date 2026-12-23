@@ -9,10 +9,26 @@ import { createClerkClient, verifyToken as verifyClerkJwt } from '@clerk/backend
 import {
   resolveMemberAllowedViews,
   resolveOperationalProfile,
+  sessionHasAction,
   type OperationalActionKey,
   type SessionContext,
 } from '@mesa-norte/contracts';
+import { testShortcutsAllowed } from '../common/runtime-env';
 import { TenantStoreService } from '../store/tenant-store.service';
+
+const LOCAL_TOKEN_SECRET = 'mesa-norte-local-test-secret-phase02';
+/** Valores publicados en el repositorio: nunca sirven para firmar sesiones reales. */
+const PUBLIC_TOKEN_SECRETS = [LOCAL_TOKEN_SECRET, 'dev_local_only_not_for_prod'];
+
+function resolveTokenSecret(): string {
+  const configured = process.env.AUTH_TOKEN_SECRET?.trim() ?? '';
+  if (testShortcutsAllowed()) return configured || LOCAL_TOKEN_SECRET;
+  if (configured && !PUBLIC_TOKEN_SECRETS.includes(configured)) return configured;
+  console.error(
+    'AUTH_TOKEN_SECRET falta o usa un valor público. Se usará una clave aleatoria temporal: las sesiones se cerrarán en cada reinicio.',
+  );
+  return crypto.randomBytes(32).toString('hex');
+}
 
 interface TokenPayload {
   membershipId: string;
@@ -25,14 +41,15 @@ interface TokenPayload {
 export class AuthService {
   private readonly secret: string;
   readonly provider: 'local_test_adapter' | 'clerk';
+  /** Intentos fallidos de PIN de gerencia por empleado que lo solicita */
+  private readonly approvalFailures = new Map<string, { count: number; lockedUntil: number }>();
 
   constructor(@Inject(TenantStoreService) private readonly store: TenantStoreService) {
     this.provider =
       process.env.AUTH_PROVIDER === 'clerk' && Boolean(process.env.CLERK_SECRET_KEY)
         ? 'clerk'
         : 'local_test_adapter';
-    this.secret =
-      process.env.AUTH_TOKEN_SECRET || 'mesa-norte-local-test-secret-phase02';
+    this.secret = resolveTokenSecret();
   }
 
   private signPayload(payload: TokenPayload): string {
@@ -71,7 +88,16 @@ export class AuthService {
     }
   }
 
+  assertPasswordlessLoginAllowed(): void {
+    if (!testShortcutsAllowed()) {
+      throw new ForbiddenException(
+        'El acceso solo con correo está desactivado. Inicia sesión con tu cuenta y contraseña.',
+      );
+    }
+  }
+
   loginByEmail(email: string): { token: string; session: SessionContext } {
+    this.assertPasswordlessLoginAllowed();
     const membership = this.store.findMembershipByEmail(email);
     if (!membership) {
       throw new UnauthorizedException('No existe una cuenta de prueba con ese correo.');
@@ -259,13 +285,82 @@ export class AuthService {
     }
   }
 
+  hasOperationalAction(session: SessionContext, action: OperationalActionKey): boolean {
+    return sessionHasAction(session, action);
+  }
+
+  /**
+   * Autoriza una acción protegida y devuelve el nombre de quien la autorizó.
+   * Pasa quien ya tiene el permiso; los demás necesitan el PIN de un Dueño/Gerente
+   * activo, con acceso a la sucursal y con ese mismo permiso.
+   */
+  authorizeProtectedAction(
+    session: SessionContext,
+    branchId: string,
+    action: OperationalActionKey | 'caja.reembolsar',
+    pin?: string,
+  ): string {
+    const canAuthorize = (candidate: SessionContext) =>
+      action === 'caja.reembolsar'
+        ? candidate.role === 'owner' || candidate.role === 'manager'
+        : this.hasOperationalAction(candidate, action);
+
+    if (canAuthorize(session)) return session.user.fullName;
+
+    const cleanPin = typeof pin === 'string' ? pin.trim() : '';
+    if (!cleanPin) {
+      throw new ForbiddenException('Esta operación requiere el PIN de un Gerente o Dueño.');
+    }
+
+    const failureKey = `${session.organization.id}:${session.user.id}`;
+    const failures = this.approvalFailures.get(failureKey) ?? { count: 0, lockedUntil: 0 };
+    if (failures.lockedUntil > Date.now()) {
+      throw new ForbiddenException(
+        'PIN bloqueado por intentos fallidos. Espera 5 minutos o pide a un Gerente que lo haga desde su cuenta.',
+      );
+    }
+
+    for (const member of this.store.listOrganizationMembers(session.organization.id)) {
+      if (member.role !== 'owner' && member.role !== 'manager') continue;
+      if (!this.store.matchesApprovalPin(member.membershipId, cleanPin)) continue;
+      let approver: SessionContext;
+      try {
+        approver = this.buildLiveSession(member.membershipId);
+      } catch {
+        continue; // Acceso revocado o fuera de vigencia
+      }
+      if (!approver.allowedBranches.some((b) => b.id === branchId)) continue;
+      if (!canAuthorize(approver)) continue;
+      this.approvalFailures.delete(failureKey);
+      return approver.user.fullName;
+    }
+
+    const count = failures.count + 1;
+    const locked = count >= 5;
+    this.approvalFailures.set(failureKey, {
+      count: locked ? 0 : count,
+      lockedUntil: locked ? Date.now() + 5 * 60 * 1000 : 0,
+    });
+    this.store.persistAndAudit({
+      organizationId: session.organization.id,
+      branchId,
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'auth.approval_pin_failed',
+      targetType: 'membership',
+      targetId: session.user.id,
+      reason: `PIN de gerencia incorrecto para «${action}»${locked ? ' · bloqueado 5 minutos' : ''}`,
+    });
+    throw new ForbiddenException(
+      'PIN de gerencia incorrecto o sin configurar. El Dueño o Gerente lo asigna en Configuración → Equipo.',
+    );
+  }
+
   assertOperationalAction(
     session: SessionContext,
     action: OperationalActionKey,
   ): void {
-    if (session.role === 'owner') return;
-    const allowed = session.operationalProfile?.allowedActions ?? [];
-    if (!allowed.includes(action)) {
+    if (!this.hasOperationalAction(session, action)) {
       throw new ForbiddenException(
         `Tu perfil operativo (${session.operationalProfile?.profileKey ?? session.role}) no tiene permiso para esta acción.`,
       );

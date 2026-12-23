@@ -1077,7 +1077,9 @@ export class PaymentsCfdiService {
     reason: string,
   ): MercadoPagoIntentRecord {
     this.assertBranchAccess(session, branchId);
-    this.assertAdminOrFinanceRole(session);
+    if (session.role !== 'owner' && session.role !== 'manager') {
+      throw new ForbiddenException('Solo Dueño o Gerente pueden emitir reembolsos.');
+    }
     const db = this.store.getRawDatabase();
     const intent = (db.mpIntentsByBranch[branchId] ?? []).find((i) => i.id === intentId);
     if (!intent) {
@@ -1096,7 +1098,7 @@ export class PaymentsCfdiService {
     const actor = {
       userId: session.user.id,
       fullName: session.user.fullName,
-      role: session.role,
+      authorizedBy: session.user.fullName,
     };
     const activeShiftId = this.ensureOpenShiftForOnlineSettlement(
       session.organization.id,

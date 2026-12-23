@@ -21,6 +21,8 @@ import {
   type MembershipRole,
   type ModifierGroup,
   type OnboardingState,
+  isPromotionActiveOnDate,
+  type AppliedBenefit,
   type OperationalActionKey,
   type OperationalProfileConfig,
   type OperationalProfileKey,
@@ -38,6 +40,23 @@ import {
   createInitialModifierTemplatesByOrg,
   createInitialProductsByOrg,
 } from './catalog-seed';
+
+/** PIN que estuvo publicado en pantalla y en el repositorio. */
+const PUBLIC_DEMO_PIN = '1234';
+
+function sameBenefit(
+  a: AppliedBenefit,
+  b: Pick<AppliedBenefit, 'percent' | 'fixedCents' | 'buyQty' | 'payQty' | 'applicableSubcategories'>,
+): boolean {
+  const subs = (list?: string[]) => [...(list ?? [])].sort().join('|');
+  return (
+    (a.percent ?? null) === (b.percent ?? null) &&
+    (a.fixedCents ?? null) === (b.fixedCents ?? null) &&
+    (a.buyQty ?? null) === (b.buyQty ?? null) &&
+    (a.payQty ?? null) === (b.payQty ?? null) &&
+    subs(a.applicableSubcategories) === subs(b.applicableSubcategories)
+  );
+}
 
 @Injectable()
 export class TenantStoreService {
@@ -524,6 +543,7 @@ export class TenantStoreService {
     branchId: string,
     floor: FloorState,
     actor: { userId: string; fullName: string },
+    canDiscount: boolean,
   ): { ok: boolean; error?: string; floor?: FloorState } {
     const branch = this.findBranchScoped(organizationId, branchId);
     if (!branch) return { ok: false, error: 'Sucursal no encontrada en tu empresa.' };
@@ -543,9 +563,40 @@ export class TenantStoreService {
       seen.add(key);
     }
 
+    const current = this.db.floorsByBranch[branch.id];
+    let tables = floor.tables;
+    if (!canDiscount) {
+      const configured = [
+        ...(current?.promotions ?? []).filter((promo) => isPromotionActiveOnDate(promo)),
+        ...(current?.coupons ?? []),
+      ];
+      // Un descuento manual sin permiso no se guarda: la mesa conserva el que tenía
+      // en el servidor, sin perder el resto de los cambios del mesero.
+      tables = floor.tables.map((table) => {
+        const benefit = table.appliedBenefit;
+        const discount = table.discountCents ?? 0;
+        const fromCatalog = benefit
+          ? configured.some((c) => sameBenefit(benefit, c)) &&
+            discount === (benefit.fixedCents ?? 0)
+          : discount === 0;
+        if (fromCatalog) return table;
+        const before = current?.tables.find((t) => t.id === table.id);
+        return {
+          ...table,
+          discountCents: before?.discountCents ?? 0,
+          appliedBenefit: before?.appliedBenefit ?? null,
+        };
+      });
+    }
+
     const org = this.findOrganizationById(organizationId);
     const sanitized: FloorState = {
       ...floor,
+      tables,
+      // Solo quien puede dar descuentos modifica promociones y cupones
+      ...(canDiscount
+        ? {}
+        : { promotions: current?.promotions, coupons: current?.coupons }),
       branch: {
         ...floor.branch,
         id: branch.id,
@@ -1643,6 +1694,20 @@ export class TenantStoreService {
     if (cleanPin && !/^\d{4,6}$/.test(cleanPin)) {
       throw new Error('El PIN de autorización debe tener entre 4 y 6 dígitos numéricos.');
     }
+    if (cleanPin === PUBLIC_DEMO_PIN) {
+      throw new Error('Ese PIN es público (venía de fábrica). Elige otro.');
+    }
+    // El PIN anterior pudo quedar como PIN operativo; al cambiarlo deja de servir.
+    const previousSecret = this.db.operationalPinSecretsByMembershipId?.[membershipId];
+    if (
+      previousSecret &&
+      target.pinCode &&
+      target.pinCode !== cleanPin &&
+      this.verifyHashedOperationalPin(target.pinCode, previousSecret.hash)
+    ) {
+      delete this.db.operationalPinSecretsByMembershipId?.[membershipId];
+      target.operationalPinConfigured = false;
+    }
     target.pinCode = cleanPin;
     this.appendAudit({
       organizationId,
@@ -1715,6 +1780,16 @@ export class TenantStoreService {
     const expected = Buffer.from(expectedHex, 'hex');
     if (derived.length !== expected.length) return false;
     return crypto.timingSafeEqual(derived, expected);
+  }
+
+  /** Compara el PIN de autorización (o el operativo) de un miembro; nunca acepta el PIN de fábrica. */
+  matchesApprovalPin(membershipId: string, pin: string): boolean {
+    if (!/^\d{4,6}$/.test(pin) || pin === PUBLIC_DEMO_PIN) return false;
+    const member = this.findMembershipById(membershipId);
+    if (!member) return false;
+    if (member.pinCode && member.pinCode === pin) return true;
+    const secret = this.db.operationalPinSecretsByMembershipId?.[membershipId];
+    return Boolean(secret?.hash && this.verifyHashedOperationalPin(pin, secret.hash));
   }
 
   updateMemberOperationalProfile(
