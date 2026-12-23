@@ -29,6 +29,11 @@ export default function AccesoPage() {
   const [submittingEmail, setSubmittingEmail] = useState<string | null>(null);
   const [manualEmail, setManualEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [sessionEnded, setSessionEnded] = useState(false);
+
+  useEffect(() => {
+    setSessionEnded(new URLSearchParams(window.location.search).get('motivo') === 'sesion');
+  }, []);
 
   useEffect(() => {
     if (clerkEnabled) {
@@ -88,6 +93,11 @@ export default function AccesoPage() {
   return (
     <div className="min-h-screen bg-[#F6F7F9] px-4 py-8 text-[#162A32]">
       <div className="mx-auto max-w-4xl space-y-6">
+        {sessionEnded && (
+          <p role="status" className="rounded-xl bg-[#FFF5E0] px-4 py-3 text-sm text-[#8C4300]">
+            Tu sesión caducó o la cerró un encargado. Inicia sesión de nuevo.
+          </p>
+        )}
         {/* Encabezado de marca */}
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#103D40] p-6 text-white shadow-sm">
           <div className="flex items-center gap-3">

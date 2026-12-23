@@ -4,6 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import * as crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
+import { AuthService } from './auth/auth.service';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 
 export async function createConfiguredApp() {
@@ -19,8 +20,10 @@ export async function createConfiguredApp() {
   app.enableCors({
     origin: true,
     credentials: true,
+    exposedHeaders: ['x-session-token'],
   });
 
+  const auth = app.get(AuthService);
   app.use((req: Request & { requestId?: string }, res: Response, next: NextFunction) => {
     const incoming = req.header('x-request-id');
     const requestId = incoming || `req_${crypto.randomBytes(6).toString('hex')}`;
@@ -33,6 +36,9 @@ export async function createConfiguredApp() {
     if (process.env.NODE_ENV === 'production') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
+    // Usar la app mantiene viva la sesión: el navegador guarda el token renovado
+    const renewed = auth.renewToken(req.header('authorization'));
+    if (renewed) res.setHeader('x-session-token', renewed);
     next();
   });
 

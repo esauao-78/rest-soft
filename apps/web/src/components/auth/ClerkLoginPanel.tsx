@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Show,
@@ -17,12 +17,15 @@ import {
   setStoredBranchId,
   setStoredToken,
 } from '@/lib/api-client';
-import { useClerkEnabled } from '@/components/auth/ClerkWrapper';
+import { useClerkEnabled, useClerkSignOut } from '@/components/auth/ClerkWrapper';
 
 function ClerkInnerPanel() {
   const router = useRouter();
   const { isSignedIn, getToken } = useAuth();
   const { user } = useUser();
+  const clerkSignOut = useClerkSignOut();
+  const signOutRef = useRef(clerkSignOut);
+  signOutRef.current = clerkSignOut;
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,7 +45,8 @@ function ClerkInnerPanel() {
       router.push('/operacion/mesas');
     } catch (err) {
       if (err instanceof ApiClientError) {
-        setError(`${err.message} (${err.code})`);
+        setError(err.code === 'SESSION_CLOSED' ? err.message : `${err.message} (${err.code})`);
+        if (err.code === 'SESSION_CLOSED') await signOutRef.current({ stay: true });
       } else {
         setError('No se pudo vincular tu sesión de Clerk con el servidor API.');
       }

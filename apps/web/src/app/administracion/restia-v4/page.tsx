@@ -22,7 +22,7 @@ import type {
   V4LoyaltyWalletPass,
   V4ProductionLot,
 } from '@mesa-norte/contracts';
-import { apiClient, getStoredBranchId } from '@/lib/api-client';
+import { apiClient, apiFetch, getStoredBranchId } from '@/lib/api-client';
 
 interface V4Overview {
   walletPasses: V4LoyaltyWalletPass[];
@@ -44,16 +44,9 @@ export default function RestiaV4SuiteHubPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadData = useCallback(async (targetBranchId: string) => {
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1'}/branches/${encodeURIComponent(targetBranchId)}/v4/overview`,
-      {
-        headers: {
-          Authorization: `Bearer ${window.localStorage.getItem('mesa-norte:token:v1') ?? ''}`,
-        },
-      },
+    setData(
+      await apiFetch<V4Overview>(`/branches/${encodeURIComponent(targetBranchId)}/v4/overview`),
     );
-    if (!res.ok) throw new Error('No se pudo cargar el centro RESTIA 4.0.');
-    setData((await res.json()) as V4Overview);
   }, []);
 
   useEffect(() => {
@@ -87,23 +80,15 @@ export default function RestiaV4SuiteHubPage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1'}/branches/${encodeURIComponent(branchId)}/v4/executive/drafts`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${window.localStorage.getItem('mesa-norte:token:v1') ?? ''}`,
-          },
-          body: JSON.stringify({
-            kind: 'compra',
-            summary: 'Propuesta de compra sugerida por pronóstico semanal (requiere autorización)',
-            estimatedImpactMxn: 3250,
-            messageIdempotencyKey: `ui-draft-${Date.now()}`,
-          }),
-        },
-      );
-      if (!res.ok) throw new Error('No se pudo crear borrador.');
+      await apiFetch(`/branches/${encodeURIComponent(branchId)}/v4/executive/drafts`, {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'compra',
+          summary: 'Propuesta de compra sugerida por pronóstico semanal (requiere autorización)',
+          estimatedImpactMxn: 3250,
+          messageIdempotencyKey: `ui-draft-${Date.now()}`,
+        }),
+      });
       await loadData(branchId);
       setNotice('Borrador de autorización creado (sin ejecutar compra real).');
     } catch (err) {

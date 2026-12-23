@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, KeyRound, Users, X } from 'lucide-react';
+import { useClerkSignOut } from '@/components/auth/ClerkWrapper';
 import { apiClient, setStoredBranchId, setStoredToken } from '@/lib/api-client';
 
 interface Props {
@@ -12,6 +13,7 @@ interface Props {
 
 export function SwitchEmployeeModal({ currentUserName, onClose }: Props) {
   const router = useRouter();
+  const clerkSignOut = useClerkSignOut();
   const [identifier, setIdentifier] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -28,6 +30,8 @@ export function SwitchEmployeeModal({ currentUserName, onClose }: Props) {
         deviceLabel: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 48) : 'Tablet',
       });
       setStoredToken(res.token);
+      // La cuenta con la que se abrió la tableta no debe quedar disponible para el siguiente empleado
+      await clerkSignOut({ stay: true });
       const firstBranch = res.session.allowedBranches[0];
       if (firstBranch) setStoredBranchId(firstBranch.id);
       const targetRoute = res.session.operationalProfile?.homeRoute || '/operacion/mesas';

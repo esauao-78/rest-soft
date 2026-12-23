@@ -21,8 +21,8 @@ import {
 import {
   apiClient,
   getStoredBranchId,
-  setStoredToken,
 } from '@/lib/api-client';
+import { useLogout } from '@/components/auth/ClerkWrapper';
 import { SwitchEmployeeModal } from '@/components/auth/SwitchEmployeeModal';
 
 interface Props {
@@ -38,6 +38,7 @@ function formatCountdown(seconds: number): string {
 }
 
 export function ExclusiveKdsMonitor({ stationKind, title }: Props) {
+  const logout = useLogout();
   const [session, setSession] = useState<SessionContext | null>(null);
   const [branchId, setBranchId] = useState<string | null>(null);
   const [tickets, setTickets] = useState<KdsTicket[]>([]);
@@ -228,10 +229,7 @@ export function ExclusiveKdsMonitor({ stationKind, title }: Props) {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setStoredToken(null);
-              window.location.href = '/acceso';
-            }}
+            onClick={logout}
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
             aria-label="Salir"
           >

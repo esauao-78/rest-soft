@@ -314,7 +314,24 @@ export function setStoredBranchId(branchId: string | null): void {
   }
 }
 
-async function apiFetch<T>(
+/** Pantallas del personal: sin sesión no sirven. Las públicas (tienda, club, facturar) no se interrumpen. */
+const STAFF_PATHS =
+  /^\/(operacion|administracion|configuracion|rh|mesero|repartidor|cocina-kds|barra-kds)(\/|$)/;
+
+function syncSession(sentToken: string, response: Response, code: string | undefined): void {
+  // Si mientras tanto cambió el empleado, esta respuesta ya no manda sobre la sesión
+  if (getStoredToken() !== sentToken) return;
+  const renewed = response.headers.get('x-session-token');
+  if (renewed) setStoredToken(renewed);
+  if (response.status === 401 && code === 'SESSION_EXPIRED') {
+    setStoredToken(null);
+    if (STAFF_PATHS.test(window.location.pathname)) {
+      window.location.assign('/acceso?motivo=sesion');
+    }
+  }
+}
+
+export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
   tokenOverride?: string | null,
@@ -350,6 +367,10 @@ async function apiFetch<T>(
     } catch {
       json = null;
     }
+  }
+
+  if (token && tokenOverride === undefined) {
+    syncSession(token, response, (json as Partial<ApiErrorBody> | null)?.code);
   }
 
   if (!response.ok) {
@@ -452,6 +473,19 @@ export const apiClient = {
         body: JSON.stringify({ reason }),
       },
     );
+  },
+
+  closeMemberSessions(membershipId: string) {
+    return apiFetch<{ requestId: string; closed: number }>(
+      `/team/members/${encodeURIComponent(membershipId)}/close-sessions`,
+      { method: 'POST' },
+    );
+  },
+
+  closeAllSessions() {
+    return apiFetch<{ requestId: string; closed: number }>('/team/close-sessions', {
+      method: 'POST',
+    });
   },
 
   restoreMember(membershipId: string, reason: string) {

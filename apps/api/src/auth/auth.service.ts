@@ -34,7 +34,21 @@ interface TokenPayload {
   membershipId: string;
   userId: string;
   organizationId: string;
+  /** Última renovación (ms) */
   iat: number;
+  /** Inicio de sesión original (ms); se conserva al renovar. Los tokens antiguos no lo traen. */
+  auth?: number;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+/** Cubre los días de descanso sin obligar a entrar cada mañana en las tabletas */
+export const SESSION_IDLE_MS = 72 * HOUR_MS;
+export const SESSION_MAX_MS = 30 * 24 * HOUR_MS;
+const SESSION_RENEW_AFTER_MS = HOUR_MS;
+
+/** El navegador usa este código para distinguir una sesión inválida de otros 401 (ej. PIN) */
+function sessionExpired(message: string): UnauthorizedException {
+  return new UnauthorizedException({ code: 'SESSION_EXPIRED', message });
 }
 
 @Injectable()
@@ -64,19 +78,21 @@ export class AuthService {
   private verifyToken(token: string): TokenPayload {
     const parts = token.split('.');
     if (parts.length !== 2) {
-      throw new UnauthorizedException('Token de sesión inválido.');
+      throw sessionExpired('Token de sesión inválido.');
     }
     const [encoded, sig] = parts;
     if (!encoded || !sig) {
-      throw new UnauthorizedException('Token de sesión incompleto.');
+      throw sessionExpired('Token de sesión incompleto.');
     }
     const expectedSig = crypto
       .createHmac('sha256', this.secret)
       .update(encoded)
       .digest('base64url');
 
-    if (sig !== expectedSig) {
-      throw new UnauthorizedException('Firma de sesión no válida.');
+    const given = Buffer.from(sig);
+    const expected = Buffer.from(expectedSig);
+    if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+      throw sessionExpired('Tu sesión ya no es válida. Inicia sesión de nuevo.');
     }
 
     try {
@@ -84,7 +100,62 @@ export class AuthService {
         Buffer.from(encoded, 'base64url').toString('utf8'),
       ) as TokenPayload;
     } catch {
-      throw new UnauthorizedException('Contenido de sesión corrupto.');
+      throw sessionExpired('Contenido de sesión corrupto.');
+    }
+  }
+
+  private startSession(membership: {
+    membershipId: string;
+    userId: string;
+    organizationId: string;
+  }): string {
+    const now = Date.now();
+    return this.signPayload({
+      membershipId: membership.membershipId,
+      userId: membership.userId,
+      organizationId: membership.organizationId,
+      iat: now,
+      auth: now,
+    });
+  }
+
+  private assertSessionAlive(payload: TokenPayload): void {
+    const now = Date.now();
+    const startedAt = payload.auth ?? payload.iat;
+    if (
+      !Number.isFinite(payload.iat) ||
+      !Number.isFinite(startedAt) ||
+      now - payload.iat > SESSION_IDLE_MS ||
+      now - startedAt > SESSION_MAX_MS
+    ) {
+      throw sessionExpired('Tu sesión caducó. Inicia sesión de nuevo.');
+    }
+    const membership = this.store.findMembershipById(payload.membershipId);
+    // Un acceso revocado se informa como tal (403) en buildLiveSession
+    if (
+      membership?.status === 'active' &&
+      membership.sessionsValidAfter &&
+      startedAt < Date.parse(membership.sessionsValidAfter)
+    ) {
+      throw sessionExpired('Un encargado cerró esta sesión. Inicia sesión de nuevo.');
+    }
+  }
+
+  /** Token nuevo si la sesión sigue viva y lleva más de una hora sin renovarse; si no, null. */
+  renewToken(authHeader?: string): string | null {
+    if (!authHeader?.startsWith('Bearer ')) return null;
+    try {
+      const payload = this.verifyToken(authHeader.slice('Bearer '.length).trim());
+      if (Date.now() - payload.iat < SESSION_RENEW_AFTER_MS) return null;
+      this.assertSessionAlive(payload);
+      this.buildLiveSession(payload.membershipId);
+      return this.signPayload({
+        ...payload,
+        iat: Date.now(),
+        auth: payload.auth ?? payload.iat,
+      });
+    } catch {
+      return null;
     }
   }
 
@@ -109,12 +180,7 @@ export class AuthService {
     }
 
     const session = this.buildLiveSession(membership.membershipId);
-    const token = this.signPayload({
-      membershipId: membership.membershipId,
-      userId: membership.userId,
-      organizationId: membership.organizationId,
-      iat: Date.now(),
-    });
+    const token = this.startSession(membership);
 
     return { token, session };
   }
@@ -134,9 +200,11 @@ export class AuthService {
 
     const clerkJwt = authHeader.slice('Bearer '.length).trim();
     let sub: string;
+    let clerkSessionId: string | undefined;
     try {
       const verified = await verifyClerkJwt(clerkJwt, { secretKey });
       sub = verified.sub;
+      clerkSessionId = verified.sid;
     } catch {
       throw new UnauthorizedException('Token de Clerk inválido o expirado.');
     }
@@ -169,13 +237,22 @@ export class AuthService {
       );
     }
 
+    // Un dispositivo cerrado a distancia conserva su sesión de Clerk: no debe volver a entrar con ella
+    const validAfter = this.store.findMembershipById(membership.membershipId)?.sessionsValidAfter;
+    if (validAfter) {
+      const startedAt = clerkSessionId
+        ? (await clerk.sessions.getSession(clerkSessionId)).createdAt
+        : 0;
+      if (startedAt < Date.parse(validAfter)) {
+        throw new UnauthorizedException({
+          code: 'SESSION_CLOSED',
+          message: 'Un encargado cerró esta sesión. Inicia sesión de nuevo.',
+        });
+      }
+    }
+
     const session = this.buildLiveSession(membership.membershipId);
-    const token = this.signPayload({
-      membershipId: membership.membershipId,
-      userId: membership.userId,
-      organizationId: membership.organizationId,
-      iat: Date.now(),
-    });
+    const token = this.startSession(membership);
 
     return { token, session };
   }
@@ -189,13 +266,14 @@ export class AuthService {
 
     const token = authHeader.slice('Bearer '.length).trim();
     const payload = this.verifyToken(token);
+    this.assertSessionAlive(payload);
     return this.buildLiveSession(payload.membershipId);
   }
 
   private buildLiveSession(membershipId: string): SessionContext {
     const membership = this.store.findMembershipById(membershipId);
     if (!membership) {
-      throw new UnauthorizedException('La membresía de esta sesión ya no existe.');
+      throw sessionExpired('La membresía de esta sesión ya no existe.');
     }
     if (membership.status !== 'active') {
       throw new ForbiddenException(
@@ -268,12 +346,7 @@ export class AuthService {
       if (!membership) {
         throw new UnauthorizedException('Membresía no encontrada tras cambio por PIN.');
       }
-      const token = this.signPayload({
-        membershipId: membership.membershipId,
-        userId: membership.userId,
-        organizationId: membership.organizationId,
-        iat: Date.now(),
-      });
+      const token = this.startSession(membership);
       return { token, session };
     } catch (err) {
       if (err instanceof ForbiddenException || err instanceof UnauthorizedException) {

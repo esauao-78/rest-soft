@@ -245,6 +245,26 @@ export default function EquipoAccesosPage() {
     }
   };
 
+  const handleCloseSessions = async (member?: MemberRecord) => {
+    const question = member
+      ? `¿Cerrar la sesión de ${member.fullName} en todos sus dispositivos?`
+      : '¿Cerrar la sesión de todos en todos los dispositivos? Tú también tendrás que entrar de nuevo.';
+    if (!window.confirm(question)) return;
+    setError(null);
+    setNotice(null);
+    try {
+      if (member) {
+        await apiClient.closeMemberSessions(member.membershipId);
+        setNotice(`Se cerraron las sesiones de ${member.fullName}. Puede volver a entrar.`);
+      } else {
+        await apiClient.closeAllSessions();
+      }
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron cerrar las sesiones.');
+    }
+  };
+
   const handleToggleRevoke = async (member: MemberRecord) => {
     setError(null);
     setNotice(null);
@@ -333,9 +353,16 @@ export default function EquipoAccesosPage() {
           <>
             {/* Miembros activos y revocación inmediata */}
             <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
-              <div className="flex items-center gap-2 border-b border-[#DFE5E8] pb-3">
+              <div className="flex flex-wrap items-center gap-2 border-b border-[#DFE5E8] pb-3">
                 <ShieldCheck className="h-5 w-5 text-[#103D40]" aria-hidden="true" />
                 <h2 className="text-base font-bold">Miembros de la empresa</h2>
+                <button
+                  type="button"
+                  onClick={() => void handleCloseSessions()}
+                  className="ml-auto min-h-[44px] rounded-xl border border-[#DFE5E8] px-3.5 py-2 text-xs font-bold text-[#103D40] hover:bg-[#F6F7F9]"
+                >
+                  Cerrar todas las sesiones
+                </button>
               </div>
 
               <ul className="mt-4 space-y-2.5">
@@ -435,6 +462,16 @@ export default function EquipoAccesosPage() {
                                 ? 'Cerrar permisos'
                                 : `Permisos (${(viewsDrafts[member.membershipId] ?? []).length})`}
                             </span>
+                          </button>
+                        )}
+
+                        {member.status === 'active' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCloseSessions(member)}
+                            className="min-h-[44px] rounded-xl border border-[#DFE5E8] bg-white px-3.5 py-2 text-xs font-bold text-[#103D40] hover:bg-[#F6F7F9]"
+                          >
+                            Cerrar sesiones
                           </button>
                         )}
 

@@ -29,8 +29,8 @@ import {
 import {
   apiClient,
   getStoredBranchId,
-  setStoredToken,
 } from '@/lib/api-client';
+import { useLogout } from '@/components/auth/ClerkWrapper';
 import {
   ProductExtrasModal,
   type ProductSelectionResult,
@@ -91,6 +91,7 @@ function getTableBadge(t: DiningTable): {
 }
 
 export default function RestiaMeserosPage() {
+  const logout = useLogout();
   const [session, setSession] = useState<SessionContext | null>(null);
   const [branchId, setBranchId] = useState<string | null>(null);
   const [branchName, setBranchName] = useState('');
@@ -486,10 +487,7 @@ export default function RestiaMeserosPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setStoredToken(null);
-              window.location.href = '/acceso';
-            }}
+            onClick={logout}
             aria-label="Cerrar sesión"
             className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20"
           >

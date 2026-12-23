@@ -23,7 +23,7 @@ import {
   type PersistedOrder,
   type ServiceRecoveryCaseRecord,
 } from '@mesa-norte/contracts';
-import { apiClient, getStoredBranchId } from '@/lib/api-client';
+import { apiClient, apiFetch, getStoredBranchId } from '@/lib/api-client';
 
 interface LogisticsOverviewData {
   policy: LogisticsBranchPolicy;
@@ -56,17 +56,11 @@ export default function OperacionRecepcionDespachoPage() {
   const [stlTips, setStlTips] = useState('80');
 
   const loadData = useCallback(async (targetBranchId: string) => {
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1'}/branches/${encodeURIComponent(targetBranchId)}/logistics/overview`,
-      {
-        headers: {
-          Authorization: `Bearer ${window.localStorage.getItem('mesa-norte:token:v1') ?? ''}`,
-        },
-      },
+    setData(
+      await apiFetch<LogisticsOverviewData>(
+        `/branches/${encodeURIComponent(targetBranchId)}/logistics/overview`,
+      ),
     );
-    if (!res.ok) throw new Error('No se pudo cargar recepción y despacho.');
-    const json = (await res.json()) as LogisticsOverviewData;
-    setData(json);
   }, []);
 
   useEffect(() => {
@@ -95,22 +89,8 @@ export default function OperacionRecepcionDespachoPage() {
     };
   }, [loadData]);
 
-  const callApi = async (path: string, method: 'POST' | 'PATCH', body: unknown) => {
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1'}${path}`,
-      {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${window.localStorage.getItem('mesa-norte:token:v1') ?? ''}`,
-        },
-        body: JSON.stringify(body),
-      },
-    );
-    const json = await res.json();
-    if (!res.ok) throw new Error(json?.message || 'Error en operación logística.');
-    return json;
-  };
+  const callApi = <T,>(path: string, method: 'POST' | 'PATCH', body: unknown) =>
+    apiFetch<T>(path, { method, body: JSON.stringify(body) });
 
   const handleTogglePin = async () => {
     if (!branchId || !data) return;
@@ -135,7 +115,7 @@ export default function OperacionRecepcionDespachoPage() {
     setError(null);
     setNotice(null);
     try {
-      const res = await callApi(
+      const res = await callApi<{ trip: DeliveryTripRecord; clientPinPreview?: string | null }>(
         `/branches/${branchId}/logistics/dispatch/${order.id}/handover`,
         'POST',
         {
@@ -163,7 +143,7 @@ export default function OperacionRecepcionDespachoPage() {
     setError(null);
     setNotice(null);
     try {
-      const res = await callApi(`/branches/${branchId}/logistics/settlements`, 'POST', {
+      const res = await callApi<{ settlement: DriverSettlementRecord }>(`/branches/${branchId}/logistics/settlements`, 'POST', {
         driverUserId: data?.drivers[0]?.driverUserId ?? 'driver-own-1',
         driverName: driverNameInput.trim() || 'Repartidor',
         shiftDate: new Date().toISOString().slice(0, 10),

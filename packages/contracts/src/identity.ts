@@ -409,6 +409,8 @@ export interface MemberRecord {
   /** Pantallas personalizadas visibles para este colaborador */
   allowedViews?: UserViewKey[] | null;
   revokedAt: string | null;
+  /** Las sesiones iniciadas antes de este momento ya no sirven */
+  sessionsValidAfter?: string | null;
 }
 
 export interface InvitationRecord {

@@ -37,6 +37,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
       else if (status === HttpStatus.NOT_FOUND) code = 'NOT_FOUND';
       else if (status === HttpStatus.BAD_REQUEST) code = 'VALIDATION_ERROR';
       else code = `HTTP_${status}`;
+
+      // El navegador necesita saber si el 401 es por la sesión o por otra causa
+      const own = typeof response === 'object' ? (response as { code?: unknown }).code : undefined;
+      if (typeof own === 'string' && own.startsWith('SESSION_')) code = own;
     } else if (exception instanceof Error) {
       // Registro estructurado sin datos personales (PII) ni secretos
       console.error(

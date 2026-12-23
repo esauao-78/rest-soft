@@ -1599,6 +1599,8 @@ export class TenantStoreService {
 
     target.status = params.status;
     target.revokedAt = params.status === 'revoked' ? new Date().toISOString() : null;
+    // Al reactivarlo tendrá que entrar de nuevo: sus dispositivos anteriores no reviven
+    if (params.status === 'revoked') target.sessionsValidAfter = target.revokedAt;
 
     this.appendAudit({
       organizationId: params.organizationId,
@@ -1615,6 +1617,36 @@ export class TenantStoreService {
     const { organizationId: _org, ...clean } = target;
     void _org;
     return { ok: true, member: clean };
+  }
+
+  /** Cierra las sesiones de un colaborador o, sin `membershipId`, las de toda la empresa. */
+  closeSessions(params: {
+    organizationId: string;
+    membershipId?: string;
+    actor: { userId: string; fullName: string };
+  }): number {
+    const targets = this.db.memberships.filter(
+      (m) =>
+        m.organizationId === params.organizationId &&
+        (!params.membershipId || m.membershipId === params.membershipId),
+    );
+    if (targets.length === 0) return 0;
+    const now = new Date().toISOString();
+    for (const target of targets) target.sessionsValidAfter = now;
+    this.appendAudit({
+      organizationId: params.organizationId,
+      branchId: null,
+      actorUserId: params.actor.userId,
+      actorName: params.actor.fullName,
+      action: 'membership.sessions_closed',
+      targetType: params.membershipId ? 'membership' : 'organization',
+      targetId: params.membershipId ?? params.organizationId,
+      reason: params.membershipId
+        ? `Sesiones cerradas en todos los dispositivos de ${targets[0]!.email}`
+        : 'Sesiones cerradas en todos los dispositivos de la empresa',
+    });
+    this.saveToDisk(this.db);
+    return targets.length;
   }
 
   updateMembershipBranches(params: {

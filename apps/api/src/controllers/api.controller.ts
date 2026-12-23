@@ -1150,6 +1150,38 @@ export class ApiController {
     };
   }
 
+  @Post('team/members/:membershipId/close-sessions')
+  closeMemberSessions(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('membershipId') membershipId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    const closed = this.store.closeSessions({
+      organizationId: session.organization.id,
+      membershipId,
+      actor: this.toActor(session),
+    });
+    if (closed === 0) throw new NotFoundException('Miembro no encontrado en tu empresa.');
+    return { requestId: req.requestId ?? 'req-close-sessions', closed };
+  }
+
+  /** Para una tableta perdida: también cierra la sesión de quien lo pide. */
+  @Post('team/close-sessions')
+  closeAllSessions(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    const closed = this.store.closeSessions({
+      organizationId: session.organization.id,
+      actor: this.toActor(session),
+    });
+    return { requestId: req.requestId ?? 'req-close-all-sessions', closed };
+  }
+
   @Post('team/members/:membershipId/restore')
   restoreMember(
     @Headers('authorization') authHeader: string | undefined,

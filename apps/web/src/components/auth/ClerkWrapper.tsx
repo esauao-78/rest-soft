@@ -2,23 +2,28 @@
 
 import { createContext, useContext, type ReactNode } from 'react';
 import { ClerkProvider, useClerk } from '@clerk/nextjs';
+import { setStoredToken } from '@/lib/api-client';
+
+/** `stay` cierra la cuenta de Clerk sin salir de la pantalla actual */
+type ClerkSignOut = (options?: { stay?: boolean }) => Promise<void>;
 
 const ClerkEnabledContext = createContext(false);
-const ClerkSignOutContext = createContext<() => Promise<void>>(async () => {});
+const ClerkSignOutContext = createContext<ClerkSignOut>(async () => {});
 
 export function useClerkEnabled(): boolean {
   return useContext(ClerkEnabledContext);
 }
 
-export function useClerkSignOut(): () => Promise<void> {
+export function useClerkSignOut(): ClerkSignOut {
   return useContext(ClerkSignOutContext);
 }
 
 function ClerkSignOutBridge({ children }: { children: ReactNode }) {
   const { signOut } = useClerk();
-  const handleSignOut = async () => {
+  const handleSignOut: ClerkSignOut = async (options) => {
     try {
-      await signOut({ redirectUrl: '/acceso' });
+      if (options?.stay) await signOut(() => undefined);
+      else await signOut({ redirectUrl: '/acceso' });
     } catch {
       // Fallback si la sesión ya había expirado
     }
@@ -28,6 +33,15 @@ function ClerkSignOutBridge({ children }: { children: ReactNode }) {
       {children}
     </ClerkSignOutContext.Provider>
   );
+}
+
+/** Cierra la sesión de Restia y la de Clerk; si no, `/acceso` volvería a entrar sola. */
+export function useLogout(): () => void {
+  const clerkSignOut = useClerkSignOut();
+  return () => {
+    setStoredToken(null);
+    void clerkSignOut().finally(() => window.location.assign('/acceso'));
+  };
 }
 
 export function ClerkAuthWrapper({

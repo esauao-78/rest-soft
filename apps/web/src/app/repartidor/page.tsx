@@ -12,7 +12,7 @@ import {
   Truck,
 } from 'lucide-react';
 import type { DeliveryTripRecord } from '@mesa-norte/contracts';
-import { apiClient, getStoredBranchId } from '@/lib/api-client';
+import { apiClient, apiFetch, getStoredBranchId } from '@/lib/api-client';
 
 export default function RestiaDriverPage() {
   const [branchId, setBranchId] = useState<string | null>(null);
@@ -25,16 +25,9 @@ export default function RestiaDriverPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadTrips = useCallback(async (targetBranchId: string) => {
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1'}/branches/${encodeURIComponent(targetBranchId)}/logistics/overview`,
-      {
-        headers: {
-          Authorization: `Bearer ${window.localStorage.getItem('mesa-norte:token:v1') ?? ''}`,
-        },
-      },
+    const json = await apiFetch<{ trips: DeliveryTripRecord[] }>(
+      `/branches/${encodeURIComponent(targetBranchId)}/logistics/overview`,
     );
-    if (!res.ok) throw new Error('No se pudieron cargar tus viajes.');
-    const json = (await res.json()) as { trips: DeliveryTripRecord[] };
     setTrips(json.trips.filter((t) => t.stage === 'en_entrega'));
   }, []);
 
@@ -70,21 +63,15 @@ export default function RestiaDriverPage() {
     setError(null);
     setNotice(null);
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1'}/branches/${encodeURIComponent(branchId)}/logistics/trips/${encodeURIComponent(trip.id)}/deliver`,
+      await apiFetch(
+        `/branches/${encodeURIComponent(branchId)}/logistics/trips/${encodeURIComponent(trip.id)}/deliver`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${window.localStorage.getItem('mesa-norte:token:v1') ?? ''}`,
-          },
           body: JSON.stringify({
             pin: trip.pinRequired ? (pinDrafts[trip.id] ?? '').trim() : undefined,
           }),
         },
       );
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.message || 'No se pudo confirmar entrega.');
       await loadTrips(branchId);
       setNotice(`Entrega confirmada para ${trip.orderFolio}. Seguimiento GPS detenido.`);
     } catch (err) {

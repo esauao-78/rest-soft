@@ -101,6 +101,8 @@ export interface GrantSupportAccessInput {
 }
 
 const DEFAULT_PLATFORM_ADMIN_EMAIL = 'admin@mesanorte.mx';
+/** El panel global se vuelve a autenticar cada jornada */
+const PLATFORM_SESSION_MS = 8 * 60 * 60 * 1000;
 const PLATFORM_ADMIN_NAME = 'Dirección SaaS Restia';
 const DEFAULT_PLATFORM_TEST_MFA_CODE = '654321';
 
@@ -1129,7 +1131,8 @@ export class SaasBillingService {
       });
     }
     const admin = this.activePlatformTokens.get(token);
-    if (!admin) {
+    if (!admin || Date.now() - Date.parse(admin.verifiedAt) > PLATFORM_SESSION_MS) {
+      this.activePlatformTokens.delete(token);
       throw new UnauthorizedException('Sesión MFA de /plataforma inválida o expirada.');
     }
     return admin;
