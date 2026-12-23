@@ -25,6 +25,7 @@ const VIEW_TO_ROUTE: Record<UserViewKey, string> = {
   finanzas: '/administracion/finanzas',
   pagos_cfdi: '/administracion/pagos-cfdi',
   rh: '/rh',
+  limpieza: '/operacion/limpieza',
   configuracion: '/configuracion/equipo',
 };
 import {

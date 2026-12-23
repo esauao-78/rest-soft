@@ -46,7 +46,13 @@ export type SaasModuleKey =
   | 'marketing.email'
   | 'marketing.whatsapp'
   | 'marketing.creativo'
-  | 'marketing.social';
+  | 'marketing.social'
+  // Módulos RESTIA V4 (Fases 59–70 · desactivados inicialmente para clientes existentes)
+  | 'operacion.perfiles_puesto'
+  | 'operacion.mesero_visual'
+  | 'operacion.kds_exclusivo'
+  | 'operacion.limpieza'
+  | 'operacion.cronometros_kds';
 
 export interface SaasModuleDefinition {
   key: SaasModuleKey;
@@ -103,6 +109,12 @@ export const SAAS_MODULE_CATALOG: readonly SaasModuleDefinition[] = [
   { key: 'marketing.whatsapp', label: 'Marketing · Automatizaciones WhatsApp', category: 'marketing', dependsOn: ['marketing.crm', 'whatsapp_ia'], description: 'Flujos con permiso, plantillas aprobadas y ventana de servicio.' },
   { key: 'marketing.creativo', label: 'Marketing · Estudio Creativo IA', category: 'marketing', dependsOn: ['marketing.crm'], description: 'Creatividades desde fotos reales con precios verificados.' },
   { key: 'marketing.social', label: 'Marketing · Calendario Social (Zernio / Meta)', category: 'marketing', dependsOn: ['marketing.creativo'], description: 'Programación y publicación orgánica con un proveedor por destino.' },
+  // Módulos RESTIA V4 (apagados por defecto hasta autorización por plan/empresa/sucursal)
+  { key: 'operacion.perfiles_puesto', label: 'V4 · Perfiles Operativos y Cambio de Empleado', category: 'operaciones', dependsOn: [], description: 'Pantalla inicial por puesto, vista previa y cambio rápido por PIN en tablet compartida.' },
+  { key: 'operacion.mesero_visual', label: 'V4 · Restia Meseros (Comanda Visual)', category: 'operaciones', dependsOn: ['pos_mesas', 'operacion.perfiles_puesto'], description: 'Interfaz táctil exclusiva para meseros con catálogo fotográfico y bloqueos en servidor.' },
+  { key: 'operacion.kds_exclusivo', label: 'V4 · Restia Kitchen y Barra (Monitor Negro)', category: 'operaciones', dependsOn: ['kds', 'operacion.perfiles_puesto'], description: 'Monitor negro full-screen exclusivo por estación sin precios ni menús administrativos.' },
+  { key: 'operacion.limpieza', label: 'V4 · Roles de Limpieza y Rotación', category: 'operaciones', dependsOn: ['operacion.perfiles_puesto'], description: 'Planificador diario/semanal/mensual, rotación automática, QR de áreas y limpieza de mesas.' },
+  { key: 'operacion.cronometros_kds', label: 'V4 · Cronómetros de Preparación KDS', category: 'operaciones', dependsOn: ['kds'], description: 'Cuenta regresiva sincronizada al servidor por producto y estación.' },
 ] as const;
 
 export type ModuleEntitlementSource = 'plan' | 'addon' | 'exception';

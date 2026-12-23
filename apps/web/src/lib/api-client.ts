@@ -670,6 +670,46 @@ export const apiClient = {
     );
   },
 
+  updateMemberOperationalProfile(
+    membershipId: string,
+    payload: {
+      profileKey: string;
+      homeRoute?: string;
+      allowedZones?: string[];
+      allowedStations?: string[];
+      allowedActions?: string[];
+      accessStartTime?: string | null;
+      accessEndTime?: string | null;
+      validFrom?: string | null;
+      validUntil?: string | null;
+      strictWorkspaceMode?: boolean;
+      deviceCode?: string | null;
+      operationalPin?: string | null;
+    },
+  ) {
+    return apiFetch<{ requestId: string; member: MemberRecord }>(
+      `/team/members/${encodeURIComponent(membershipId)}/operational-profile`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  switchEmployeeByPin(payload: {
+    identifier: string;
+    pin: string;
+    deviceLabel?: string;
+  }) {
+    return apiFetch<{ requestId: string; token: string; session: SessionContext }>(
+      '/auth/pin-switch',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
   addOrderRound(
     branchId: string,
     orderId: string,

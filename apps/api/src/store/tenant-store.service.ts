@@ -1,10 +1,13 @@
 import { Injectable } from '@nestjs/common';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   ALL_USER_VIEWS,
+  OPERATIONAL_PROFILE_DEFAULTS,
   evaluateProductSelection,
   resolveMemberAllowedViews,
+  resolveOperationalProfile,
   resolveProductBasePriceCents,
   type AuditLogEntry,
   type BranchOperationalConfig,
@@ -18,6 +21,9 @@ import {
   type MembershipRole,
   type ModifierGroup,
   type OnboardingState,
+  type OperationalActionKey,
+  type OperationalProfileConfig,
+  type OperationalProfileKey,
   type OrderLineItem,
   type OrganizationSummary,
   type PersistedOrder,
@@ -1692,6 +1698,206 @@ export class TenantStoreService {
     });
     this.saveToDisk(this.db);
     return target;
+  }
+
+  private hashOperationalPin(pin: string): string {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(pin, salt, 32).toString('hex');
+    return `scrypt$${salt}$${derived}`;
+  }
+
+  private verifyHashedOperationalPin(pin: string, stored: string): boolean {
+    const parts = stored.split('$');
+    if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+    const [, salt, expectedHex] = parts;
+    if (!salt || !expectedHex) return false;
+    const derived = crypto.scryptSync(pin, salt, 32);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  }
+
+  updateMemberOperationalProfile(
+    organizationId: string,
+    membershipId: string,
+    input: {
+      profileKey: OperationalProfileKey;
+      homeRoute?: string;
+      allowedZones?: string[];
+      allowedStations?: string[];
+      allowedActions?: OperationalActionKey[];
+      accessStartTime?: string | null;
+      accessEndTime?: string | null;
+      validFrom?: string | null;
+      validUntil?: string | null;
+      strictWorkspaceMode?: boolean;
+      deviceCode?: string | null;
+      operationalPin?: string | null;
+    },
+    actor: { userId: string; fullName: string },
+  ): MemberRecord {
+    const target = this.db.memberships.find(
+      (m) => m.organizationId === organizationId && m.membershipId === membershipId,
+    );
+    if (!target) {
+      throw new Error('Miembro no encontrado en la organización.');
+    }
+    if (!OPERATIONAL_PROFILE_DEFAULTS[input.profileKey]) {
+      throw new Error('Perfil operativo no reconocido.');
+    }
+
+    const cleanCode =
+      input.deviceCode !== undefined
+        ? input.deviceCode?.trim().toUpperCase() || null
+        : (target.deviceCode ?? null);
+    if (cleanCode) {
+      const collision = this.db.memberships.find(
+        (m) =>
+          m.organizationId === organizationId &&
+          m.membershipId !== membershipId &&
+          m.deviceCode?.toLowerCase() === cleanCode.toLowerCase(),
+      );
+      if (collision) {
+        throw new Error(
+          `El código de empleado «${cleanCode}» ya está asignado a ${collision.fullName}.`,
+        );
+      }
+    }
+
+    const resolved: OperationalProfileConfig = resolveOperationalProfile(target.role, {
+      profileKey: input.profileKey,
+      homeRoute: input.homeRoute,
+      allowedZones: (input.allowedZones ?? []).map((z) => z.trim()).filter(Boolean),
+      allowedStations: (input.allowedStations ?? []).map((s) => s.trim()).filter(Boolean),
+      allowedActions: input.allowedActions,
+      accessStartTime: input.accessStartTime?.trim() || null,
+      accessEndTime: input.accessEndTime?.trim() || null,
+      validFrom: input.validFrom?.trim() || null,
+      validUntil: input.validUntil?.trim() || null,
+      strictWorkspaceMode: input.strictWorkspaceMode,
+    });
+
+    target.operationalProfile = resolved;
+    target.deviceCode = cleanCode;
+
+    if (input.operationalPin !== undefined) {
+      this.db.operationalPinSecretsByMembershipId =
+        this.db.operationalPinSecretsByMembershipId ?? {};
+      const cleanPin = input.operationalPin?.trim() || null;
+      if (cleanPin) {
+        if (!/^\d{4,6}$/.test(cleanPin)) {
+          throw new Error('El PIN operativo debe tener entre 4 y 6 dígitos numéricos.');
+        }
+        this.db.operationalPinSecretsByMembershipId[membershipId] = {
+          hash: this.hashOperationalPin(cleanPin),
+          failedAttempts: 0,
+          lockedUntil: null,
+        };
+        target.operationalPinConfigured = true;
+      } else {
+        delete this.db.operationalPinSecretsByMembershipId[membershipId];
+        target.operationalPinConfigured = false;
+      }
+    }
+
+    this.appendAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'team.operational_profile_updated',
+      targetType: 'membership',
+      targetId: membershipId,
+      reason: `Perfil operativo de ${target.fullName} actualizado a ${resolved.profileKey} (${resolved.homeRoute})`,
+    });
+    this.saveToDisk(this.db);
+    return target;
+  }
+
+  verifyOperationalPinSwitch(
+    organizationId: string,
+    identifier: string,
+    pin: string,
+    actor: { userId: string; fullName: string; membershipId?: string },
+    deviceLabel?: string,
+  ): { membershipId: string } {
+    const cleanId = identifier.trim().toLowerCase();
+    const cleanPin = pin.trim();
+    if (!cleanId || !/^\d{4,6}$/.test(cleanPin)) {
+      throw new Error('Ingresa el código o correo del empleado y un PIN de 4 a 6 dígitos.');
+    }
+
+    const target = this.db.memberships.find(
+      (m) =>
+        m.organizationId === organizationId &&
+        (m.deviceCode?.toLowerCase() === cleanId || m.email.toLowerCase() === cleanId),
+    );
+    if (!target) {
+      throw new Error('Empleado no encontrado en esta empresa.');
+    }
+    if (target.status !== 'active') {
+      throw new Error('El acceso de este empleado está revocado.');
+    }
+
+    const nowMs = Date.now();
+    const todayIso = new Date(nowMs).toISOString().slice(0, 10);
+    const prof = target.operationalProfile;
+    if (prof?.validFrom && todayIso < prof.validFrom) {
+      throw new Error('El acceso operativo de este empleado aún no inicia vigencia.');
+    }
+    if (prof?.validUntil && todayIso > prof.validUntil) {
+      throw new Error('La vigencia de acceso operativo de este empleado ha expirado.');
+    }
+
+    this.db.operationalPinSecretsByMembershipId =
+      this.db.operationalPinSecretsByMembershipId ?? {};
+    const secret = this.db.operationalPinSecretsByMembershipId[target.membershipId];
+
+    if (secret?.lockedUntil && new Date(secret.lockedUntil).getTime() > nowMs) {
+      throw new Error('PIN bloqueado temporalmente por intentos fallidos. Intenta en 5 minutos.');
+    }
+
+    let valid = false;
+    if (secret?.hash) {
+      valid = this.verifyHashedOperationalPin(cleanPin, secret.hash);
+    } else if (target.pinCode && target.pinCode === cleanPin) {
+      valid = true;
+      this.db.operationalPinSecretsByMembershipId[target.membershipId] = {
+        hash: this.hashOperationalPin(cleanPin),
+        failedAttempts: 0,
+        lockedUntil: null,
+      };
+      target.operationalPinConfigured = true;
+    }
+
+    if (!valid) {
+      if (secret) {
+        secret.failedAttempts += 1;
+        if (secret.failedAttempts >= 5) {
+          secret.lockedUntil = new Date(nowMs + 5 * 60 * 1000).toISOString();
+        }
+        this.saveToDisk(this.db);
+      }
+      throw new Error('PIN incorrecto.');
+    }
+
+    if (secret) {
+      secret.failedAttempts = 0;
+      secret.lockedUntil = null;
+    }
+
+    this.appendAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'auth.device_employee_switched',
+      targetType: 'membership',
+      targetId: target.membershipId,
+      reason: `Cambio de empleado en dispositivo${deviceLabel ? ` (${deviceLabel})` : ''}: ${actor.fullName} → ${target.fullName}`,
+    });
+    this.saveToDisk(this.db);
+    return { membershipId: target.membershipId };
   }
 
   persistAndAudit(

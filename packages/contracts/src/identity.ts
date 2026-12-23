@@ -48,6 +48,242 @@ export interface BranchSummary {
   scheduleSummary?: string;
 }
 
+export type OperationalProfileKey =
+  | 'propietario'
+  | 'administrador'
+  | 'gerente'
+  | 'mesero'
+  | 'cajero'
+  | 'chef'
+  | 'cocinero'
+  | 'barra'
+  | 'recepcionista'
+  | 'repartidor'
+  | 'almacenista'
+  | 'limpieza'
+  | 'supervisor_limpieza'
+  | 'mantenimiento'
+  | 'contador';
+
+export type OperationalActionKey =
+  | 'mesas.ver'
+  | 'comandas.enviar'
+  | 'kds.preparar'
+  | 'kds.marcar_listo'
+  | 'caja.cobrar'
+  | 'precios.editar'
+  | 'descuentos.aplicar'
+  | 'comandas.cancelar_enviada'
+  | 'limpieza.ver'
+  | 'limpieza.completar'
+  | 'limpieza.supervisar'
+  | 'reparto.entregar'
+  | 'inventario.editar'
+  | 'admin.ver'
+  | 'finanzas.ver'
+  | 'rh.ver';
+
+export interface OperationalProfileConfig {
+  profileKey: OperationalProfileKey;
+  homeRoute: string;
+  allowedZones: string[];
+  allowedStations: string[];
+  allowedActions: OperationalActionKey[];
+  accessStartTime?: string | null;
+  accessEndTime?: string | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
+  strictWorkspaceMode: boolean;
+}
+
+export const OPERATIONAL_PROFILE_LABELS: Record<OperationalProfileKey, string> = {
+  propietario: 'Propietario',
+  administrador: 'Administrador',
+  gerente: 'Gerente',
+  mesero: 'Mesero',
+  cajero: 'Cajero',
+  chef: 'Chef',
+  cocinero: 'Cocinero',
+  barra: 'Bartender / Barra',
+  recepcionista: 'Recepcionista',
+  repartidor: 'Repartidor',
+  almacenista: 'Almacenista',
+  limpieza: 'Personal de limpieza',
+  supervisor_limpieza: 'Supervisor de limpieza',
+  mantenimiento: 'Mantenimiento',
+  contador: 'Contador',
+};
+
+export const OPERATIONAL_ACTION_LABELS: Record<OperationalActionKey, string> = {
+  'mesas.ver': 'Ver mesas asignadas',
+  'comandas.enviar': 'Capturar y enviar comandas',
+  'kds.preparar': 'Iniciar preparación en KDS',
+  'kds.marcar_listo': 'Marcar partidas listas en KDS',
+  'caja.cobrar': 'Cobrar y cerrar cuentas',
+  'precios.editar': 'Modificar precios del menú',
+  'descuentos.aplicar': 'Aplicar descuentos y cortesías',
+  'comandas.cancelar_enviada': 'Cancelar partidas ya enviadas',
+  'limpieza.ver': 'Ver tareas de limpieza asignadas',
+  'limpieza.completar': 'Completar tareas de limpieza',
+  'limpieza.supervisar': 'Supervisar, aprobar y reasignar limpieza',
+  'reparto.entregar': 'Gestionar y confirmar entregas',
+  'inventario.editar': 'Ajustar inventario y compras',
+  'admin.ver': 'Ver configuración administrativa',
+  'finanzas.ver': 'Ver finanzas, ventas y contabilidad',
+  'rh.ver': 'Ver Recursos Humanos y nómina',
+};
+
+const ALL_OPERATIONAL_ACTIONS: OperationalActionKey[] = Object.keys(
+  OPERATIONAL_ACTION_LABELS,
+) as OperationalActionKey[];
+
+export const OPERATIONAL_PROFILE_DEFAULTS: Record<
+  OperationalProfileKey,
+  Omit<OperationalProfileConfig, 'allowedZones' | 'allowedStations'>
+> = {
+  propietario: {
+    profileKey: 'propietario',
+    homeRoute: '/operacion/mesas',
+    allowedActions: [...ALL_OPERATIONAL_ACTIONS],
+    strictWorkspaceMode: false,
+  },
+  administrador: {
+    profileKey: 'administrador',
+    homeRoute: '/operacion/mesas',
+    allowedActions: [...ALL_OPERATIONAL_ACTIONS],
+    strictWorkspaceMode: false,
+  },
+  gerente: {
+    profileKey: 'gerente',
+    homeRoute: '/operacion/mesas',
+    allowedActions: [...ALL_OPERATIONAL_ACTIONS],
+    strictWorkspaceMode: false,
+  },
+  mesero: {
+    profileKey: 'mesero',
+    homeRoute: '/operacion/mesas',
+    allowedActions: ['mesas.ver', 'comandas.enviar'],
+    strictWorkspaceMode: true,
+  },
+  cajero: {
+    profileKey: 'cajero',
+    homeRoute: '/operacion/caja',
+    allowedActions: ['mesas.ver', 'comandas.enviar', 'caja.cobrar'],
+    strictWorkspaceMode: false,
+  },
+  chef: {
+    profileKey: 'chef',
+    homeRoute: '/operacion/cocina',
+    allowedActions: ['kds.preparar', 'kds.marcar_listo'],
+    strictWorkspaceMode: true,
+  },
+  cocinero: {
+    profileKey: 'cocinero',
+    homeRoute: '/operacion/cocina',
+    allowedActions: ['kds.preparar', 'kds.marcar_listo'],
+    strictWorkspaceMode: true,
+  },
+  barra: {
+    profileKey: 'barra',
+    homeRoute: '/operacion/cocina?station=barra',
+    allowedActions: ['kds.preparar', 'kds.marcar_listo'],
+    strictWorkspaceMode: true,
+  },
+  recepcionista: {
+    profileKey: 'recepcionista',
+    homeRoute: '/operacion/pedidos',
+    allowedActions: ['mesas.ver', 'reparto.entregar'],
+    strictWorkspaceMode: true,
+  },
+  repartidor: {
+    profileKey: 'repartidor',
+    homeRoute: '/operacion/reparto',
+    allowedActions: ['reparto.entregar'],
+    strictWorkspaceMode: true,
+  },
+  almacenista: {
+    profileKey: 'almacenista',
+    homeRoute: '/administracion/inventario',
+    allowedActions: ['inventario.editar'],
+    strictWorkspaceMode: true,
+  },
+  limpieza: {
+    profileKey: 'limpieza',
+    homeRoute: '/operacion/limpieza',
+    allowedActions: ['limpieza.ver', 'limpieza.completar'],
+    strictWorkspaceMode: true,
+  },
+  supervisor_limpieza: {
+    profileKey: 'supervisor_limpieza',
+    homeRoute: '/operacion/limpieza',
+    allowedActions: ['limpieza.ver', 'limpieza.completar', 'limpieza.supervisar'],
+    strictWorkspaceMode: true,
+  },
+  mantenimiento: {
+    profileKey: 'mantenimiento',
+    homeRoute: '/operacion/equipos',
+    allowedActions: ['limpieza.ver'],
+    strictWorkspaceMode: true,
+  },
+  contador: {
+    profileKey: 'contador',
+    homeRoute: '/administracion/contabilidad',
+    allowedActions: ['finanzas.ver'],
+    strictWorkspaceMode: true,
+  },
+};
+
+export function defaultOperationalProfileKeyForRole(
+  role: MembershipRole,
+): OperationalProfileKey {
+  switch (role) {
+    case 'owner':
+      return 'propietario';
+    case 'manager':
+      return 'gerente';
+    case 'waiter':
+      return 'mesero';
+    case 'cashier':
+      return 'cajero';
+    case 'kitchen':
+      return 'cocinero';
+    case 'inventory':
+      return 'almacenista';
+    case 'accounting':
+      return 'contador';
+    case 'delivery':
+      return 'repartidor';
+    default:
+      return 'mesero';
+  }
+}
+
+export function resolveOperationalProfile(
+  role: MembershipRole,
+  custom?: Partial<OperationalProfileConfig> | null,
+): OperationalProfileConfig {
+  const key = custom?.profileKey ?? defaultOperationalProfileKeyForRole(role);
+  const base = OPERATIONAL_PROFILE_DEFAULTS[key] ?? OPERATIONAL_PROFILE_DEFAULTS.mesero;
+  return {
+    profileKey: key,
+    homeRoute: custom?.homeRoute?.trim() || base.homeRoute,
+    allowedZones: Array.isArray(custom?.allowedZones) ? custom.allowedZones : [],
+    allowedStations: Array.isArray(custom?.allowedStations) ? custom.allowedStations : [],
+    allowedActions:
+      Array.isArray(custom?.allowedActions) && custom.allowedActions.length > 0
+        ? custom.allowedActions
+        : [...base.allowedActions],
+    accessStartTime: custom?.accessStartTime ?? null,
+    accessEndTime: custom?.accessEndTime ?? null,
+    validFrom: custom?.validFrom ?? null,
+    validUntil: custom?.validUntil ?? null,
+    strictWorkspaceMode:
+      typeof custom?.strictWorkspaceMode === 'boolean'
+        ? custom.strictWorkspaceMode
+        : base.strictWorkspaceMode,
+  };
+}
+
 export type UserViewKey =
   | 'mesas'
   | 'pedidos'
@@ -62,6 +298,7 @@ export type UserViewKey =
   | 'finanzas'
   | 'pagos_cfdi'
   | 'rh'
+  | 'limpieza'
   | 'configuracion';
 
 export const ALL_USER_VIEWS: readonly UserViewKey[] = [
@@ -78,6 +315,7 @@ export const ALL_USER_VIEWS: readonly UserViewKey[] = [
   'finanzas',
   'pagos_cfdi',
   'rh',
+  'limpieza',
   'configuracion',
 ];
 
@@ -95,6 +333,7 @@ export const USER_VIEW_LABELS: Record<UserViewKey, string> = {
   finanzas: 'Finanzas y reportes',
   pagos_cfdi: 'Pagos MP y CFDI 4.0',
   rh: 'Recursos Humanos (RH)',
+  limpieza: 'Roles de limpieza',
   configuracion: 'Configuración y equipo',
 };
 
@@ -130,6 +369,10 @@ export interface SessionContext {
   allowedBranches: BranchSummary[];
   /** Pantallas visibles asignadas al usuario según rol o personalización */
   allowedViews?: UserViewKey[];
+  /** Perfil operativo V4 (Fase 69L): pantalla inicial, zonas, estaciones y acciones permitidas */
+  operationalProfile?: OperationalProfileConfig;
+  /** Código corto de empleado para cambio rápido en tablet compartida */
+  deviceCode?: string | null;
   /** Módulos SaaS habilitados para la empresa (y sus sucursales) */
   enabledModules?: string[];
   onboardingCompleted: boolean;
@@ -145,6 +388,12 @@ export interface MemberRecord {
   branchIds: string[];
   /** PIN individual de autorización (4-6 dígitos) para proteger mesas del mesero */
   pinCode?: string | null;
+  /** Código corto de empleado (ej. MES-01) para cambio rápido en tablet compartida */
+  deviceCode?: string | null;
+  /** true si el empleado ya tiene PIN operativo con hash scrypt configurado (nunca expone el hash) */
+  operationalPinConfigured?: boolean;
+  /** Perfil operativo V4 (Fase 69L) */
+  operationalProfile?: OperationalProfileConfig | null;
   /** Pantallas personalizadas visibles para este colaborador */
   allowedViews?: UserViewKey[] | null;
   revokedAt: string | null;

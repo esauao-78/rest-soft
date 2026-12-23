@@ -4780,4 +4780,99 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .expect(200);
     expect(exp.body.content).toContain('FORMATO=CONTPAQI');
   });
+
+  it('Fase 69L · Perfiles operativos, cambio por PIN scrypt en tablet compartida, revocación y aislamiento multiempresa', async () => {
+    const ownerRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const ownerToken = ownerRes.body.token as string;
+
+    const teamRes = await request(app.getHttpServer())
+      .get('/api/v1/team/members')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    const waiter = (teamRes.body.members as Array<{ membershipId: string; role: string }>).find(
+      (m) => m.role === 'waiter',
+    );
+    expect(waiter).toBeDefined();
+
+    // 1. Configurar perfil operativo de Mesero con zona Salón A, código MES-69L y PIN 2468
+    const updMesero = await request(app.getHttpServer())
+      .patch(`/api/v1/team/members/${waiter!.membershipId}/operational-profile`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        profileKey: 'mesero',
+        allowedZones: ['Salón A'],
+        deviceCode: 'MES-69L',
+        operationalPin: '2468',
+        strictWorkspaceMode: true,
+      })
+      .expect(200);
+    expect(updMesero.body.member.deviceCode).toBe('MES-69L');
+    expect(updMesero.body.member.operationalPinConfigured).toBe(true);
+    expect(updMesero.body.member.operationalPinHash).toBeUndefined();
+    expect(updMesero.body.member.operationalProfile.homeRoute).toBe('/operacion/mesas');
+    expect(updMesero.body.member.operationalProfile.allowedZones).toEqual(['Salón A']);
+
+    // 2. PIN incorrecto es rechazado
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/pin-switch')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ identifier: 'MES-69L', pin: '9999' })
+      .expect(401);
+
+    // 3. Cambio seguro de empleado en tablet compartida con código + PIN válido
+    const swMesero = await request(app.getHttpServer())
+      .post('/api/v1/auth/pin-switch')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ identifier: 'MES-69L', pin: '2468', deviceLabel: 'Tablet-Salon-1' })
+      .expect(201);
+    expect(swMesero.body.session.role).toBe('waiter');
+    expect(swMesero.body.session.operationalProfile.profileKey).toBe('mesero');
+    expect(swMesero.body.session.operationalProfile.allowedZones).toEqual(['Salón A']);
+    const waiterToken = swMesero.body.token as string;
+
+    // 4. El mesero no puede acceder a endpoints administrativos (ej. listar equipo)
+    await request(app.getHttpServer())
+      .get('/api/v1/team/members')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .expect(403);
+
+    // 5. Aislamiento multiempresa: Empresa B no puede cambiar a MES-69L de Empresa A
+    const orgBRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'luis@elfaro.mx' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/pin-switch')
+      .set('Authorization', `Bearer ${orgBRes.body.token as string}`)
+      .send({ identifier: 'MES-69L', pin: '2468' })
+      .expect(401);
+
+    // 6. Al revocar al empleado, su sesión activa y el cambio por PIN quedan bloqueados de inmediato
+    await request(app.getHttpServer())
+      .post(`/api/v1/team/members/${waiter!.membershipId}/revoke`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ reason: 'Prueba revocación 69L' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/pin-switch')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ identifier: 'MES-69L', pin: '2468' })
+      .expect(401);
+
+    // Restaurar para no afectar pruebas posteriores
+    await request(app.getHttpServer())
+      .post(`/api/v1/team/members/${waiter!.membershipId}/restore`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ reason: 'Fin prueba 69L' })
+      .expect(201);
+  });
 });

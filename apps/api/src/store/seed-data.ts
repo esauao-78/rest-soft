@@ -141,6 +141,11 @@ export interface PersistedTenantDatabase {
   users: AuthUserProfile[];
   branches: BranchSummary[];
   memberships: Array<MemberRecord & { organizationId: string }>;
+  /** Secretos server-side de PIN operativo (hash scrypt + bloqueo progresivo) — NUNCA se serializan al navegador */
+  operationalPinSecretsByMembershipId?: Record<
+    string,
+    { hash: string; failedAttempts: number; lockedUntil: string | null }
+  >;
   invitations: InvitationRecord[];
   floorsByBranch: Record<string, FloorState>;
   onboardingByOrg: Record<string, OnboardingState>;

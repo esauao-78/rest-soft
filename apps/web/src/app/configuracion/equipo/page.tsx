@@ -5,28 +5,55 @@ import Link from 'next/link';
 import {
   AlertCircle,
   ArrowLeft,
+  Eye,
   History,
+  KeyRound,
   MailPlus,
   RotateCcw,
   ShieldCheck,
+  Sliders,
   Trash2,
   UserX,
 } from 'lucide-react';
 import {
   ALL_USER_VIEWS,
   DEFAULT_VIEWS_BY_ROLE,
+  OPERATIONAL_ACTION_LABELS,
+  OPERATIONAL_PROFILE_DEFAULTS,
+  OPERATIONAL_PROFILE_LABELS,
   ROLE_LABELS,
   USER_VIEW_LABELS,
   resolveMemberAllowedViews,
+  resolveOperationalProfile,
   type AuditLogEntry,
   type BranchSummary,
   type InvitationRecord,
   type MemberRecord,
   type MembershipRole,
+  type OperationalActionKey,
+  type OperationalProfileConfig,
+  type OperationalProfileKey,
   type OrganizationSummary,
   type UserViewKey,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { OperationalProfilePreviewModal } from '@/components/auth/OperationalProfilePreviewModal';
+import { SwitchEmployeeModal } from '@/components/auth/SwitchEmployeeModal';
+
+interface OpProfileDraft {
+  profileKey: OperationalProfileKey;
+  homeRoute: string;
+  zonesText: string;
+  stationsText: string;
+  allowedActions: OperationalActionKey[];
+  accessStartTime: string;
+  accessEndTime: string;
+  validFrom: string;
+  validUntil: string;
+  strictWorkspaceMode: boolean;
+  deviceCode: string;
+  operationalPin: string;
+}
 
 export default function EquipoAccesosPage() {
   const [organization, setOrganization] = useState<OrganizationSummary | null>(null);
@@ -53,6 +80,18 @@ export default function EquipoAccesosPage() {
   const [savingViewsId, setSavingViewsId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  // Fase 69L: Perfiles operativos, vista previa y cambio de empleado en tablet
+  const [editingOpId, setEditingOpId] = useState<string | null>(null);
+  const [opDrafts, setOpDrafts] = useState<Record<string, OpProfileDraft>>({});
+  const [savingOpId, setSavingOpId] = useState<string | null>(null);
+  const [previewMember, setPreviewMember] = useState<{
+    name: string;
+    deviceCode?: string | null;
+    branchNames: string[];
+    profile: OperationalProfileConfig;
+  } | null>(null);
+  const [showSwitchModal, setShowSwitchModal] = useState(false);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -75,6 +114,30 @@ export default function EquipoAccesosPage() {
             m.membershipId,
             resolveMemberAllowedViews(m.role, m.allowedViews),
           ]),
+        ),
+      );
+      setOpDrafts(
+        Object.fromEntries(
+          teamRes.members.map((m) => {
+            const prof = resolveOperationalProfile(m.role, m.operationalProfile);
+            return [
+              m.membershipId,
+              {
+                profileKey: prof.profileKey,
+                homeRoute: prof.homeRoute,
+                zonesText: prof.allowedZones.join(', '),
+                stationsText: prof.allowedStations.join(', '),
+                allowedActions: [...prof.allowedActions],
+                accessStartTime: prof.accessStartTime ?? '',
+                accessEndTime: prof.accessEndTime ?? '',
+                validFrom: prof.validFrom ?? '',
+                validUntil: prof.validUntil ?? '',
+                strictWorkspaceMode: prof.strictWorkspaceMode,
+                deviceCode: m.deviceCode ?? '',
+                operationalPin: '',
+              },
+            ];
+          }),
         ),
       );
       setInvitations(teamRes.invitations);
@@ -224,12 +287,22 @@ export default function EquipoAccesosPage() {
             </h1>
           </div>
         </div>
-        <Link
-          href="/acceso"
-          className="rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
-        >
-          Cambiar cuenta
-        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowSwitchModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#BD400D] px-3 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+          >
+            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Cambiar empleado (PIN)</span>
+          </button>
+          <Link
+            href="/acceso"
+            className="rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
+          >
+            Cambiar cuenta
+          </Link>
+        </div>
       </header>
 
       <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
@@ -332,6 +405,25 @@ export default function EquipoAccesosPage() {
                           <button
                             type="button"
                             onClick={() =>
+                              setEditingOpId((prev) =>
+                                prev === member.membershipId ? null : member.membershipId,
+                              )
+                            }
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#BD400D]/50 bg-orange-50 px-3 py-2 text-xs font-bold text-[#BD400D] hover:bg-orange-100"
+                          >
+                            <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              {editingOpId === member.membershipId
+                                ? 'Cerrar perfil'
+                                : `Perfil: ${OPERATIONAL_PROFILE_LABELS[resolveOperationalProfile(member.role, member.operationalProfile).profileKey]}`}
+                            </span>
+                          </button>
+                        )}
+
+                        {member.role !== 'owner' && (
+                          <button
+                            type="button"
+                            onClick={() =>
                               setEditingViewsId((prev) =>
                                 prev === member.membershipId ? null : member.membershipId,
                               )
@@ -384,6 +476,325 @@ export default function EquipoAccesosPage() {
                           </button>
                         )}
                       </div>
+
+                      {editingOpId === member.membershipId &&
+                        member.role !== 'owner' &&
+                        opDrafts[member.membershipId] && (() => {
+                          const d = opDrafts[member.membershipId]!;
+                          const patchDraft = (patch: Partial<OpProfileDraft>) =>
+                            setOpDrafts((prev) => ({
+                              ...prev,
+                              [member.membershipId]: { ...prev[member.membershipId]!, ...patch },
+                            }));
+                          const buildPreviewProfile = (): OperationalProfileConfig => ({
+                            profileKey: d.profileKey,
+                            homeRoute: d.homeRoute,
+                            allowedZones: d.zonesText
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                            allowedStations: d.stationsText
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                            allowedActions: d.allowedActions,
+                            accessStartTime: d.accessStartTime || null,
+                            accessEndTime: d.accessEndTime || null,
+                            validFrom: d.validFrom || null,
+                            validUntil: d.validUntil || null,
+                            strictWorkspaceMode: d.strictWorkspaceMode,
+                          });
+                          const handleSaveOpProfile = async () => {
+                            setSavingOpId(member.membershipId);
+                            setError(null);
+                            setNotice(null);
+                            try {
+                              await apiClient.updateMemberOperationalProfile(member.membershipId, {
+                                profileKey: d.profileKey,
+                                homeRoute: d.homeRoute,
+                                allowedZones: d.zonesText
+                                  .split(',')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                                allowedStations: d.stationsText
+                                  .split(',')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                                allowedActions: d.allowedActions,
+                                accessStartTime: d.accessStartTime || null,
+                                accessEndTime: d.accessEndTime || null,
+                                validFrom: d.validFrom || null,
+                                validUntil: d.validUntil || null,
+                                strictWorkspaceMode: d.strictWorkspaceMode,
+                                deviceCode: d.deviceCode || null,
+                                ...(d.operationalPin.trim()
+                                  ? { operationalPin: d.operationalPin.trim() }
+                                  : {}),
+                              });
+                              setNotice(
+                                `Perfil operativo (${OPERATIONAL_PROFILE_LABELS[d.profileKey]}) guardado para ${member.fullName}.`,
+                              );
+                              setEditingOpId(null);
+                              await loadData();
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'No se pudo guardar el perfil operativo.',
+                              );
+                            } finally {
+                              setSavingOpId(null);
+                            }
+                          };
+
+                          return (
+                            <div className="mt-2 w-full space-y-3 rounded-xl border border-[#BD400D]/30 bg-white p-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <div className="text-xs font-extrabold text-[#103D40]">
+                                    Perfil operativo V4 · {member.fullName}
+                                  </div>
+                                  <div className="text-[11px] text-[#48606A]">
+                                    Define la pantalla inicial, zonas/estaciones y cambio por PIN en tablet compartida.
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewMember({
+                                      name: member.fullName,
+                                      deviceCode: d.deviceCode || member.deviceCode,
+                                      branchNames: branches
+                                        .filter((b) => member.branchIds.includes(b.id))
+                                        .map((b) => b.name),
+                                      profile: buildPreviewProfile(),
+                                    })
+                                  }
+                                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#103D40] bg-[#EBF4F4] px-3 text-xs font-bold text-[#103D40]"
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                  Ver como este empleado
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                                <label className="space-y-1">
+                                  <span className="block text-[10px] font-bold uppercase text-[#48606A]">
+                                    Perfil operativo
+                                  </span>
+                                  <select
+                                    value={d.profileKey}
+                                    onChange={(e) => {
+                                      const nextKey = e.target.value as OperationalProfileKey;
+                                      const def = OPERATIONAL_PROFILE_DEFAULTS[nextKey];
+                                      patchDraft({
+                                        profileKey: nextKey,
+                                        homeRoute: def.homeRoute,
+                                        allowedActions: [...def.allowedActions],
+                                        strictWorkspaceMode: def.strictWorkspaceMode,
+                                      });
+                                    }}
+                                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-xs font-bold"
+                                  >
+                                    {(
+                                      Object.keys(
+                                        OPERATIONAL_PROFILE_LABELS,
+                                      ) as OperationalProfileKey[]
+                                    ).map((k) => (
+                                      <option key={k} value={k}>
+                                        {OPERATIONAL_PROFILE_LABELS[k]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="block text-[10px] font-bold uppercase text-[#48606A]">
+                                    Código empleado (tablet)
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={d.deviceCode}
+                                    onChange={(e) =>
+                                      patchDraft({ deviceCode: e.target.value.toUpperCase() })
+                                    }
+                                    placeholder="Ej. MES-01, COC-02"
+                                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 font-mono text-xs font-bold uppercase"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="block text-[10px] font-bold uppercase text-[#48606A]">
+                                    PIN operativo (4-6 díg.){' '}
+                                    {member.operationalPinConfigured ? '· Configurado ✓' : ''}
+                                  </span>
+                                  <input
+                                    type="password"
+                                    inputMode="numeric"
+                                    maxLength={6}
+                                    value={d.operationalPin}
+                                    onChange={(e) =>
+                                      patchDraft({
+                                        operationalPin: e.target.value.replace(/\D/g, ''),
+                                      })
+                                    }
+                                    placeholder={
+                                      member.operationalPinConfigured
+                                        ? 'Dejar vacío para conservar'
+                                        : 'Nuevo PIN (cifrado)'
+                                    }
+                                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 font-mono text-xs"
+                                  />
+                                </label>
+                              </div>
+
+                              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                <label className="space-y-1">
+                                  <span className="block text-[10px] font-bold uppercase text-[#48606A]">
+                                    Zonas autorizadas (separadas por coma)
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={d.zonesText}
+                                    onChange={(e) => patchDraft({ zonesText: e.target.value })}
+                                    placeholder="Ej. Salón Principal, Terraza"
+                                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="block text-[10px] font-bold uppercase text-[#48606A]">
+                                    Estaciones autorizadas (cocina/barra)
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={d.stationsText}
+                                    onChange={(e) => patchDraft({ stationsText: e.target.value })}
+                                    placeholder="Ej. Cocina Caliente, Sushi, Barra"
+                                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs"
+                                  />
+                                </label>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                                <label className="space-y-1">
+                                  <span className="block text-[10px] font-bold uppercase text-[#48606A]">
+                                    Vigente desde
+                                  </span>
+                                  <input
+                                    type="date"
+                                    value={d.validFrom}
+                                    onChange={(e) => patchDraft({ validFrom: e.target.value })}
+                                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-xs"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="block text-[10px] font-bold uppercase text-[#48606A]">
+                                    Vigente hasta
+                                  </span>
+                                  <input
+                                    type="date"
+                                    value={d.validUntil}
+                                    onChange={(e) => patchDraft({ validUntil: e.target.value })}
+                                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-xs"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="block text-[10px] font-bold uppercase text-[#48606A]">
+                                    Horario inicio
+                                  </span>
+                                  <input
+                                    type="time"
+                                    value={d.accessStartTime}
+                                    onChange={(e) => patchDraft({ accessStartTime: e.target.value })}
+                                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-xs"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="block text-[10px] font-bold uppercase text-[#48606A]">
+                                    Horario fin
+                                  </span>
+                                  <input
+                                    type="time"
+                                    value={d.accessEndTime}
+                                    onChange={(e) => patchDraft({ accessEndTime: e.target.value })}
+                                    className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-xs"
+                                  />
+                                </label>
+                              </div>
+
+                              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#162A32]">
+                                <input
+                                  type="checkbox"
+                                  checked={d.strictWorkspaceMode}
+                                  onChange={(e) =>
+                                    patchDraft({ strictWorkspaceMode: e.target.checked })
+                                  }
+                                  className="h-4 w-4 accent-[#103D40]"
+                                />
+                                <span>
+                                  Modo pantalla exclusiva del puesto (ocultar menús administrativos)
+                                </span>
+                              </label>
+
+                              <div className="space-y-1.5">
+                                <span className="block text-[10px] font-bold uppercase text-[#48606A]">
+                                  Acciones autorizadas (validadas también en backend):
+                                </span>
+                                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                                  {(
+                                    Object.keys(
+                                      OPERATIONAL_ACTION_LABELS,
+                                    ) as OperationalActionKey[]
+                                  ).map((act) => {
+                                    const checked = d.allowedActions.includes(act);
+                                    return (
+                                      <label
+                                        key={act}
+                                        className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                                          checked
+                                            ? 'border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                                            : 'border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A]'
+                                        }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={() =>
+                                            patchDraft({
+                                              allowedActions: checked
+                                                ? d.allowedActions.filter((a) => a !== act)
+                                                : [...d.allowedActions, act],
+                                            })
+                                          }
+                                          className="accent-[#103D40]"
+                                        />
+                                        <span>{OPERATIONAL_ACTION_LABELS[act]}</span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingOpId(null)}
+                                  className="h-8 rounded-lg border border-[#DFE5E8] px-3 text-xs font-semibold text-[#48606A]"
+                                >
+                                  Cancelar
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingOpId === member.membershipId}
+                                  onClick={() => void handleSaveOpProfile()}
+                                  className="h-8 rounded-lg bg-[#BD400D] px-4 text-xs font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
+                                >
+                                  {savingOpId === member.membershipId
+                                    ? 'Guardando…'
+                                    : 'Guardar perfil operativo'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                       {editingViewsId === member.membershipId && member.role !== 'owner' && (
                         <div className="mt-2 w-full space-y-2.5 rounded-xl border border-[#DFE5E8] bg-white p-3.5">
@@ -660,6 +1071,23 @@ export default function EquipoAccesosPage() {
           </>
         )}
       </main>
+
+      {previewMember && (
+        <OperationalProfilePreviewModal
+          employeeName={previewMember.name}
+          deviceCode={previewMember.deviceCode}
+          branchNames={previewMember.branchNames}
+          profile={previewMember.profile}
+          onClose={() => setPreviewMember(null)}
+        />
+      )}
+
+      {showSwitchModal && (
+        <SwitchEmployeeModal
+          currentUserName={organization?.name ?? 'Sesión actual'}
+          onClose={() => setShowSwitchModal(false)}
+        />
+      )}
     </div>
   );
 }

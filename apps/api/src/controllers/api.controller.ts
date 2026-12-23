@@ -338,6 +338,36 @@ export class ApiController {
     };
   }
 
+  @Post('auth/pin-switch')
+  pinSwitch(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { identifier?: string; pin?: string; deviceLabel?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const currentSession = this.requireSession(authHeader);
+    if (!body?.identifier || !body?.pin) {
+      throw new BadRequestException('Ingresa código/correo de empleado y PIN.');
+    }
+    const result = this.auth.switchEmployeeByPin(currentSession, {
+      identifier: body.identifier,
+      pin: body.pin,
+      deviceLabel: body.deviceLabel,
+    });
+    const defaultBranchId = result.session.allowedBranches[0]?.id ?? null;
+    const enabledModules = this.saas.getEffectiveModules(
+      result.session.organization.id,
+      defaultBranchId,
+    );
+    return {
+      requestId: req.requestId ?? 'req-pin-switch',
+      token: result.token,
+      session: {
+        ...result.session,
+        enabledModules,
+      },
+    };
+  }
+
   @Get('auth/me')
   me(@Headers('authorization') authHeader: string | undefined, @Req() req: RequestWithId) {
     const session = this.requireSession(authHeader);
@@ -1221,6 +1251,65 @@ export class ApiController {
     } catch (err) {
       throw new BadRequestException(
         err instanceof Error ? err.message : 'No se pudieron actualizar los permisos.',
+      );
+    }
+  }
+
+  @Patch('team/members/:membershipId/operational-profile')
+  updateMemberOperationalProfile(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('membershipId') membershipId: string,
+    @Body()
+    body: {
+      profileKey?: string;
+      homeRoute?: string;
+      allowedZones?: string[];
+      allowedStations?: string[];
+      allowedActions?: string[];
+      accessStartTime?: string | null;
+      accessEndTime?: string | null;
+      validFrom?: string | null;
+      validUntil?: string | null;
+      strictWorkspaceMode?: boolean;
+      deviceCode?: string | null;
+      operationalPin?: string | null;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+
+    if (!body?.profileKey) {
+      throw new BadRequestException('Selecciona un perfil operativo.');
+    }
+
+    try {
+      const member = this.store.updateMemberOperationalProfile(
+        session.organization.id,
+        membershipId,
+        {
+          profileKey: body.profileKey as never,
+          homeRoute: body.homeRoute,
+          allowedZones: body.allowedZones,
+          allowedStations: body.allowedStations,
+          allowedActions: body.allowedActions as never,
+          accessStartTime: body.accessStartTime,
+          accessEndTime: body.accessEndTime,
+          validFrom: body.validFrom,
+          validUntil: body.validUntil,
+          strictWorkspaceMode: body.strictWorkspaceMode,
+          deviceCode: body.deviceCode,
+          operationalPin: body.operationalPin,
+        },
+        this.toActor(session),
+      );
+      return {
+        requestId: req.requestId ?? 'req-member-op-profile',
+        member,
+      };
+    } catch (err) {
+      throw new BadRequestException(
+        err instanceof Error ? err.message : 'No se pudo actualizar el perfil operativo.',
       );
     }
   }

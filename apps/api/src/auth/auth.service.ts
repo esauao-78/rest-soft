@@ -6,7 +6,12 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import { createClerkClient, verifyToken as verifyClerkJwt } from '@clerk/backend';
-import { resolveMemberAllowedViews, type SessionContext } from '@mesa-norte/contracts';
+import {
+  resolveMemberAllowedViews,
+  resolveOperationalProfile,
+  type OperationalActionKey,
+  type SessionContext,
+} from '@mesa-norte/contracts';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 interface TokenPayload {
@@ -183,6 +188,22 @@ export class AuthService {
       membership.branchIds,
     );
     const onboarding = this.store.getOnboarding(org.id);
+    const operationalProfile = resolveOperationalProfile(
+      membership.role,
+      membership.operationalProfile,
+    );
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (operationalProfile.validFrom && todayIso < operationalProfile.validFrom) {
+      throw new ForbiddenException(
+        'Tu perfil operativo aún no entra en vigencia. Consulta a tu encargado.',
+      );
+    }
+    if (operationalProfile.validUntil && todayIso > operationalProfile.validUntil) {
+      throw new ForbiddenException(
+        'La vigencia de tu acceso operativo expiró. Solicita renovación a tu encargado.',
+      );
+    }
 
     return {
       authProvider: this.provider,
@@ -195,7 +216,59 @@ export class AuthService {
       role: membership.role,
       allowedBranches,
       allowedViews: resolveMemberAllowedViews(membership.role, membership.allowedViews),
+      operationalProfile,
+      deviceCode: membership.deviceCode ?? null,
       onboardingCompleted: Boolean(onboarding.completedAt),
     };
+  }
+
+  switchEmployeeByPin(
+    currentSession: SessionContext,
+    input: { identifier: string; pin: string; deviceLabel?: string },
+  ): { token: string; session: SessionContext } {
+    try {
+      const { membershipId } = this.store.verifyOperationalPinSwitch(
+        currentSession.organization.id,
+        input.identifier,
+        input.pin,
+        {
+          userId: currentSession.user.id,
+          fullName: currentSession.user.fullName,
+        },
+        input.deviceLabel,
+      );
+      const session = this.buildLiveSession(membershipId);
+      const membership = this.store.findMembershipById(membershipId);
+      if (!membership) {
+        throw new UnauthorizedException('Membresía no encontrada tras cambio por PIN.');
+      }
+      const token = this.signPayload({
+        membershipId: membership.membershipId,
+        userId: membership.userId,
+        organizationId: membership.organizationId,
+        iat: Date.now(),
+      });
+      return { token, session };
+    } catch (err) {
+      if (err instanceof ForbiddenException || err instanceof UnauthorizedException) {
+        throw err;
+      }
+      throw new UnauthorizedException(
+        err instanceof Error ? err.message : 'No se pudo cambiar de empleado.',
+      );
+    }
+  }
+
+  assertOperationalAction(
+    session: SessionContext,
+    action: OperationalActionKey,
+  ): void {
+    if (session.role === 'owner') return;
+    const allowed = session.operationalProfile?.allowedActions ?? [];
+    if (!allowed.includes(action)) {
+      throw new ForbiddenException(
+        `Tu perfil operativo (${session.operationalProfile?.profileKey ?? session.role}) no tiene permiso para esta acción.`,
+      );
+    }
   }
 }
