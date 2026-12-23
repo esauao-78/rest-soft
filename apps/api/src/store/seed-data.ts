@@ -29,6 +29,11 @@ import type {
   OrderServiceReviewRecord,
   PushNotificationInboxItem,
   ServiceRecoveryCaseRecord,
+  V4ApprovalDraft,
+  V4CentralConsolidation,
+  V4InventoryTransfer,
+  V4LoyaltyWalletPass,
+  V4ProductionLot,
   SatDownloadBatchRequest,
   SatDownloadConnectorConfig,
   BudgetLineRecord,
@@ -307,6 +312,13 @@ export interface PersistedTenantDatabase {
   serviceReviewsByBranch?: Record<string, OrderServiceReviewRecord[]>;
   recoveryCasesByBranch?: Record<string, ServiceRecoveryCaseRecord[]>;
   notificationInboxByOrg?: Record<string, PushNotificationInboxItem[]>;
+  /** Fases 59–69 · Suite RESTIA V4 */
+  v4WalletPassesByOrg?: Record<string, V4LoyaltyWalletPass[]>;
+  v4ConsolidationsByOrg?: Record<string, V4CentralConsolidation[]>;
+  v4ProductionLotsByOrg?: Record<string, V4ProductionLot[]>;
+  v4TransfersByOrg?: Record<string, V4InventoryTransfer[]>;
+  v4ApprovalDraftsByOrg?: Record<string, V4ApprovalDraft[]>;
+  v4LoyaltyTxKeysByOrg?: Record<string, string[]>;
   auditLogs: AuditLogEntry[];
 }
 

@@ -7,11 +7,11 @@
   - Fases 17–32 (V2): [docs/RESTIA_V2_ESTADO.md](../RESTIA_V2_ESTADO.md)
   - Fases 33–57 (V3): [docs/restia-v3/ESTADO.md](../restia-v3/ESTADO.md)
 - **Versión base auditada:** Commit `5854fe1` (`feat/restia-v2` sincronizada con `master` y `origin/main` en `esauao-78/rest-soft`)
-- **Fase activa:** **FASE 69L · Perfiles operativos por empleado y cambio por PIN**
-- **Estado de la fase activa:** **Lista para revisión** (migración aditiva `0034`, API + Web + pruebas 69L en verde)
+- **Fase activa:** **TODAS las fases de RESTIA 4.0 (`58–70` y `69A–69O`) completadas**
+- **Estado de la fase activa:** **100% implementadas, probadas y subidas a `origin/main` (integraciones externas en modo Sandbox)**
 - **Autorizaciones reales registradas:**
-  - Fase 58 aprobada y Opción 1 (`69L → 69M → 69N → 69O`) autorizada el 2026-12-23.
-- **Próximo paso propuesto:** Esperar autorización expresa del propietario: `Apruebo 69L. Inicia 69M.` (Restia Meseros — comanda visual táctil por mesa).
+  - Fase 58 aprobada y autorización total otorgada por el propietario el 2026-12-23 para completar Opción 1 (`69L–69O`), Opción 2 (`69A–69K`) y Opción 3 (`59–70`).
+- **Próximo paso propuesto:** Desplegar `api` y `web` en EasyPanel, probar en sucursal piloto y activar credenciales reales solo cuando el propietario lo autorice por cada servicio externo.
 
 ---
 

@@ -52,6 +52,7 @@ import {
 } from '../cash/cash.service';
 import { CleaningService } from '../cleaning/cleaning.service';
 import { DeliveryLogisticsService } from '../delivery/delivery-logistics.service';
+import { V4SuiteService } from '../v4/v4-suite.service';
 import {
   CommerceService,
   type StorefrontCartItemInput,
@@ -242,6 +243,7 @@ export class ApiController {
     @Inject(CashService) private readonly cash: CashService,
     @Inject(CleaningService) private readonly cleaning: CleaningService,
     @Inject(DeliveryLogisticsService) private readonly logistics: DeliveryLogisticsService,
+    @Inject(V4SuiteService) private readonly v4Suite: V4SuiteService,
     @Inject(PrintingService) private readonly printing: PrintingService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(FinanceService) private readonly finance: FinanceService,
@@ -5662,6 +5664,265 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-log-eta',
       prediction: this.logistics.evaluateShadowEta(session, branchId, body),
+    };
+  }
+
+  // ── Fases 59–69 · Suite RESTIA V4 (Fidelización, Wallets, Pronóstico, Cadena, Menú IA, Ejecutivo) ──
+
+  @Get('branches/:branchId/v4/overview')
+  getV4SuiteOverview(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-ov',
+      ...this.v4Suite.getOverview(session, branchId),
+    };
+  }
+
+  @Post('v4/loyalty/apply')
+  applyV4Loyalty(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body()
+    body: {
+      customerId: string;
+      action: 'earn' | 'partial_refund' | 'redeem';
+      eligibleAmountMxn?: number;
+      refundAmountMxn?: number;
+      pesosPerPoint?: number;
+      pointsToRedeem?: number;
+      eventKey: string;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-loy',
+      ...this.v4Suite.applyAdvancedLoyalty(session, body),
+    };
+  }
+
+  @Post('v4/wallet/passes')
+  issueV4WalletPass(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body()
+    body: {
+      customerId: string;
+      provider: 'apple_wallet_sandbox' | 'google_wallet_sandbox' | 'web_card';
+      programName?: string;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-wp',
+      pass: this.v4Suite.issueWalletPass(session, body),
+    };
+  }
+
+  @Post('v4/wallet/passes/:passId/revoke')
+  revokeV4WalletPass(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('passId') passId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-wp-rev',
+      pass: this.v4Suite.revokeWalletPass(session, passId),
+    };
+  }
+
+  @Post('v4/forecast/metrics')
+  evaluateV4Forecast(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body()
+    body: {
+      points: Array<{ predicted: number; actual: number; extraordinaryClosure?: boolean }>;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-fc',
+      metrics: this.v4Suite.evaluateForecastMetrics(body),
+    };
+  }
+
+  @Post('v4/planning/purchase-suggestion')
+  computeV4PurchaseSuggestion(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body()
+    body: {
+      ingredientName: string;
+      forecastPortions: number;
+      gramsPerPortion: number;
+      safetyGrams: number;
+      freeStockGrams: number;
+      confirmedIncomingGrams: number;
+      packSizeGrams: number;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-plan',
+      suggestion: this.v4Suite.computePurchaseSuggestion(body),
+    };
+  }
+
+  @Post('v4/central/consolidations')
+  consolidateV4Purchase(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: { ingredientName: string; branchRequestsKg: number[]; centralFreeStockKg: number },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-cons',
+      consolidation: this.v4Suite.consolidateCentralPurchase(session, body),
+    };
+  }
+
+  @Post('v4/central/consolidations/:id/receive')
+  receiveV4Consolidation(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('id') id: string,
+    @Body() body: { receivedKg: number; receiptKey: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-cons-rec',
+      ...this.v4Suite.receiveCentralPurchase(session, id, body),
+    };
+  }
+
+  @Post('v4/kitchen-central/lots')
+  createV4ProductionLot(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body()
+    body: {
+      productName: string;
+      inputKg: number;
+      inputCostMxn: number;
+      usableOutputKg: number;
+      quarantined?: boolean;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-lot',
+      lot: this.v4Suite.createProductionLot(session, body),
+    };
+  }
+
+  @Post('v4/kitchen-central/lots/:lotId/recall')
+  recallV4Lot(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('lotId') lotId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-recall',
+      ...this.v4Suite.recallLot(session, lotId),
+    };
+  }
+
+  @Post('v4/transfers/dispatch')
+  dispatchV4Transfer(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body()
+    body: {
+      lotId: string;
+      fromBranchId: string;
+      toBranchId: string;
+      dispatchedKg: number;
+      differentRfc?: boolean;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-trf',
+      transfer: this.v4Suite.dispatchTransfer(session, body),
+    };
+  }
+
+  @Post('v4/transfers/:transferId/receive')
+  receiveV4Transfer(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('transferId') transferId: string,
+    @Body() body: { receivedKg: number; receiptKey: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-trf-rec',
+      ...this.v4Suite.receiveTransfer(session, transferId, body),
+    };
+  }
+
+  @Post('v4/menu/upsell-quote')
+  quoteV4Upsell(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body()
+    body: {
+      baseTotalMxn: number;
+      upsellItemPriceMxn: number;
+      promoDiscountMxn: number;
+      combinedVariableCostMxn?: number | null;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-up',
+      quote: this.v4Suite.evaluateUpsell(body),
+    };
+  }
+
+  @Post('branches/:branchId/v4/executive/briefing')
+  getV4ExecutiveBriefing(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      salesMxn: number;
+      variableCostMxn: number;
+      expensesComplete: boolean;
+      fixedExpensesMxn?: number;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-exec',
+      briefing: this.v4Suite.getExecutiveBriefing(session, branchId, body),
+    };
+  }
+
+  @Post('branches/:branchId/v4/executive/drafts')
+  createV4ApprovalDraft(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body()
+    body: {
+      kind: 'compra' | 'campana' | 'turno' | 'inventario';
+      summary: string;
+      estimatedImpactMxn: number;
+      messageIdempotencyKey: string;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    return {
+      requestId: req.requestId ?? 'req-v4-draft',
+      ...this.v4Suite.createApprovalDraft(session, branchId, body),
     };
   }
 

@@ -5151,4 +5151,200 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(eta.body.prediction.projectedReadyMinutes).toBe(20);
     expect(eta.body.prediction.projectedDeliveryMinutes).toBe(35);
   });
+
+  it('Fase 70 · Pruebas integrales V4 (59–69): puntos $355/dev $60/doble canje, Wallets QR opaco, MAE/WAPE 11.11%, compras 2 paq, almacén 15kg, lote $75/kg, traspaso 0.5kg/retiro, upsell $105 y ejecutivo', async () => {
+    const ownerRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana@brisadelpuerto.mx' })
+      .expect(201);
+    const token = ownerRes.body.token as string;
+
+    // Crear cliente limpio con 0 puntos para prueba exacta de Fase 59
+    const custRes = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/crm/customers')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Cliente V4', phone: '6699990059', email: 'v4@test.mx' })
+      .expect(201);
+    const customerId = custRes.body.customer.id as string;
+
+    // 1. Fase 59: $355 -> 35 pts; devolución $60 -> 29 pts; 2 canjes de 20 pts -> 1 pasa (deja 9), 2do 409
+    const earn = await request(app.getHttpServer())
+      .post('/api/v1/v4/loyalty/apply')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ customerId, action: 'earn', eligibleAmountMxn: 355, pesosPerPoint: 10, eventKey: 'v4-earn-1' })
+      .expect(201);
+    expect(earn.body.customer.pointsBalance).toBe(35);
+
+    const ref = await request(app.getHttpServer())
+      .post('/api/v1/v4/loyalty/apply')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ customerId, action: 'partial_refund', eligibleAmountMxn: 355, refundAmountMxn: 60, pesosPerPoint: 10, eventKey: 'v4-ref-1' })
+      .expect(201);
+    expect(ref.body.customer.pointsBalance).toBe(29);
+
+    const red1 = await request(app.getHttpServer())
+      .post('/api/v1/v4/loyalty/apply')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ customerId, action: 'redeem', pointsToRedeem: 20, eventKey: 'v4-red-1' })
+      .expect(201);
+    expect(red1.body.customer.pointsBalance).toBe(9);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/v4/loyalty/apply')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ customerId, action: 'redeem', pointsToRedeem: 20, eventKey: 'v4-red-2' })
+      .expect(409);
+
+    // 2. Fase 60: Apple Wallet sandbox con QR opaco (sin teléfono/correo) y revocación sin borrar puntos
+    const wp1 = await request(app.getHttpServer())
+      .post('/api/v1/v4/wallet/passes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ customerId, provider: 'apple_wallet_sandbox' })
+      .expect(201);
+    expect(wp1.body.pass.opaqueQrToken).toContain('WP-');
+    expect(wp1.body.pass.opaqueQrToken).not.toContain('6699990059');
+
+    const wpRev = await request(app.getHttpServer())
+      .post(`/api/v1/v4/wallet/passes/${wp1.body.pass.id}/revoke`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(wpRev.body.pass.revoked).toBe(true);
+
+    // 3. Fase 61: Pronóstico [100, 80] vs [90, 90] -> MAE 10, WAPE 11.11%, sesgo 0
+    const fc = await request(app.getHttpServer())
+      .post('/api/v1/v4/forecast/metrics')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        points: [
+          { predicted: 100, actual: 90 },
+          { predicted: 80, actual: 90 },
+          { predicted: 50, actual: 0, extraordinaryClosure: true },
+        ],
+      })
+      .expect(201);
+    expect(fc.body.metrics.mae).toBe(10);
+    expect(fc.body.metrics.wapePct).toBe(11.11);
+    expect(fc.body.metrics.meanBias).toBe(0);
+    expect(fc.body.metrics.excludedClosures).toBe(1);
+
+    // 4. Fase 62: 100x150g = 15kg + 2kg seg - 6kg libre - 3kg conf = 8kg -> 2 paq de 5kg (2kg excedente)
+    const plan = await request(app.getHttpServer())
+      .post('/api/v1/v4/planning/purchase-suggestion')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        ingredientName: 'Camarón',
+        forecastPortions: 100,
+        gramsPerPortion: 150,
+        safetyGrams: 2000,
+        freeStockGrams: 6000,
+        confirmedIncomingGrams: 3000,
+        packSizeGrams: 5000,
+      })
+      .expect(201);
+    expect(plan.body.suggestion.netMissingGrams).toBe(8000);
+    expect(plan.body.suggestion.suggestedPacks).toBe(2);
+    expect(plan.body.suggestion.surplusGrams).toBe(2000);
+
+    // 5. Fase 63: Almacén central 12+8-5 = 15kg; recepción parcial 10kg deja 5kg; reintento idempotente
+    const cons = await request(app.getHttpServer())
+      .post('/api/v1/v4/central/consolidations')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ ingredientName: 'Arroz', branchRequestsKg: [12, 8], centralFreeStockKg: 5 })
+      .expect(201);
+    expect(cons.body.consolidation.proposedPurchaseKg).toBe(15);
+
+    const rec1 = await request(app.getHttpServer())
+      .post(`/api/v1/v4/central/consolidations/${cons.body.consolidation.id}/receive`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ receivedKg: 10, receiptKey: 'rec-63-1' })
+      .expect(201);
+    expect(rec1.body.consolidation.pendingKg).toBe(5);
+
+    const recDup = await request(app.getHttpServer())
+      .post(`/api/v1/v4/central/consolidations/${cons.body.consolidation.id}/receive`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ receivedKg: 10, receiptKey: 'rec-63-1' })
+      .expect(201);
+    expect(recDup.body.duplicateIgnored).toBe(true);
+
+    // 6. Fase 64–65: Lote 10kg/$600 -> 8kg útiles = $75/kg; traspaso 8kg recibe 7.5kg -> 0.5kg investigación; retiro bloquea lote
+    const lot = await request(app.getHttpServer())
+      .post('/api/v1/v4/kitchen-central/lots')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productName: 'Salsa Tampico', inputKg: 10, inputCostMxn: 600, usableOutputKg: 8 })
+      .expect(201);
+    expect(lot.body.lot.unitCostPerKgMxn).toBe(75);
+    expect(lot.body.lot.normalWasteKg).toBe(2);
+
+    const trf = await request(app.getHttpServer())
+      .post('/api/v1/v4/transfers/dispatch')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        lotId: lot.body.lot.id,
+        fromBranchId: 'branch-brisa-centro',
+        toBranchId: 'branch-brisa-zona-dorada',
+        dispatchedKg: 8,
+        differentRfc: true,
+      })
+      .expect(201);
+    expect(trf.body.transfer.crossRfcFiscalReviewRequired).toBe(true);
+
+    const trfRec = await request(app.getHttpServer())
+      .post(`/api/v1/v4/transfers/${trf.body.transfer.id}/receive`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ receivedKg: 7.5, receiptKey: 'trf-rec-1' })
+      .expect(201);
+    expect(trfRec.body.transfer.investigationDiscrepancyKg).toBe(0.5);
+
+    const recall = await request(app.getHttpServer())
+      .post(`/api/v1/v4/kitchen-central/lots/${lot.body.lot.id}/recall`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(recall.body.affectedBranchIds).toContain('branch-brisa-zona-dorada');
+
+    // Distribución de lote retirado queda bloqueada (409)
+    await request(app.getHttpServer())
+      .post('/api/v1/v4/transfers/dispatch')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        lotId: lot.body.lot.id,
+        fromBranchId: 'branch-brisa-centro',
+        toBranchId: 'branch-brisa-zona-dorada',
+        dispatchedKg: 1,
+      })
+      .expect(409);
+
+    // 7. Fase 67: Upsell $150 + $35 - $10 = $175; costo $70 -> contribución $105
+    const up = await request(app.getHttpServer())
+      .post('/api/v1/v4/menu/upsell-quote')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ baseTotalMxn: 150, upsellItemPriceMxn: 35, promoDiscountMxn: 10, combinedVariableCostMxn: 70 })
+      .expect(201);
+    expect(up.body.quote.totalIfAcceptedMxn).toBe(175);
+    expect(up.body.quote.totalIfSkippedMxn).toBe(150);
+    expect(up.body.quote.contributionMxn).toBe(105);
+
+    // 8. Fases 68–69: Asistente ejecutivo ($20,000 - $8,000 = $12,000; sin gastos completos -> netProfitMxn null) + borrador WA idempotente
+    const exec = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/v4/executive/briefing')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ salesMxn: 20000, variableCostMxn: 8000, expensesComplete: false })
+      .expect(201);
+    expect(exec.body.briefing.contributionMxn).toBe(12000);
+    expect(exec.body.briefing.netProfitMxn).toBeNull();
+    expect(exec.body.briefing.readOnly).toBe(true);
+
+    const drf1 = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/v4/executive/drafts')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ kind: 'compra', summary: 'Comprar 15kg arroz', estimatedImpactMxn: 600, messageIdempotencyKey: 'wa-msg-69' })
+      .expect(201);
+    const drfDup = await request(app.getHttpServer())
+      .post('/api/v1/branches/branch-brisa-centro/v4/executive/drafts')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ kind: 'compra', summary: 'Comprar 15kg arroz', estimatedImpactMxn: 600, messageIdempotencyKey: 'wa-msg-69' })
+      .expect(201);
+    expect(drf1.body.duplicateIgnored).toBe(false);
+    expect(drfDup.body.duplicateIgnored).toBe(true);
+  });
 });

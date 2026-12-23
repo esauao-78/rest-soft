@@ -31,6 +31,7 @@ export * from './portfolio';
 export * from './v2-modules';
 export * from './cleaning';
 export * from './v4-logistics';
+export * from './v4-suite';
 export * from './v3-accounting-suite';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
