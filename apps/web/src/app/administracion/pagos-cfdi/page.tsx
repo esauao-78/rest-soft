@@ -750,72 +750,82 @@ export default function PagosCfdiPage() {
             </section>
 
             <div className="grid gap-5 lg:grid-cols-2">
-              <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">
-                <h2 className="text-base font-bold">
-                  Crear enlace de pago o QR (Mercado Pago Sandbox)
-                </h2>
-                <p className="mt-1 text-xs text-[#48606A]">
-                  Comercio activo: <code>{merchantConfig?.merchantAccountId}</code> · Secreto webhook cifrado:{' '}
-                  <code>{merchantConfig?.webhookSecretMasked}</code>
-                </p>
+              {simulatorEnabled ? (
+                <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">
+                  <h2 className="text-base font-bold">
+                    Crear enlace de pago o QR (Mercado Pago Sandbox)
+                  </h2>
+                  <p className="mt-1 text-xs text-[#48606A]">
+                    Comercio activo: <code>{merchantConfig?.merchantAccountId}</code> · Secreto webhook cifrado:{' '}
+                    <code>{merchantConfig?.webhookSecretMasked}</code>
+                  </p>
 
-                <div className="mt-4 space-y-3">
-                  <div>
-                    <label
-                      htmlFor="mp-order"
-                      className="block text-xs font-semibold text-[#48606A]"
-                    >
-                      Pedido con saldo pendiente
-                    </label>
-                    <select
-                      id="mp-order"
-                      value={mpOrderId}
-                      onChange={(e) => setMpOrderId(e.target.value)}
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
-                    >
-                      <option value="">Selecciona un pedido...</option>
-                      {unpaidOrders.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.folio} · Saldo {formatMxn(o.balanceCents)} (Total{' '}
-                          {formatMxn(o.totalCents)})
+                  <div className="mt-4 space-y-3">
+                    <div>
+                      <label
+                        htmlFor="mp-order"
+                        className="block text-xs font-semibold text-[#48606A]"
+                      >
+                        Pedido con saldo pendiente
+                      </label>
+                      <select
+                        id="mp-order"
+                        value={mpOrderId}
+                        onChange={(e) => setMpOrderId(e.target.value)}
+                        className="mt-1 min-h-[44px] w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
+                      >
+                        <option value="">Selecciona un pedido...</option>
+                        {unpaidOrders.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.folio} · Saldo {formatMxn(o.balanceCents)} (Total{' '}
+                            {formatMxn(o.totalCents)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="mp-channel"
+                        className="block text-xs font-semibold text-[#48606A]"
+                      >
+                        Canal de cobro alojado
+                      </label>
+                      <select
+                        id="mp-channel"
+                        value={mpChannel}
+                        onChange={(e) => setMpChannel(e.target.value as MercadoPagoChannel)}
+                        className="mt-1 min-h-[44px] w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
+                      >
+                        <option value="payment_link">Enlace de pago (WhatsApp / Mesa)</option>
+                        <option value="storefront">Tienda en línea</option>
+                        <option value="qr_table">QR de mesa</option>
+                        <option value="point_terminal">
+                          Terminal física Point (requiere verificación)
                         </option>
-                      ))}
-                    </select>
-                  </div>
+                      </select>
+                    </div>
 
-                  <div>
-                    <label
-                      htmlFor="mp-channel"
-                      className="block text-xs font-semibold text-[#48606A]"
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateIntent()}
+                      disabled={busy || !mpOrderId}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#BD400D] px-4 py-2 text-sm font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
                     >
-                      Canal de cobro alojado
-                    </label>
-                    <select
-                      id="mp-channel"
-                      value={mpChannel}
-                      onChange={(e) => setMpChannel(e.target.value as MercadoPagoChannel)}
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
-                    >
-                      <option value="payment_link">Enlace de pago (WhatsApp / Mesa)</option>
-                      <option value="storefront">Tienda en línea</option>
-                      <option value="qr_table">QR de mesa</option>
-                      <option value="point_terminal">
-                        Terminal física Point (requiere verificación)
-                      </option>
-                    </select>
+                      <CreditCard className="h-4 w-4" aria-hidden="true" />
+                      <span>Generar enlace / QR alojado</span>
+                    </button>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleCreateIntent()}
-                    disabled={busy || !mpOrderId}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#BD400D] px-4 py-2 text-sm font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
-                  >
-                    <CreditCard className="h-4 w-4" aria-hidden="true" />
-                    <span>Generar enlace / QR alojado</span>
-                  </button>
-                </div>
-              </section>
+                </section>
+              ) : (
+                <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">
+                  <h2 className="text-base font-bold">Enlaces de pago y QR</h2>
+                  <p className="mt-2 text-sm text-[#48606A]">
+                    Todavía no están disponibles, ni el pago en línea en tu tienda. Mientras
+                    tanto, cobra en caja o al entregar.
+                  </p>
+                </section>
+              )}
 
               <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">
                 <h2 className="text-base font-bold">
@@ -878,7 +888,7 @@ export default function PagosCfdiPage() {
               </h2>
               {intents.length === 0 ? (
                 <p className="mt-2 text-sm text-[#48606A]">
-                  Aún no hay enlaces o QR generados. Selecciona un pedido arriba para crear uno.
+                  Aún no hay enlaces o QR generados.
                 </p>
               ) : (
                 <div className="mt-3 space-y-3">
@@ -912,9 +922,11 @@ export default function PagosCfdiPage() {
                         </div>
                       </div>
 
-                      <div className="mt-1.5 break-all text-xs text-[#48606A]">
-                        Flujo alojado: <code>{intent.hostedCheckoutUrl}</code>
-                      </div>
+                      {simulatorEnabled && (
+                        <div className="mt-1.5 break-all text-xs text-[#48606A]">
+                          Flujo alojado: <code>{intent.hostedCheckoutUrl}</code>
+                        </div>
+                      )}
                       <div className="mt-1 text-xs text-[#48606A]">
                         Retorno navegador: <strong>{intent.browserReturnStatus ?? 'Sin retorno'}</strong> · Pago en Caja:{' '}
                         <strong>{intent.cashPaymentId ?? 'No liquidado'}</strong> · Secuencia webhook:{' '}

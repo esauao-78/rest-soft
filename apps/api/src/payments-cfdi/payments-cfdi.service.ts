@@ -608,6 +608,13 @@ export class PaymentsCfdiService {
     input: CreateMercadoPagoIntentInput,
   ): MercadoPagoIntentRecord {
     this.assertBranchAccess(session, branchId);
+    // Los enlaces aún son de prueba: en producción el cliente recibiría uno que no cobra
+    if (!testShortcutsAllowed()) {
+      throw new ForbiddenException({
+        code: 'PAYMENT_LINKS_DISABLED',
+        message: 'Los enlaces y QR de Mercado Pago todavía no están disponibles. Cobra en caja.',
+      });
+    }
     const cfg = this.ensureMerchantConfig(session.organization.id, branchId);
 
     if (input.channel === 'point_terminal' && !cfg.physicalTerminalEnabled) {

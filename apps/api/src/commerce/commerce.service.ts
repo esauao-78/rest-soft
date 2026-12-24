@@ -21,6 +21,7 @@ import {
   type TableQrSession,
 } from '@mesa-norte/contracts';
 import { OrdersService } from '../orders/orders.service';
+import { testShortcutsAllowed } from '../common/runtime-env';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { DELIVERY_ADAPTERS } from './delivery-adapters';
 
@@ -73,13 +74,17 @@ export class CommerceService {
       (p) => p.available,
     );
     const merchantPay = db.merchantPaymentConfigByBranch[config.branchId];
+    // El cobro en línea aún no llega a la pasarela: solo se ofrece en pruebas locales
+    const onlinePayments = testShortcutsAllowed();
     const paymentMethods: StorefrontPaymentMethodsInfo = {
       cashOnDelivery: true,
-      mercadoPagoEnabled: Boolean(
-        merchantPay?.mercadoPagoEnabled ?? merchantPay?.hasAccessToken,
-      ),
+      mercadoPagoEnabled:
+        onlinePayments &&
+        Boolean(merchantPay?.mercadoPagoEnabled ?? merchantPay?.hasAccessToken),
       mercadoPagoPublicKey: merchantPay?.mercadoPagoPublicKey || null,
-      stripeEnabled: Boolean(merchantPay?.stripeEnabled && merchantPay?.hasStripeSecretKey),
+      stripeEnabled:
+        onlinePayments &&
+        Boolean(merchantPay?.stripeEnabled && merchantPay?.hasStripeSecretKey),
       stripePublishableKey: merchantPay?.stripePublishableKey || null,
     };
     return {
@@ -366,6 +371,11 @@ export class CommerceService {
 
     const chosenPaymentMethod: StorefrontPaymentMethod =
       input.paymentMethod ?? 'efectivo_entrega';
+    if (chosenPaymentMethod !== 'efectivo_entrega' && !testShortcutsAllowed()) {
+      throw new BadRequestException(
+        'El pago en línea todavía no está disponible. Elige pagar al recibir.',
+      );
+    }
     const paymentLabel =
       chosenPaymentMethod === 'mercadopago'
         ? 'Pago en línea · Mercado Pago'

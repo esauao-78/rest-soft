@@ -138,4 +138,43 @@ describe('Cierre de accesos sin contraseña', () => {
       expect((await overview()).body.paymentSimulatorEnabled).toBe(false);
     });
   });
+
+  it.each(DEPLOYED_ENVS)('no ofrece cobros en línea que aún no cobran con %s', async (_label, env) => {
+    const store = '/api/v1/public/storefront/brisa-del-puerto';
+    const local = { AUTH_TOKEN_SECRET: crypto.randomBytes(32).toString('hex') };
+    await withApp(local, async (api) => {
+      const login = await api.post('/api/v1/auth/login').send({ email: EMAIL }).expect(201);
+      expect((await api.get(store).expect(200)).body.paymentMethods.mercadoPagoEnabled).toBe(true);
+
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      const link = await api
+        .post('/api/v1/branches/branch-brisa-centro/payments-cfdi/mercadopago/intents')
+        .set('Authorization', `Bearer ${login.body.token}`)
+        .send({ orderId: 'x', channel: 'payment_link' })
+        .expect(403);
+      expect(link.body.message).toContain('Cobra en caja');
+
+      const { paymentMethods } = (await api.get(store).expect(200)).body;
+      expect(paymentMethods).toMatchObject({
+        cashOnDelivery: true,
+        mercadoPagoEnabled: false,
+        stripeEnabled: false,
+      });
+      const checkout = (paymentMethod?: string) =>
+        api
+          .post(`${store}/checkout`)
+          .set('idempotency-key', `lockdown-${paymentMethod ?? 'none'}`)
+          .send({
+            fulfillment: 'recoleccion',
+            customerName: 'Cliente',
+            customerPhone: '6691112233',
+            items: [{ productId: 'prod-california', quantity: 1 }],
+            paymentMethod,
+          });
+      for (const method of ['mercadopago', 'stripe']) {
+        expect((await checkout(method).expect(400)).body.message).toContain('pago en línea');
+      }
+      await checkout('efectivo_entrega').expect(201);
+    });
+  });
 });
