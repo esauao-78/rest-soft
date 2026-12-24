@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  HttpCode,
   Inject,
   NotFoundException,
   Param,
@@ -43,6 +44,10 @@ import {
   type UpdateWhatsAppConfigInput,
 } from '../ai/ai-whatsapp.service';
 import { AuthService } from '../auth/auth.service';
+import {
+  MercadoPagoBillingService,
+  type MercadoPagoCheckoutInput,
+} from '../saas/mercadopago-billing.service';
 import {
   CashService,
   type AddCashMovementInput,
@@ -253,6 +258,7 @@ export class ApiController {
     @Inject(CommerceService) private readonly commerce: CommerceService,
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
     @Inject(AiProviderService) private readonly aiProvider: AiProviderService,
+    @Inject(MercadoPagoBillingService) private readonly mpBilling: MercadoPagoBillingService,
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
     @Inject(HrService) private readonly hr: HrService,
@@ -3164,6 +3170,58 @@ export class ApiController {
       requestId: req.requestId ?? 'req-saas-export',
       exportBundle: this.saas.exportTenantData(session),
     };
+  }
+
+  @Post('saas/mercadopago/checkout')
+  async mercadoPagoCheckout(
+    @Headers('authorization') auth: string | undefined,
+    @Headers('origin') origin: string | undefined,
+    @Body() body: MercadoPagoCheckoutInput,
+  ) {
+    return this.mpBilling.checkout(this.requireSession(auth), body, origin);
+  }
+
+  @Post('saas/mercadopago/change-plan')
+  async mercadoPagoChangePlan(
+    @Headers('authorization') auth: string | undefined,
+    @Body() body: MercadoPagoCheckoutInput,
+  ) {
+    return { subscription: await this.mpBilling.changePlan(this.requireSession(auth), body) };
+  }
+
+  @Post('saas/mercadopago/cancel')
+  async mercadoPagoCancel(@Headers('authorization') auth: string | undefined) {
+    return { subscription: await this.mpBilling.cancel(this.requireSession(auth)) };
+  }
+
+  @Post('saas/mercadopago/sync')
+  async mercadoPagoSync(@Headers('authorization') auth: string | undefined) {
+    return { subscription: await this.mpBilling.sync(this.requireSession(auth)) };
+  }
+
+  @Post('platform/mercadopago/test')
+  testMercadoPago(@Headers('authorization') auth: string | undefined) {
+    return this.mpBilling.testConnection(auth);
+  }
+
+  /** Avisos firmados por Mercado Pago sobre las suscripciones a Restia */
+  @Post('webhooks/mercadopago-saas')
+  @HttpCode(200)
+  receiveMercadoPagoSaas(
+    @Req() req: RequestWithId,
+    @Headers('x-signature') signature: string | undefined,
+    @Headers('x-request-id') requestId: string | undefined,
+    @Body() body: { type?: string; data?: { id?: string | number } } | undefined,
+  ) {
+    const query = req.query as Record<string, unknown>;
+    const text = (value: unknown) =>
+      typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+    return this.mpBilling.receive({
+      signature,
+      requestId,
+      dataId: text(query['data.id']) ?? text(body?.data?.id),
+      topic: text(query.type) ?? text(body?.type),
+    });
   }
 
   @Post('saas/stripe/:action')

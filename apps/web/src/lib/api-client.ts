@@ -2406,12 +2406,58 @@ export const apiClient = {
     return apiFetch<{ url: string }>('/saas/stripe/' + action, { method: 'POST' });
   },
 
+  openMercadoPagoCheckout(payload: {
+    planCode: SaasPlanCode;
+    branchCount: number;
+    couponCode: string | null;
+    payerEmail: string;
+  }) {
+    return apiFetch<{ url: string }>('/saas/mercadopago/checkout', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  changeMercadoPagoPlan(payload: {
+    planCode: SaasPlanCode;
+    branchCount: number;
+    couponCode: string | null;
+  }) {
+    return apiFetch<{ subscription: SaasSubscriptionRecord }>('/saas/mercadopago/change-plan', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  cancelMercadoPago() {
+    return apiFetch<{ subscription: SaasSubscriptionRecord }>('/saas/mercadopago/cancel', {
+      method: 'POST',
+    });
+  },
+
+  syncMercadoPago() {
+    return apiFetch<{ subscription: SaasSubscriptionRecord }>('/saas/mercadopago/sync', {
+      method: 'POST',
+    });
+  },
+
+  testPlatformMercadoPago(platformToken: string) {
+    return apiFetch<{ ok: true; testAccount: boolean; detail: string }>(
+      '/platform/mercadopago/test',
+      { method: 'POST' },
+      platformToken,
+    );
+  },
+
+  mercadoPagoWebhookUrl: `${API_BASE}/webhooks/mercadopago-saas`,
+
   getTenantSubscription() {
     return apiFetch<{
       stripeSandbox: boolean;
       stripeSimulator: boolean;
       stripeLinked: boolean;
       stripeLocked: boolean;
+      mercadoPagoAvailable: boolean;
       requestId: string;
       subscription: SaasSubscriptionRecord;
       usage: SaasUsageSummary;

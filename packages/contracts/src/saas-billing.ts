@@ -174,7 +174,35 @@ export interface SaasCoupon {
   active: boolean;
 }
 
+export interface MercadoPagoQuote {
+  planCode: SaasPlanCode;
+  planVersionId: string;
+  planName: string;
+  branchCount: number;
+  couponCode: string | null;
+  subtotalBeforeIvaCents: number;
+  discountCents: number;
+  netBeforeIvaCents: number;
+  ivaCents: number;
+  totalWithIvaCents: number;
+}
+
+/** Suscripción mensual en Mercado Pago */
+export interface MercadoPagoSubscriptionState {
+  id: string;
+  /** Cuenta de Mercado Pago de Restia que cobra */
+  account: string;
+  reference: string;
+  status: 'pending' | 'authorized' | 'paused' | 'cancelled';
+  /** Plan que se aplica al confirmarse el siguiente pago */
+  quote: MercadoPagoQuote;
+  nextPaymentDate: string | null;
+  /** null = todavía no hay ningún pago confirmado */
+  lastPaidAt: string | null;
+}
+
 export interface SaasSubscriptionRecord {
+  mercadoPago?: MercadoPagoSubscriptionState;
   id: string;
   organizationId: string;
   organizationName: string;

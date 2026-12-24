@@ -20,10 +20,12 @@ import {
   type SaasSubscriptionRecord,
   type SaasUsageSummary,
 } from '@mesa-norte/contracts';
+import { MercadoPagoCard } from '@/components/billing/MercadoPagoCard';
 import { apiClient, ApiClientError, getStoredToken } from '@/lib/api-client';
 
 export default function SuscripcionPage() {
   const [stripe, setStripe] = useState({ sandbox: false, simulator: false, linked: false, locked: false });
+  const [mpAvailable, setMpAvailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +46,7 @@ export default function SuscripcionPage() {
   const loadData = useCallback(async () => {
     const res = await apiClient.getTenantSubscription();
     setStripe({ sandbox: res.stripeSandbox, simulator: res.stripeSimulator, linked: res.stripeLinked, locked: res.stripeLocked });
+    setMpAvailable(res.mercadoPagoAvailable);
     setSubscription(res.subscription);
     setUsage(res.usage);
     setPlans(res.plans);
@@ -61,7 +64,11 @@ export default function SuscripcionPage() {
       setLoading(false);
       return;
     }
-    loadData()
+    // Al volver de pagar se consulta a Mercado Pago sin esperar su aviso
+    const returning = new URLSearchParams(window.location.search).get('mp') === 'regreso';
+    const synced = returning ? apiClient.syncMercadoPago().catch(() => undefined) : Promise.resolve();
+    synced
+      .then(() => loadData())
       .catch((err: unknown) => {
         setError(
           err instanceof ApiClientError
@@ -170,6 +177,11 @@ export default function SuscripcionPage() {
     );
   }
 
+  const mpActive = Boolean(
+    subscription.mercadoPago && subscription.mercadoPago.status !== 'cancelled',
+  );
+  const useMercadoPago = mpAvailable || mpActive;
+
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
       <header className="sticky top-0 z-20 border-b border-[#DFE5E8] bg-[#103D40] text-white">
@@ -187,7 +199,9 @@ export default function SuscripcionPage() {
                 Suscripción, Plan y Consumo · {subscription.organizationName}
               </h1>
               <p className="text-xs text-white/80">
-                Stripe Billing (modo prueba) · Sin cargos reales
+                {mpAvailable || mpActive
+                  ? 'Pago mensual con Mercado Pago'
+                  : 'Modo de prueba · Sin cargos reales'}
               </p>
             </div>
           </div>
@@ -274,7 +288,7 @@ export default function SuscripcionPage() {
         {/* Cambiar plan y prorrateo explícito */}
         <section className="rounded-xl border border-[#DFE5E8] bg-white p-5">
           <h2 className="text-base font-bold">
-            Cambiar plan, sucursales o cupón (con prorrateo explícito)
+            {useMercadoPago ? 'Elegir plan y sucursales' : 'Cambiar plan, sucursales o cupón (con prorrateo explícito)'}
           </h2>
           <div className="mt-3 grid gap-3 md:grid-cols-3">
             <div>
@@ -326,14 +340,16 @@ export default function SuscripcionPage() {
           )}
 
           <div className="mt-4 flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              onClick={() => void handleChangePlan()}
-              disabled={busy || stripe.locked}
-              className="min-h-[44px] rounded-xl bg-[#BD400D] px-4 py-2 text-sm font-bold text-white"
-            >
-              Aplicar cambio con prorrateo
-            </button>
+            {!useMercadoPago && (
+              <button
+                type="button"
+                onClick={() => void handleChangePlan()}
+                disabled={busy || stripe.locked}
+                className="min-h-[44px] rounded-xl bg-[#BD400D] px-4 py-2 text-sm font-bold text-white"
+              >
+                Aplicar cambio con prorrateo
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void handleExport()}
@@ -343,7 +359,7 @@ export default function SuscripcionPage() {
               <Download className="h-4 w-4" aria-hidden="true" />
               <span>Exportar mis datos</span>
             </button>
-            {subscription.status !== 'canceled' ? (
+            {useMercadoPago ? null : subscription.status !== 'canceled' ? (
               <button
                 type="button"
                 onClick={() => void handleCancel()}
@@ -363,6 +379,24 @@ export default function SuscripcionPage() {
               </button>
             )}
           </div>
+
+          {useMercadoPago && (
+            <MercadoPagoCard
+              subscription={subscription}
+              busy={busy}
+              selection={{
+                planCode: targetPlan,
+                branchCount: targetBranches,
+                couponCode: targetCoupon.trim() || null,
+              }}
+              onRun={(work, done) =>
+                void runAction(async () => {
+                  await work();
+                  if (done) setNotice(done);
+                })
+              }
+            />
+          )}
 
           {exportPreview && (
             <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">

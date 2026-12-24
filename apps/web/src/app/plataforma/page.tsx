@@ -77,10 +77,10 @@ export default function PlataformaOwnerPage() {
   const [gStripeSk, setGStripeSk] = useState('');
   const [gStripeWh, setGStripeWh] = useState('');
   const [gMpEnabled, setGMpEnabled] = useState(false);
-  const [gMpMode, setGMpMode] = useState<'sandbox' | 'live'>('sandbox');
   const [gMpPk, setGMpPk] = useState('');
   const [gMpToken, setGMpToken] = useState('');
   const [gMpWh, setGMpWh] = useState('');
+  const [mpTest, setMpTest] = useState<string | null>(null);
 
   const loadOverview = useCallback(async (token: string) => {
     const res = await apiClient.getPlatformOverview(token);
@@ -90,7 +90,6 @@ export default function PlataformaOwnerPage() {
       setGStripeMode(res.globalPaymentConfig.stripeMode);
       setGStripePk(res.globalPaymentConfig.stripePublishableKey);
       setGMpEnabled(res.globalPaymentConfig.mercadoPagoEnabled);
-      setGMpMode(res.globalPaymentConfig.mercadoPagoMode);
       setGMpPk(res.globalPaymentConfig.mercadoPagoPublicKey);
     }
   }, []);
@@ -941,7 +940,7 @@ export default function PlataformaOwnerPage() {
                 Pasarelas Globales de Pago (Stripe y Mercado Pago · Nivel SaaS)
               </h2>
               <p className="text-xs text-[#48606A]">
-                Credenciales de Restia para cobrar suscripciones a los restaurantes. Por ahora solo se guardan: el cobro automático todavía no está conectado. Cada restaurante además puede conectar sus propias cuentas desde Administración → Pagos y CFDI.
+                Credenciales de Restia para cobrar suscripciones a los restaurantes. Mercado Pago cobra al activarlo con Access Token y clave de avisos; Stripe todavía solo se guarda. Cada restaurante además puede conectar sus propias cuentas desde Administración → Pagos y CFDI.
               </p>
             </div>
             <button
@@ -960,7 +959,6 @@ export default function PlataformaOwnerPage() {
                     stripeSecretKey: gStripeSk.trim() || undefined,
                     stripeWebhookSecret: gStripeWh.trim() || undefined,
                     mercadoPagoEnabled: gMpEnabled,
-                    mercadoPagoMode: gMpMode,
                     mercadoPagoPublicKey: gMpPk,
                     mercadoPagoAccessToken: gMpToken.trim() || undefined,
                     mercadoPagoWebhookSecret: gMpWh.trim() || undefined,
@@ -1056,20 +1054,12 @@ export default function PlataformaOwnerPage() {
                 </label>
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <select
-                  value={gMpMode}
-                  onChange={(e) => setGMpMode(e.target.value as 'sandbox' | 'live')}
-                  className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-bold"
-                >
-                  <option value="sandbox">Sandbox</option>
-                  <option value="live">Producción</option>
-                </select>
                 <input
                   type="text"
                   value={gMpPk}
                   onChange={(e) => setGMpPk(e.target.value)}
                   placeholder="Public Key (APP_USR-...)"
-                  className="col-span-2 h-9 rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
+                  className="col-span-3 h-9 rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
                 />
               </div>
               <input
@@ -1094,6 +1084,39 @@ export default function PlataformaOwnerPage() {
                 }
                 className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
               />
+              <p className="text-xs text-[#48606A]">
+                En Mercado Pago → Tus integraciones → Webhooks, activa{' '}
+                <strong>Planes y suscripciones</strong> con esta dirección y copia aquí su clave
+                secreta:
+              </p>
+              <code className="block break-all rounded-lg bg-white p-2 text-xs">
+                {apiClient.mercadoPagoWebhookUrl}
+              </code>
+              <p className="text-xs text-[#48606A]">
+                El Access Token decide si el cobro es de prueba o real. Compruébalo antes de activar:
+              </p>
+              <button
+                type="button"
+                disabled={busy || !overview.globalPaymentConfig?.hasMercadoPagoAccessToken}
+                onClick={async () => {
+                  if (!platformToken) return;
+                  setBusy(true);
+                  setMpTest(null);
+                  try {
+                    setMpTest((await apiClient.testPlatformMercadoPago(platformToken)).detail);
+                  } catch (err) {
+                    setMpTest(err instanceof Error ? err.message : 'No se pudo comprobar.');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="min-h-[44px] rounded-xl border border-[#DFE5E8] bg-white px-4 text-xs font-bold disabled:opacity-50"
+              >
+                Probar conexión guardada
+              </button>
+              <p role="status" className="text-xs font-bold text-[#103D40]">
+                {mpTest}
+              </p>
             </div>
           </div>
         </section>

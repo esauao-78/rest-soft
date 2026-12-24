@@ -14,6 +14,7 @@ import {
   SAAS_MODULE_CATALOG,
   formatMxn,
   type GlobalPaymentGatewayConfig,
+  type MercadoPagoQuote,
   type ModuleEntitlementSource,
   type PlatformOverviewResponse,
   type PlatformSupportAccessGrant,
@@ -28,7 +29,7 @@ import {
   type SessionContext,
 } from '@mesa-norte/contracts';
 import { testShortcutsAllowed } from '../common/runtime-env';
-import { encryptValue } from '../common/data-cipher';
+import { decryptValue, encryptValue } from '../common/data-cipher';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface SelfServiceRegisterInput {
@@ -388,6 +389,82 @@ export class SaasBillingService {
     };
   }
 
+  // ==================== MERCADO PAGO (COBRO DE SUSCRIPCIONES) ====================
+
+  mercadoPagoSecret(kind: 'access' | 'webhook'): string | null {
+    const stored = this.store.getRawDatabase().encryptedPaymentSecrets?.[`global:mp:${kind}`];
+    if (stored) return decryptValue('payments', stored);
+    const fallback =
+      kind === 'access'
+        ? process.env.MERCADOPAGO_ACCESS_TOKEN
+        : process.env.MERCADOPAGO_WEBHOOK_SECRET;
+    return fallback?.trim() || null;
+  }
+
+  /** Activo en /plataforma y con todo lo necesario para cobrar y recibir avisos */
+  mercadoPagoAvailable(): boolean {
+    return (
+      this.getGlobalPaymentConfigInternal().mercadoPagoEnabled &&
+      Boolean(this.mercadoPagoSecret('access') && this.mercadoPagoSecret('webhook'))
+    );
+  }
+
+  quoteSubscription(
+    planCode: SaasPlanCode,
+    branchCount: number | undefined,
+    couponCode: string | null | undefined,
+  ): MercadoPagoQuote {
+    const plan = this.getLatestPlanVersion(planCode);
+    const branches = Number(branchCount ?? 1);
+    if (!Number.isInteger(branches) || branches < 1 || branches > 50) {
+      throw new BadRequestException('Indica entre 1 y 50 sucursales.');
+    }
+    const { appliedCoupon, ...amounts } = this.calculatePricing(plan, branches, couponCode ?? null);
+    return {
+      planCode: plan.code,
+      planVersionId: plan.id,
+      planName: plan.name,
+      branchCount: branches,
+      couponCode: appliedCoupon,
+      ...amounts,
+    };
+  }
+
+  applyQuote(sub: SaasSubscriptionRecord, quote: MercadoPagoQuote): void {
+    const { planName: _planName, ...values } = quote;
+    if (sub.planCode !== quote.planCode || sub.branchCount !== quote.branchCount) {
+      sub.lastProrationSummary = null;
+    }
+    Object.assign(sub, values);
+    this.invalidatePermissionCache(sub.organizationId);
+  }
+
+  /** Lo que ya no se paga termina solo, sin depender de otro aviso */
+  private closeIfEnded(sub: SaasSubscriptionRecord): void {
+    if (!sub.mercadoPago?.lastPaidAt) return;
+    const now = Date.now();
+    if (
+      sub.status === 'active' &&
+      sub.cancelAtPeriodEnd &&
+      now >= Date.parse(sub.currentPeriodEnd)
+    ) {
+      sub.status = 'canceled';
+      sub.dataRetentionUntil = new Date(
+        now + SAAS_DATA_RETENTION_POLICY.totalRetentionDaysBeforePurge * 86400000,
+      ).toISOString();
+    } else if (
+      sub.status === 'grace_period' &&
+      sub.gracePeriodEndsAt &&
+      now >= Date.parse(sub.gracePeriodEndsAt)
+    ) {
+      sub.status = 'expired';
+    } else {
+      return;
+    }
+    sub.updatedAt = new Date(now).toISOString();
+    this.store.persistAndAudit();
+  }
+
   // ==================== LANDING PÚBLICA Y ALTA AUTOSERVICIO ====================
 
   getPublicPlansAndPolicy(): {
@@ -595,6 +672,7 @@ export class SaasBillingService {
       db.saasSubscriptionsByOrg[organizationId] = sub;
       this.store.persistAndAudit();
     }
+    this.closeIfEnded(sub);
     return sub;
   }
 
@@ -712,6 +790,7 @@ export class SaasBillingService {
       stripeSimulator: process.env.NODE_ENV !== 'production' && !sandboxEnabled() && session.role === 'owner' && !(subscription as SandboxSubscription).sandbox?.attempt,
       stripeLinked: Boolean((subscription as SandboxSubscription).sandbox?.subscription),
       stripeLocked: Boolean((subscription as SandboxSubscription).sandbox?.attempt),
+      mercadoPagoAvailable: this.mercadoPagoAvailable(),
       plans,
       coupons: db.saasCoupons.filter((c) => c.active),
       events,
@@ -729,6 +808,7 @@ export class SaasBillingService {
     const db = this.store.getRawDatabase();
     const sub = this.getOrganizationSubscription(session.organization.id);
     this.assertLocalBilling(sub);
+    this.assertPaidChange();
     const newPlan = this.getLatestPlanVersion(input.planCode);
     const nextBranches = Math.max(
       1,
@@ -847,6 +927,7 @@ export class SaasBillingService {
     const db = this.store.getRawDatabase();
     const sub = this.getOrganizationSubscription(session.organization.id);
     this.assertLocalBilling(sub);
+    this.assertPaidChange();
     const nowIso = new Date().toISOString();
 
     sub.status = 'active';
@@ -916,8 +997,18 @@ export class SaasBillingService {
   }
 
   private assertLocalBilling(sub: SandboxSubscription) {
+    if (sub.mercadoPago && sub.mercadoPago.status !== 'cancelled') {
+      throw new ConflictException('Tu suscripción se administra con Mercado Pago.');
+    }
     if (sub.sandbox?.attempt || sub.sandbox?.subscription) {
       throw new ConflictException('Gestiona la suscripción en Stripe mientras exista un Checkout o contrato vinculado.');
+    }
+  }
+
+  /** Con cobro activo, ningún plan se cambia ni se reactiva sin pagar */
+  private assertPaidChange() {
+    if (this.mercadoPagoAvailable()) {
+      throw new ConflictException('Para cambiar o reactivar tu plan, paga con Mercado Pago.');
     }
   }
 
@@ -1218,8 +1309,10 @@ export class SaasBillingService {
         },
         {
           name: 'Mercado Pago',
-          status: 'sandbox',
-          detail: 'Flujo alojado por comercio y firma HMAC-SHA256 verificada.',
+          status: this.mercadoPagoAvailable() ? 'healthy' : 'sandbox',
+          detail: this.mercadoPagoAvailable()
+            ? 'Cobro de suscripciones activo.'
+            : 'Faltan activar Mercado Pago o guardar el Access Token y la clave de avisos.',
         },
         {
           name: 'PAC CFDI 4.0',
@@ -1467,6 +1560,15 @@ export class SaasBillingService {
     return grant;
   }
 
+  /** Evita seguir cobrando a un restaurante cancelado o eliminado */
+  private assertNoRemoteCharge(sub: SaasSubscriptionRecord | undefined): void {
+    if (sub?.mercadoPago && sub.mercadoPago.status !== 'cancelled') {
+      throw new ConflictException(
+        'Primero cancela su suscripción en Mercado Pago; de lo contrario se le seguiría cobrando.',
+      );
+    }
+  }
+
   setTenantStatus(
     authHeader: string | undefined,
     organizationId: string,
@@ -1483,6 +1585,7 @@ export class SaasBillingService {
     if (!sub) {
       throw new NotFoundException('Suscripción del restaurante no encontrada.');
     }
+    if (status === 'canceled') this.assertNoRemoteCharge(sub);
     sub.status = status;
     sub.updatedAt = new Date().toISOString();
     this.store.persistAndAudit({
@@ -1508,6 +1611,7 @@ export class SaasBillingService {
     if (orgIdx < 0) {
       throw new NotFoundException('Restaurante no encontrado.');
     }
+    this.assertNoRemoteCharge(db.saasSubscriptionsByOrg[organizationId]);
     const [removedOrg] = db.organizations.splice(orgIdx, 1);
     const branchIds = new Set(
       db.branches.filter((b) => b.organizationId === organizationId).map((b) => b.id),
