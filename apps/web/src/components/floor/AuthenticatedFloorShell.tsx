@@ -5,28 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, Building2, FlaskConical, ShieldAlert } from 'lucide-react';
 import {
-  resolveMemberAllowedViews,
   type FloorState,
   type SessionContext,
-  type UserViewKey,
 } from '@mesa-norte/contracts';
-
-const VIEW_TO_ROUTE: Record<UserViewKey, string> = {
-  mesas: '/operacion/mesas',
-  pedidos: '/operacion/pedidos',
-  cocina: '/operacion/cocina',
-  caja: '/operacion/caja',
-  impresion: '/operacion/impresion',
-  clientes: '/operacion/clientes',
-  tienda: '/operacion/reparto',
-  whatsapp: '/operacion/whatsapp-ia',
-  productos: '/administracion/productos',
-  inventario: '/administracion/inventario',
-  finanzas: '/administracion/finanzas',
-  pagos_cfdi: '/administracion/pagos-cfdi',
-  rh: '/rh',
-  configuracion: '/configuracion/equipo',
-};
 import {
   apiClient,
   ApiClientError,
@@ -35,6 +16,7 @@ import {
   setStoredBranchId,
   setStoredToken,
 } from '@/lib/api-client';
+import { landingRoute } from '@/lib/landing-route';
 import { FloorWorkspace } from './FloorWorkspace';
 import { useClerkEnabled, useClerkSignOut } from '@/components/auth/ClerkWrapper';
 
@@ -93,12 +75,12 @@ export function AuthenticatedFloorShell() {
       .then(async (res) => {
         if (!active) return;
         setSession(res.session);
-        const views = resolveMemberAllowedViews(res.session.role, res.session.allowedViews);
-        if (!views.includes('mesas') && views[0]) {
-          router.replace(VIEW_TO_ROUTE[views[0]] ?? '/operacion/cocina');
+        const landing = landingRoute(res.session);
+        if (landing && landing !== '/operacion/mesas') {
+          router.replace(landing);
           return;
         }
-        if (views.length === 0) {
+        if (!landing) {
           setError({
             code: 'NO_VIEWS',
             message: 'Tu cuenta no tiene pantallas asignadas. Pide a tu encargado que te asigne una.',
