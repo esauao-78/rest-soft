@@ -38,8 +38,62 @@ export interface StorefrontPaymentMethodsInfo {
   cashOnDelivery: boolean;
   mercadoPagoEnabled: boolean;
   mercadoPagoPublicKey: string | null;
+  /** Cobro de prueba: no mueve dinero real */
+  mercadoPagoTest?: boolean;
   stripeEnabled: boolean;
   stripePublishableKey: string | null;
+}
+
+/** Cuenta de Mercado Pago del restaurante; sus permisos se guardan cifrados aparte */
+export interface StoreMercadoPagoConnection {
+  sellerId: string;
+  accountName: string;
+  test: boolean;
+  connectedAt: string;
+  connectedBy: string;
+  expiresAt: string;
+  /** Mercado Pago dejó de aceptar los permisos: el Dueño debe conectar de nuevo */
+  needsReconnect: boolean;
+  /** false mientras se desconecta y terminan los pagos en curso */
+  accepting: boolean;
+  refreshTriedAt?: string;
+}
+
+export type StorePaymentStatus =
+  | 'pending'
+  | 'expired'
+  | 'paid'
+  /** Pago recibido sin poder crear el pedido: el dinero se está devolviendo */
+  | 'refund_due'
+  | 'returned'
+  | 'refunded'
+  /** Requiere que el restaurante lo revise en Mercado Pago */
+  | 'review';
+
+export interface StorePaymentIssue {
+  id: string;
+  amountCents: number;
+  status: StorePaymentStatus;
+  detail: string;
+  createdAt: string;
+}
+
+export interface StorePaymentsOverview {
+  mode: 'off' | 'test' | 'live';
+  /** La tienda ofrece hoy el pago en línea */
+  active: boolean;
+  connection: StoreMercadoPagoConnection | null;
+  issues: StorePaymentIssue[];
+}
+
+/** Lo que ve el cliente al volver de Mercado Pago */
+export interface StorePaymentPublicState {
+  status: StorePaymentStatus;
+  message: string;
+  amountCents: number;
+  /** Para intentar el mismo pago otra vez */
+  url: string | null;
+  trackingToken: string | null;
 }
 
 export interface StorefrontConfig {

@@ -33,6 +33,7 @@ import {
   type PacProviderKind,
   type SessionContext,
 } from '@mesa-norte/contracts';
+import { StorePaymentsCard } from '@/components/billing/StorePaymentsCard';
 import {
   apiClient,
   ApiClientError,
@@ -81,10 +82,6 @@ export default function PagosCfdiPage() {
   // Form states - Mercado Pago y Stripe del restaurante
   const [mpOrderId, setMpOrderId] = useState('');
   const [mpChannel, setMpChannel] = useState<MercadoPagoChannel>('payment_link');
-  const [mpEnabled, setMpEnabled] = useState(false);
-  const [mpPublicKey, setMpPublicKey] = useState('');
-  const [mpAccessToken, setMpAccessToken] = useState('');
-  const [mpWebhookSecret, setMpWebhookSecret] = useState('');
   const [stripeEnabled, setStripeEnabled] = useState(false);
   const [stripeMode, setStripeMode] = useState<'test' | 'live'>('test');
   const [stripePublishableKey, setStripePublishableKey] = useState('');
@@ -131,8 +128,6 @@ export default function PagosCfdiPage() {
     setGlobalPreview(res.globalPreview);
     setOrders(res.orders);
 
-    setMpEnabled(Boolean(res.merchantConfig.mercadoPagoEnabled ?? res.merchantConfig.hasAccessToken));
-    setMpPublicKey(res.merchantConfig.mercadoPagoPublicKey ?? '');
     setStripeEnabled(Boolean(res.merchantConfig.stripeEnabled));
     setStripeMode(res.merchantConfig.stripeMode ?? 'test');
     setStripePublishableKey(res.merchantConfig.stripePublishableKey ?? '');
@@ -511,7 +506,7 @@ export default function PagosCfdiPage() {
         <div className="flex flex-wrap gap-2 border-b border-[#DFE5E8] pb-3">
           {(
             [
-              { id: 'mercadopago', label: 'Mercado Pago (Sandbox)', icon: CreditCard },
+              { id: 'mercadopago', label: 'Mercado Pago', icon: CreditCard },
               { id: 'cfdi', label: 'CFDI 4.0 Comensales', icon: FileText },
               { id: 'global', label: 'Factura Global', icon: Globe },
               { id: 'fiscal_saas', label: 'Fiscal, CSD y Facturas SaaS', icon: ShieldCheck },
@@ -595,10 +590,10 @@ export default function PagosCfdiPage() {
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE5E8] pb-3">
                 <div>
                   <h2 className="text-base font-bold text-[#162A32]">
-                    Cuentas de Pago de tu Restaurante (Mercado Pago y Stripe)
+                    Cobros de tu tienda en línea
                   </h2>
                   <p className="text-xs text-[#48606A]">
-                    Conecta tus propias credenciales cifradas con AES-256-GCM para recibir cobros en tu Tienda en Línea y enlaces de pago.
+                    El dinero llega directo a la cuenta de tu restaurante. Stripe todavía solo se guarda; no cobra.
                   </p>
                 </div>
                 <button
@@ -611,21 +606,15 @@ export default function PagosCfdiPage() {
                     setNotice(null);
                     try {
                       await apiClient.updateMerchantPaymentConfig(branchId, {
-                        mercadoPagoEnabled: mpEnabled,
-                        mercadoPagoPublicKey: mpPublicKey,
-                        accessToken: mpAccessToken.trim() || undefined,
-                        webhookSecret: mpWebhookSecret.trim() || undefined,
                         stripeEnabled,
                         stripeMode,
                         stripePublishableKey,
                         stripeSecretKey: stripeSecretKey.trim() || undefined,
                         stripeWebhookSecret: stripeWebhookSecret.trim() || undefined,
                       });
-                      setMpAccessToken('');
-                      setMpWebhookSecret('');
                       setStripeSecretKey('');
                       setStripeWebhookSecret('');
-                      setNotice('Cuentas de Mercado Pago y Stripe del restaurante guardadas correctamente.');
+                      setNotice('Datos de Stripe guardados.');
                       await loadData(branchId);
                     } catch (err) {
                       setError(
@@ -638,57 +627,12 @@ export default function PagosCfdiPage() {
                   className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-4 py-2 text-xs font-bold text-white hover:bg-[#9F350A] disabled:opacity-50"
                 >
                   <CreditCard className="h-4 w-4" aria-hidden="true" />
-                  <span>{busy ? 'Guardando...' : 'Guardar cuentas MP / Stripe'}</span>
+                  <span>{busy ? 'Guardando...' : 'Guardar Stripe'}</span>
                 </button>
               </div>
 
               <div className="mt-4 grid gap-4 md:grid-cols-2">
-                {/* MERCADO PAGO PROPIO */}
-                <div className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-extrabold text-[#103D40]">
-                      Mercado Pago (Cuenta del restaurante)
-                    </span>
-                    <label className="flex cursor-pointer items-center gap-1.5 text-xs font-bold">
-                      <input
-                        type="checkbox"
-                        checked={mpEnabled}
-                        onChange={(e) => setMpEnabled(e.target.checked)}
-                        className="accent-[#103D40]"
-                      />
-                      <span>Activo en tienda</span>
-                    </label>
-                  </div>
-                  <input
-                    type="text"
-                    value={mpPublicKey}
-                    onChange={(e) => setMpPublicKey(e.target.value)}
-                    placeholder="Public Key (APP_USR-... o TEST-...)"
-                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
-                  />
-                  <input
-                    type="password"
-                    value={mpAccessToken}
-                    onChange={(e) => setMpAccessToken(e.target.value)}
-                    placeholder={
-                      merchantConfig?.hasAccessToken
-                        ? `Access Token guardado (${merchantConfig.accessTokenMasked}) — escribe para reemplazar`
-                        : 'Access Token de Mercado Pago'
-                    }
-                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
-                  />
-                  <input
-                    type="password"
-                    value={mpWebhookSecret}
-                    onChange={(e) => setMpWebhookSecret(e.target.value)}
-                    placeholder={
-                      merchantConfig?.hasWebhookSecret
-                        ? `Webhook Secret guardado (${merchantConfig.webhookSecretMasked})`
-                        : 'Webhook Secret (opcional)'
-                    }
-                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
-                  />
-                </div>
+                <StorePaymentsCard isOwner={session?.role === 'owner'} />
 
                 {/* STRIPE PROPIO */}
                 <div className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-4">

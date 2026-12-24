@@ -58,6 +58,7 @@ export function TicketPanel({
   const [pin, setPin] = useState('');
   const amountCents = pesosToCents(amountMxn);
   const refunded = ticket.paymentStatus === 'reembolsado';
+  const online = ticket.payments.some((p) => p.externalReference?.startsWith('MP:'));
 
   return (
     <section
@@ -102,12 +103,11 @@ export function TicketPanel({
       </div>
 
       <div className="space-y-1 border-t border-[#DFE5E8] pt-3 text-sm">
-        {ticket.discountCents > 0 && (
-          <>
-            <Row label="Subtotal" cents={ticket.subtotalCents} />
-            <Row label="Descuento" cents={-ticket.discountCents} />
-          </>
+        {ticket.discountCents + ticket.deliveryFeeCents > 0 && (
+          <Row label="Subtotal" cents={ticket.subtotalCents} />
         )}
+        {ticket.discountCents > 0 && <Row label="Descuento" cents={-ticket.discountCents} />}
+        {ticket.deliveryFeeCents > 0 && <Row label="Envío" cents={ticket.deliveryFeeCents} />}
         <Row label="Total" cents={ticket.netSalesTotalCents} strong />
         {ticket.payments.map((p) => (
           <Row
@@ -173,6 +173,11 @@ export function TicketPanel({
                 className={`${INPUT} mt-1 text-right font-normal tabular-nums`}
               />
             </label>
+            {online ? (
+              <p className="self-end text-sm">
+                Se devuelve en Mercado Pago, a la misma tarjeta o cuenta con la que pagó el cliente.
+              </p>
+            ) : (
             <label className="text-sm font-semibold">
               Se devuelve por
               <select
@@ -185,6 +190,7 @@ export function TicketPanel({
                 <option value="transferencia">Transferencia</option>
               </select>
             </label>
+            )}
             <label className="text-sm font-semibold sm:col-span-2">
               Motivo
               <input

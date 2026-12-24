@@ -31,6 +31,8 @@ import {
   getStoredBranchId,
   getStoredToken,
 } from '@/lib/api-client';
+import { leaveTo } from '@/lib/leave-page';
+import { StorePaymentReturn } from '@/components/store/StorePaymentReturn';
 import {
   ProductExtrasModal,
   type ProductSelectionResult,
@@ -69,8 +71,11 @@ export default function TiendaPublicaPage() {
   const [zipCode, setZipCode] = useState('');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
-  const [paymentMethod, setPaymentMethod] =
+  const [chosenMethod, setPaymentMethod] =
     useState<StorefrontPaymentMethod>('efectivo_entrega');
+  const [paymentReturn, setPaymentReturn] = useState<{ token: string; paymentId?: string } | null>(
+    null,
+  );
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [loyaltyCardCode, setLoyaltyCardCode] = useState('');
@@ -99,6 +104,11 @@ export default function TiendaPublicaPage() {
     if (Number.isInteger(urlMesa) && urlMesa > 0) {
       setTableNumber(urlMesa);
       setFulfillment('mesa');
+    }
+
+    const payment = params?.get('pago');
+    if (payment) {
+      setPaymentReturn({ token: payment, paymentId: params?.get('payment_id') ?? undefined });
     }
 
     if (track) {
@@ -286,6 +296,26 @@ export default function TiendaPublicaPage() {
     }
   };
 
+  // En mesa la cuenta sigue abierta: se paga en el restaurante
+  const onlineMethods: Array<{ id: StorefrontPaymentMethod; label: string }> = [
+    ...(paymentMethods.mercadoPagoEnabled && fulfillment !== 'mesa'
+      ? [
+          {
+            id: 'mercadopago' as const,
+            label: paymentMethods.mercadoPagoTest
+              ? 'Mercado Pago (PRUEBA, no cobra)'
+              : 'Mercado Pago (tarjeta o saldo)',
+          },
+        ]
+      : []),
+    ...(paymentMethods.stripeEnabled
+      ? [{ id: 'stripe' as const, label: 'Stripe (Tarjeta débito / crédito)' }]
+      : []),
+  ];
+  const paymentMethod: StorefrontPaymentMethod = onlineMethods.some((m) => m.id === chosenMethod)
+    ? chosenMethod
+    : 'efectivo_entrega';
+
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!storeSlug || cartItems.length === 0) return;
@@ -293,22 +323,27 @@ export default function TiendaPublicaPage() {
     setNotice(null);
     setBusy(true);
     try {
-      const res = await apiClient.checkoutPublicStorefront(
-        storeSlug,
-        {
-          fulfillment,
-          tableNumber: tableNumber ?? undefined,
-          zipCode,
-          address,
-          notes: notes.trim() || undefined,
-          paymentMethod,
-          customerName: customerName.trim() || (tableNumber ? `Mesa #${tableNumber}` : ''),
-          customerPhone: customerPhone.trim(),
-          loyaltyCardCode: loyaltyCardCode.trim() || undefined,
-          items: cartItems,
-        },
-        `sf-${Date.now()}`,
-      );
+      const payload = {
+        fulfillment,
+        tableNumber: tableNumber ?? undefined,
+        zipCode,
+        address,
+        notes: notes.trim() || undefined,
+        paymentMethod,
+        customerName: customerName.trim() || (tableNumber ? `Mesa #${tableNumber}` : ''),
+        customerPhone: customerPhone.trim(),
+        loyaltyCardCode: loyaltyCardCode.trim() || undefined,
+        items: cartItems,
+      };
+      if (paymentMethod === 'mercadopago') {
+        const { payment } = await apiClient.payPublicStorefront(
+          storeSlug,
+          payload,
+          `pago-${crypto.randomUUID()}`,
+        );
+        await leaveTo(payment.url);
+      }
+      const res = await apiClient.checkoutPublicStorefront(storeSlug, payload, `sf-${Date.now()}`);
       setTrackingToken(res.trackingToken);
       setCartLines([]);
       setNotes('');
@@ -316,11 +351,7 @@ export default function TiendaPublicaPage() {
       const tr = await apiClient.trackPublicOrder(res.trackingToken);
       setTrackingInfo(tr.tracking);
       const payLabel =
-        paymentMethod === 'mercadopago'
-          ? 'Pago seleccionado: Mercado Pago'
-          : paymentMethod === 'stripe'
-            ? 'Pago seleccionado: Stripe'
-            : 'Pago al recibir';
+        paymentMethod === 'stripe' ? 'Pago seleccionado: Stripe' : 'Pago al recibir';
       const loyaltyMsg = res.loyalty?.pointsEarned
         ? ` · ¡+${res.loyalty.pointsEarned} pts sumados a tu tarjeta (saldo: ${res.loyalty.pointsBalance} pts)!`
         : res.loyalty?.pendingPoints
@@ -389,6 +420,19 @@ export default function TiendaPublicaPage() {
             <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span>{notice}</span>
           </div>
+        )}
+
+        {paymentReturn && (
+          <StorePaymentReturn
+            {...paymentReturn}
+            onPaid={(track) => {
+              setTrackingToken(track);
+              apiClient
+                .trackPublicOrder(track)
+                .then((res) => setTrackingInfo(res.tracking))
+                .catch(() => {});
+            }}
+          />
         )}
 
         {trackingInfo && trackingToken && (
@@ -797,57 +841,28 @@ export default function TiendaPublicaPage() {
                       </span>
                     </label>
 
-                    <label
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-bold ${
-                        !paymentMethods.mercadoPagoEnabled
-                          ? 'cursor-not-allowed border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A]/60'
-                          : paymentMethod === 'mercadopago'
-                            ? 'cursor-pointer border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
-                            : 'cursor-pointer border-[#DFE5E8] bg-white text-[#48606A]'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <input
-                          type="radio"
-                          name="paymentMethod"
-                          disabled={!paymentMethods.mercadoPagoEnabled}
-                          checked={paymentMethod === 'mercadopago'}
-                          onChange={() => setPaymentMethod('mercadopago')}
-                          className="accent-[#103D40]"
-                        />
-                        <CreditCard className="h-4 w-4" aria-hidden="true" />
-                        <span>Mercado Pago (Tarjeta / OXXO / SPEI)</span>
-                      </span>
-                      {!paymentMethods.mercadoPagoEnabled && (
-                        <span className="text-[10px] font-semibold">No activado</span>
-                      )}
-                    </label>
-
-                    <label
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-bold ${
-                        !paymentMethods.stripeEnabled
-                          ? 'cursor-not-allowed border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A]/60'
-                          : paymentMethod === 'stripe'
-                            ? 'cursor-pointer border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
-                            : 'cursor-pointer border-[#DFE5E8] bg-white text-[#48606A]'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <input
-                          type="radio"
-                          name="paymentMethod"
-                          disabled={!paymentMethods.stripeEnabled}
-                          checked={paymentMethod === 'stripe'}
-                          onChange={() => setPaymentMethod('stripe')}
-                          className="accent-[#103D40]"
-                        />
-                        <CreditCard className="h-4 w-4" aria-hidden="true" />
-                        <span>Stripe (Tarjeta débito / crédito)</span>
-                      </span>
-                      {!paymentMethods.stripeEnabled && (
-                        <span className="text-[10px] font-semibold">No activado</span>
-                      )}
-                    </label>
+                    {onlineMethods.map((option) => (
+                      <label
+                        key={option.id}
+                        className={`flex cursor-pointer items-center rounded-xl border px-3 py-2.5 text-xs font-bold ${
+                          paymentMethod === option.id
+                            ? 'border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                            : 'border-[#DFE5E8] bg-white text-[#48606A]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            name="paymentMethod"
+                            checked={paymentMethod === option.id}
+                            onChange={() => setPaymentMethod(option.id)}
+                            className="accent-[#103D40]"
+                          />
+                          <CreditCard className="h-4 w-4" aria-hidden="true" />
+                          <span>{option.label}</span>
+                        </span>
+                      </label>
+                    ))}
                   </div>
                 </div>
 
@@ -894,7 +909,7 @@ export default function TiendaPublicaPage() {
                   {busy
                     ? 'Confirmando...'
                     : detailedCartItems.length > 0
-                      ? `Confirmar pedido · ${formatMxn(displayTotalCents)}`
+                      ? `${paymentMethod === 'mercadopago' ? 'Pagar' : 'Confirmar pedido'} · ${formatMxn(displayTotalCents)}`
                       : 'Confirmar pedido'}
                 </button>
               </form>

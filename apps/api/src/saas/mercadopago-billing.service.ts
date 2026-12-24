@@ -24,6 +24,7 @@ import {
   type MpPreapproval,
 } from './mercadopago-api';
 import { SaasBillingService } from './saas-billing.service';
+import { trustedWebOrigin } from '../common/web-origin';
 
 const DAY_MS = 86_400_000;
 
@@ -209,16 +210,7 @@ export class MercadoPagoBillingService {
   }
 
   private returnPage(webOrigin: string | undefined): string {
-    const origin = process.env.RESTIA_WEB_ORIGIN?.trim() || webOrigin;
-    try {
-      const url = new URL(origin ?? '');
-      if (url.protocol === 'https:' || url.hostname === 'localhost') {
-        return `${url.origin}/administracion/suscripcion?mp=regreso`;
-      }
-    } catch {
-      // Se informa abajo
-    }
-    throw new BadRequestException('Abre Restia desde su dirección https para pagar.');
+    return `${trustedWebOrigin(webOrigin)}/administracion/suscripcion?mp=regreso`;
   }
 
   /** El plan nuevo se cobra, y se activa, en el siguiente pago */

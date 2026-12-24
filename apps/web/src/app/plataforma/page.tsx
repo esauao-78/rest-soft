@@ -24,6 +24,7 @@ import {
 
 const ALL_SAAS_MODULES = SAAS_MODULE_CATALOG;
 import { PlatformAiCard } from '@/components/ai/PlatformAiCard';
+import { StorePaymentsSettings } from '@/components/billing/StorePaymentsSettings';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 
 const PLATFORM_TOKEN_KEY = 'mesa-norte:platform:mfa-token:v1';
@@ -940,7 +941,7 @@ export default function PlataformaOwnerPage() {
                 Pasarelas Globales de Pago (Stripe y Mercado Pago · Nivel SaaS)
               </h2>
               <p className="text-xs text-[#48606A]">
-                Credenciales de Restia para cobrar suscripciones a los restaurantes. Mercado Pago cobra al activarlo con Access Token y clave de avisos; Stripe todavía solo se guarda. Cada restaurante además puede conectar sus propias cuentas desde Administración → Pagos y CFDI.
+                Credenciales de Restia para cobrar suscripciones a los restaurantes. Mercado Pago cobra al activarlo con Access Token y clave de avisos; Stripe todavía solo se guarda. Más abajo se activa el cobro de cada restaurante en su propia tienda.
               </p>
             </div>
             <button
@@ -1117,6 +1118,13 @@ export default function PlataformaOwnerPage() {
               <p role="status" className="text-xs font-bold text-[#103D40]">
                 {mpTest}
               </p>
+              {platformToken && overview.globalPaymentConfig && (
+                <StorePaymentsSettings
+                  platformToken={platformToken}
+                  config={overview.globalPaymentConfig}
+                  onSaved={() => loadOverview(platformToken)}
+                />
+              )}
             </div>
           </div>
         </section>

@@ -289,6 +289,10 @@ export interface GlobalPaymentGatewayConfig {
   mercadoPagoAccessTokenMasked: string;
   hasMercadoPagoWebhookSecret: boolean;
   mercadoPagoWebhookSecretMasked: string;
+  /** Cobro de los restaurantes en su tienda, cada uno con su propia cuenta */
+  storePaymentsMode?: 'off' | 'test' | 'live';
+  mercadoPagoAppId?: string;
+  hasMercadoPagoClientSecret?: boolean;
   updatedAt: string;
 }
 

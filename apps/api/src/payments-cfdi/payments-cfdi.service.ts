@@ -983,7 +983,7 @@ export class PaymentsCfdiService {
       userId: settlementSession.user.id,
       fullName: settlementSession.user.fullName,
     };
-    const activeShiftId = this.ensureOpenShiftForOnlineSettlement(
+    const activeShiftId = this.cash.sessionForOnlinePayments(
       cfg.organizationId,
       branchId,
       actor,
@@ -1045,28 +1045,6 @@ export class PaymentsCfdiService {
     };
   }
 
-  private ensureOpenShiftForOnlineSettlement(
-    organizationId: string,
-    branchId: string,
-    actor: { userId: string; fullName: string },
-  ): string {
-    const db = this.store.getRawDatabase();
-    const sessions = db.cashSessionsByBranch[branchId] ?? [];
-    const open = sessions.find((s) => s.status === 'abierta');
-    if (open) return open.id;
-
-    const cfg = db.configByBranch[branchId];
-    const registerId = cfg?.registers.find((r) => r.active)?.id ?? 'reg-principal';
-    const opened = this.cash.openSession(
-      organizationId,
-      branchId,
-      { registerId, openingFloatCents: 0 },
-      actor,
-      `auto-open-mp-${branchId}-${Date.now()}`,
-    );
-    return opened.session.id;
-  }
-
   refundMercadoPagoIntent(
     session: SessionContext,
     branchId: string,
@@ -1097,7 +1075,7 @@ export class PaymentsCfdiService {
       fullName: session.user.fullName,
       authorizedBy: session.user.fullName,
     };
-    const activeShiftId = this.ensureOpenShiftForOnlineSettlement(
+    const activeShiftId = this.cash.sessionForOnlinePayments(
       session.organization.id,
       branchId,
       actor,

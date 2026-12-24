@@ -13,6 +13,7 @@ import {
   calculatePolicyDiscountCents,
   isOrderSettled,
   type OrderPaymentStatus,
+  calculateOrderDeliveryFeeCents,
   calculatePersistedOrderSubtotalCents,
   calculatePersistedOrderTotalCents,
   type AppliedBenefit,
@@ -787,6 +788,71 @@ export class CashService {
   }
 
   /** `authorizedBy` lo resuelve el servidor (rol o PIN de gerencia), nunca el cuerpo de la petición. */
+  /** Todo lo que debe cumplirse para reembolsar; no cambia nada */
+  checkRefund(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    input: RefundOrderInput,
+  ) {
+    const db = this.store.getRawDatabase();
+    const order = (db.ordersByBranch[branchId] ?? []).find(
+      (o) => o.id === orderId && o.organizationId === organizationId,
+    );
+    if (!order) throw new NotFoundException('Pedido no encontrado.');
+
+    const session = (db.cashSessionsByBranch[branchId] ?? []).find(
+      (s) => s.id === input.cashSessionId && s.organizationId === organizationId,
+    );
+    if (!session || session.status !== 'abierta') {
+      throw new BadRequestException('Se requiere una caja abierta para registrar el reembolso.');
+    }
+    if (!VALID_METHODS.includes(input.method)) {
+      throw new BadRequestException('Método de reembolso no válido.');
+    }
+    const amountCents = Math.round(Number(input.amountCents));
+    if (!Number.isFinite(amountCents) || amountCents <= 0) {
+      throw new BadRequestException('El monto del reembolso debe ser mayor a $0.00.');
+    }
+    const reason = (input.reason ?? '').trim();
+    if (reason.length < 3) {
+      throw new BadRequestException('Indica el motivo del reembolso (mín. 3 caracteres).');
+    }
+    const paidCents = (db.paymentsByBranch[branchId] ?? [])
+      .filter((p) => p.orderId === order.id)
+      .reduce((sum, p) => sum + p.amountAppliedCents, 0);
+    const alreadyRefundedCents = (db.refundsByBranch[branchId] ?? [])
+      .filter((r) => r.orderId === order.id)
+      .reduce((sum, r) => sum + r.amountCents, 0);
+    const refundableCents = Math.max(0, paidCents - alreadyRefundedCents);
+    if (amountCents > refundableCents) {
+      throw new ConflictException(
+        `El reembolso ($${(amountCents / 100).toFixed(2)}) excede el monto cobrado disponible ($${(refundableCents / 100).toFixed(2)}).`,
+      );
+    }
+    return { order, session, amountCents, reason, paidCents, alreadyRefundedCents };
+  }
+
+  /** Caja donde se anota lo que llega en línea; abre una si el restaurante no tiene */
+  sessionForOnlinePayments(
+    organizationId: string,
+    branchId: string,
+    actor: { userId: string; fullName: string },
+  ): string {
+    const db = this.store.getRawDatabase();
+    const open = (db.cashSessionsByBranch[branchId] ?? []).find((s) => s.status === 'abierta');
+    if (open) return open.id;
+    const registerId =
+      db.configByBranch[branchId]?.registers.find((r) => r.active)?.id ?? 'reg-principal';
+    return this.openSession(
+      organizationId,
+      branchId,
+      { registerId, openingFloatCents: 0 },
+      actor,
+      `auto-open-mp-${branchId}-${Date.now()}`,
+    ).session.id;
+  }
+
   refundOrder(
     organizationId: string,
     branchId: string,
@@ -802,47 +868,8 @@ export class CashService {
       input,
       () => {
         const db = this.store.getRawDatabase();
-        const order = (db.ordersByBranch[branchId] ?? []).find(
-          (o) => o.id === orderId && o.organizationId === organizationId,
-        );
-        if (!order) throw new NotFoundException('Pedido no encontrado.');
-
-        const session = (db.cashSessionsByBranch[branchId] ?? []).find(
-          (s) => s.id === input.cashSessionId && s.organizationId === organizationId,
-        );
-        if (!session || session.status !== 'abierta') {
-          throw new BadRequestException(
-            'Se requiere una caja abierta para registrar el reembolso.',
-          );
-        }
-
-        if (!VALID_METHODS.includes(input.method)) {
-          throw new BadRequestException('Método de reembolso no válido.');
-        }
-
-        const amountCents = Math.round(Number(input.amountCents));
-        if (!Number.isFinite(amountCents) || amountCents <= 0) {
-          throw new BadRequestException('El monto del reembolso debe ser mayor a $0.00.');
-        }
-
-        const reason = (input.reason ?? '').trim();
-        if (reason.length < 3) {
-          throw new BadRequestException('Indica el motivo del reembolso (mín. 3 caracteres).');
-        }
-
-        const paidCents = (db.paymentsByBranch[branchId] ?? [])
-          .filter((p) => p.orderId === order.id)
-          .reduce((sum, p) => sum + p.amountAppliedCents, 0);
-        const alreadyRefundedCents = (db.refundsByBranch[branchId] ?? [])
-          .filter((r) => r.orderId === order.id)
-          .reduce((sum, r) => sum + r.amountCents, 0);
-        const refundableCents = Math.max(0, paidCents - alreadyRefundedCents);
-
-        if (amountCents > refundableCents) {
-          throw new ConflictException(
-            `El reembolso ($${(amountCents / 100).toFixed(2)}) excede el monto cobrado disponible ($${(refundableCents / 100).toFixed(2)}).`,
-          );
-        }
+        const { order, session, amountCents, reason, paidCents, alreadyRefundedCents } =
+          this.checkRefund(organizationId, branchId, orderId, input);
 
         const refund: OrderRefundEntry = {
           id: `ref-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1104,7 +1131,8 @@ export class CashService {
     const activeItems = order.items.filter((i) => i.elaborationStatus !== 'cancelado');
     const subtotalCents = calculatePersistedOrderSubtotalCents(activeItems);
     const netSalesTotalCents = calculatePersistedOrderTotalCents(order);
-    const discountCents = Math.max(0, subtotalCents - netSalesTotalCents);
+    const deliveryFeeCents = calculateOrderDeliveryFeeCents(order);
+    const discountCents = Math.max(0, subtotalCents + deliveryFeeCents - netSalesTotalCents);
     const paidAppliedCents = payments.reduce((sum, p) => sum + p.amountAppliedCents, 0);
     const refundedCents = refunds.reduce((sum, r) => sum + r.amountCents, 0);
     const tipsTotalCents = payments.reduce((sum, p) => sum + p.tipCents, 0);
@@ -1123,6 +1151,7 @@ export class CashService {
       waiterName: order.waiterName,
       subtotalCents,
       discountCents,
+      deliveryFeeCents,
       netSalesTotalCents,
       tipsTotalCents,
       grandTotalWithTipsCents: netSalesTotalCents + tipsTotalCents,

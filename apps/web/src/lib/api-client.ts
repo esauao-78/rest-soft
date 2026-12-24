@@ -220,6 +220,8 @@ import type {
   MercadoPagoIntentRecord,
   MercadoPagoPaymentStatus,
   MercadoPagoReconciliationSummary,
+  StorePaymentPublicState,
+  StorePaymentsOverview,
   MercadoPagoWebhookLog,
   CfdiCancellationReason,
   CfdiGlobalPeriodicity,
@@ -377,6 +379,26 @@ export async function apiFetch<T>(
   }
 
   return json as T;
+}
+
+interface StorefrontCheckoutPayload {
+  fulfillment: 'domicilio' | 'recoleccion' | 'mesa';
+  tableNumber?: number;
+  zipCode?: string;
+  address?: string;
+  notes?: string;
+  paymentMethod?: StorefrontPaymentMethod;
+  customerName: string;
+  customerPhone: string;
+  loyaltyCardCode?: string;
+  scheduledFor?: string | null;
+  items: Array<{
+    productId: string;
+    quantity: number;
+    variantId?: string | null;
+    selectedOptionIds?: string[];
+    note?: string;
+  }>;
 }
 
 export const apiClient = {
@@ -1770,25 +1792,7 @@ export const apiClient = {
 
   checkoutPublicStorefront(
     slug: string,
-    payload: {
-      fulfillment: 'domicilio' | 'recoleccion' | 'mesa';
-      tableNumber?: number;
-      zipCode?: string;
-      address?: string;
-      notes?: string;
-      paymentMethod?: StorefrontPaymentMethod;
-      customerName: string;
-      customerPhone: string;
-      loyaltyCardCode?: string;
-      scheduledFor?: string | null;
-      items: Array<{
-        productId: string;
-        quantity: number;
-        variantId?: string | null;
-        selectedOptionIds?: string[];
-        note?: string;
-      }>;
-    },
+    payload: StorefrontCheckoutPayload,
     idempotencyKey?: string,
   ) {
     return apiFetch<{
@@ -1809,6 +1813,47 @@ export const apiClient = {
       method: 'POST',
       headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       body: JSON.stringify(payload),
+    });
+  },
+
+  /** Guarda el carrito y devuelve la página de Mercado Pago del restaurante */
+  payPublicStorefront(
+    slug: string,
+    payload: StorefrontCheckoutPayload,
+    idempotencyKey: string,
+  ): Promise<{ payment: { url: string; token: string } }> {
+    return apiFetch(`/public/storefront/${encodeURIComponent(slug)}/pay`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getStorefrontPayment(token: string, paymentId?: string) {
+    const query = paymentId ? `?payment_id=${encodeURIComponent(paymentId)}` : '';
+    return apiFetch<{ payment: StorePaymentPublicState }>(
+      `/public/storefront-payment/${encodeURIComponent(token)}${query}`,
+    );
+  },
+
+  getStorePayments() {
+    return apiFetch<{ storePayments: StorePaymentsOverview }>('/store-payments');
+  },
+
+  connectStorePayments() {
+    return apiFetch<{ url: string }>('/store-payments/connect', { method: 'POST' });
+  },
+
+  completeStorePayments(code: string, state: string) {
+    return apiFetch<{ storePayments: StorePaymentsOverview }>('/store-payments/complete', {
+      method: 'POST',
+      body: JSON.stringify({ code, state }),
+    });
+  },
+
+  disconnectStorePayments() {
+    return apiFetch<{ storePayments: StorePaymentsOverview }>('/store-payments/disconnect', {
+      method: 'POST',
     });
   },
 
@@ -2527,6 +2572,9 @@ export const apiClient = {
       mercadoPagoPublicKey?: string;
       mercadoPagoAccessToken?: string;
       mercadoPagoWebhookSecret?: string;
+      storePaymentsMode?: 'off' | 'test' | 'live';
+      mercadoPagoAppId?: string;
+      mercadoPagoClientSecret?: string;
     },
   ) {
     return apiFetch<{

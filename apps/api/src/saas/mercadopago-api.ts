@@ -25,12 +25,47 @@ export interface MpAuthorizedPayment {
   payment?: { id?: number | string; status?: string };
 }
 
+export interface MpPayment {
+  id: number | string;
+  status: string;
+  external_reference?: string;
+  currency_id: string;
+  transaction_amount: number | string;
+  transaction_amount_refunded?: number | string;
+  collector_id?: number | string;
+  collector?: { id?: number | string };
+  date_approved?: string | null;
+  live_mode?: boolean;
+}
+
+export interface MpOAuthToken {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+  user_id: number | string;
+  live_mode?: boolean;
+}
+
+/** Mercado Pago recibió la solicitud y la negó; repetirla igual no sirve */
+export class MercadoPagoRejected extends BadGatewayException {
+  constructor(
+    message: string,
+    readonly providerStatus: number,
+  ) {
+    super(message);
+  }
+}
+
 async function call<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(API + path, {
       ...init,
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'Content-Type': 'application/json',
+        ...(init.headers as Record<string, string> | undefined),
+      },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
@@ -40,12 +75,19 @@ async function call<T>(token: string, path: string, init: RequestInit = {}): Pro
   // Solo el estado: la respuesta puede repetir el correo del cliente
   console.warn(`[mercadopago] ${init.method ?? 'GET'} ${path.split(/[/?]/)[1]}: ${response.status}`);
   if (response.status === 401 || response.status === 403) {
-    throw new BadGatewayException('Mercado Pago rechazó las credenciales de Restia.');
+    throw new MercadoPagoRejected(
+      'Mercado Pago rechazó las credenciales de Restia.',
+      response.status,
+    );
   }
   if (response.status === 400) {
-    throw new BadGatewayException(
+    throw new MercadoPagoRejected(
       'Mercado Pago rechazó los datos. Revisa el correo de la cuenta y el importe del plan.',
+      400,
     );
+  }
+  if (response.status === 404) {
+    throw new MercadoPagoRejected('Mercado Pago no encontró lo solicitado.', 404);
   }
   throw new ServiceUnavailableException('Mercado Pago no pudo atender la solicitud. Intenta de nuevo.');
 }
@@ -54,7 +96,7 @@ const segment = (id: string | number) => encodeURIComponent(String(id));
 
 export const mercadoPagoApi = {
   me: (token: string) =>
-    call<{ id: number; site_id: string; tags?: string[]; test_data?: { test_user?: boolean } }>(
+    call<{ id: number; site_id: string; nickname?: string; tags?: string[]; test_data?: { test_user?: boolean } }>(
       token,
       '/users/me',
     ),
@@ -74,6 +116,28 @@ export const mercadoPagoApi = {
       token,
       `/authorized_payments/search?preapproval_id=${segment(preapprovalId)}`,
     ),
+
+  // Cobro de los restaurantes: `token` es siempre el del restaurante
+  oauthToken: (body: Record<string, unknown>) =>
+    call<MpOAuthToken>('', '/oauth/token', { method: 'POST', body: JSON.stringify(body) }),
+  createPreference: (token: string, body: Record<string, unknown>) =>
+    call<{ id: string; init_point?: string }>(token, '/checkout/preferences', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getPayment: (token: string, id: string) => call<MpPayment>(token, `/v1/payments/${segment(id)}`),
+  findPayments: (token: string, reference: string) =>
+    call<{ results?: MpPayment[] }>(
+      token,
+      `/v1/payments/search?sort=date_created&criteria=desc&external_reference=${segment(reference)}`,
+    ),
+  /** Sin importe devuelve todo. Repetir la misma clave nunca devuelve dos veces. */
+  refundPayment: (token: string, id: string, key: string, amount?: number) =>
+    call<{ id: number | string; status?: string }>(token, `/v1/payments/${segment(id)}/refunds`, {
+      method: 'POST',
+      headers: { 'X-Idempotency-Key': key },
+      body: JSON.stringify(amount === undefined ? {} : { amount }),
+    }),
 };
 
 /** Misma regla que WebhookSignatureValidator del SDK oficial de Mercado Pago */

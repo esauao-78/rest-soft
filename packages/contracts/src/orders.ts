@@ -132,6 +132,8 @@ export interface PersistedOrder {
   corrections: OrderCorrectionMovement[];
   discountCents: number;
   appliedBenefit?: AppliedBenefit | null;
+  /** Costo de envío de la tienda en línea; no recibe descuentos */
+  deliveryFeeCents?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -173,7 +175,19 @@ export function calculatePersistedOrderDiscountCents(
  */
 export function calculatePersistedOrderTotalCents(order: PersistedOrder): number {
   const subtotal = calculatePersistedOrderSubtotalCents(order.items);
-  return Math.max(0, subtotal - calculatePersistedOrderDiscountCents(order));
+  return (
+    Math.max(0, subtotal - calculatePersistedOrderDiscountCents(order)) +
+    calculateOrderDeliveryFeeCents(order)
+  );
+}
+
+/** El envío deja de cobrarse si se cancelan todos los productos */
+export function calculateOrderDeliveryFeeCents(
+  order: Pick<PersistedOrder, 'items' | 'deliveryFeeCents'>,
+): number {
+  return order.items.some((item) => item.elaborationStatus !== 'cancelado')
+    ? (order.deliveryFeeCents ?? 0)
+    : 0;
 }
 
 /**

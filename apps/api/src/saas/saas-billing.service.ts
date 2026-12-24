@@ -83,6 +83,9 @@ export interface UpdateGlobalPaymentGatewayInput {
   mercadoPagoPublicKey?: string;
   mercadoPagoAccessToken?: string;
   mercadoPagoWebhookSecret?: string;
+  storePaymentsMode?: 'off' | 'test' | 'live';
+  mercadoPagoAppId?: string;
+  mercadoPagoClientSecret?: string;
 }
 
 export interface UpsertModuleEntitlementInput {
@@ -408,6 +411,20 @@ export class SaasBillingService {
       this.getGlobalPaymentConfigInternal().mercadoPagoEnabled &&
       Boolean(this.mercadoPagoSecret('access') && this.mercadoPagoSecret('webhook'))
     );
+  }
+
+  /** Datos de la aplicación con la que cada restaurante conecta su propia cuenta */
+  storePaymentsApp(): { mode: 'off' | 'test' | 'live'; clientId: string; clientSecret: string } {
+    const cfg = this.getGlobalPaymentConfigInternal();
+    const stored =
+      this.store.getRawDatabase().encryptedPaymentSecrets?.['global:mp:client-secret'];
+    const clientId = cfg.mercadoPagoAppId ?? '';
+    const clientSecret = stored ? (decryptValue('payments', stored) ?? '') : '';
+    return {
+      mode: clientId && clientSecret ? (cfg.storePaymentsMode ?? 'off') : 'off',
+      clientId,
+      clientSecret,
+    };
   }
 
   quoteSubscription(
@@ -1451,6 +1468,31 @@ export class SaasBillingService {
       cfg.mercadoPagoWebhookSecretMasked = `${clean.slice(0, 6)}****${clean.slice(-4)}`;
     }
 
+    if (typeof input.mercadoPagoAppId === 'string') {
+      const clean = input.mercadoPagoAppId.trim();
+      if (clean && !/^\d{6,25}$/.test(clean)) {
+        throw new BadRequestException('El número de aplicación de Mercado Pago solo lleva dígitos.');
+      }
+      cfg.mercadoPagoAppId = clean;
+    }
+    if (input.mercadoPagoClientSecret?.trim()) {
+      db.encryptedPaymentSecrets['global:mp:client-secret'] = encryptGlobal(
+        input.mercadoPagoClientSecret.trim(),
+      );
+      cfg.hasMercadoPagoClientSecret = true;
+    }
+    if (input.storePaymentsMode && ['off', 'test', 'live'].includes(input.storePaymentsMode)) {
+      if (
+        input.storePaymentsMode !== 'off' &&
+        !(cfg.mercadoPagoAppId && cfg.hasMercadoPagoClientSecret)
+      ) {
+        throw new BadRequestException(
+          'Para activar el cobro en tiendas escribe el número de aplicación y el Client Secret.',
+        );
+      }
+      cfg.storePaymentsMode = input.storePaymentsMode;
+    }
+
     cfg.updatedAt = new Date().toISOString();
     this.store.persistAndAudit({
       organizationId: db.organizations[0]?.id ?? 'org-platform',
@@ -1460,7 +1502,7 @@ export class SaasBillingService {
       action: 'platform.payment_gateways.updated',
       targetType: 'global_payment_config',
       targetId: 'global',
-      reason: `Pasarelas globales actualizadas (Stripe: ${cfg.stripeEnabled ? 'activo' : 'inactivo'}, Mercado Pago: ${cfg.mercadoPagoEnabled ? 'activo' : 'inactivo'}).`,
+      reason: `Pasarelas globales actualizadas (Stripe: ${cfg.stripeEnabled ? 'activo' : 'inactivo'}, Mercado Pago: ${cfg.mercadoPagoEnabled ? 'activo' : 'inactivo'}, tiendas: ${cfg.storePaymentsMode ?? 'off'}).`,
     });
     return cfg;
   }

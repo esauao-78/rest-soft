@@ -142,6 +142,7 @@ export interface SaleTicketView {
   waiterName: string;
   subtotalCents: number;
   discountCents: number;
+  deliveryFeeCents: number;
   /** Total de ventas netas (sin propina) */
   netSalesTotalCents: number;
   /** Propina voluntaria total */

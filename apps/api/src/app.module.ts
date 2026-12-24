@@ -12,6 +12,7 @@ import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
 import { DeliveryLogisticsService } from './delivery/delivery-logistics.service';
 import { CommerceService } from './commerce/commerce.service';
+import { StorePaymentsService } from './commerce/store-payments.service';
 import { CostingService } from './costing/costing.service';
 import { ApiController } from './controllers/api.controller';
 import { CrmService } from './crm/crm.service';
@@ -55,6 +56,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     FinanceService,
     CrmService,
     CommerceService,
+    StorePaymentsService,
     AiProviderService,
     AiWhatsappService,
     PaymentsCfdiService,

@@ -50,6 +50,9 @@ export interface StorefrontCheckoutInput extends StorefrontQuoteInput {
   scheduledFor?: string | null;
 }
 
+export const ONLINE_PAYMENT_UNAVAILABLE =
+  'El pago en línea todavía no está disponible. Elige pagar al recibir.';
+
 @Injectable()
 export class CommerceService {
   constructor(
@@ -57,7 +60,7 @@ export class CommerceService {
     @Inject(OrdersService) private readonly orders: OrdersService,
   ) {}
 
-  private findStorefrontBySlug(slug: string): StorefrontConfig {
+  findStorefrontBySlug(slug: string): StorefrontConfig {
     const db = this.store.getRawDatabase();
     const match = Object.values(db.storefrontByBranch).find(
       (cfg) => cfg.slug === slug.trim().toLowerCase(),
@@ -79,14 +82,13 @@ export class CommerceService {
       (p) => p.available,
     );
     const merchantPay = db.merchantPaymentConfigByBranch[config.branchId];
-    // El cobro en línea aún no llega a la pasarela: solo se ofrece en pruebas locales
+    // Stripe aún no llega a la pasarela: solo se ofrece en pruebas locales
     const onlinePayments = testShortcutsAllowed();
     const paymentMethods: StorefrontPaymentMethodsInfo = {
       cashOnDelivery: true,
-      mercadoPagoEnabled:
-        onlinePayments &&
-        Boolean(merchantPay?.mercadoPagoEnabled ?? merchantPay?.hasAccessToken),
-      mercadoPagoPublicKey: merchantPay?.mercadoPagoPublicKey || null,
+      // Lo decide StorePaymentsService según la cuenta conectada
+      mercadoPagoEnabled: false,
+      mercadoPagoPublicKey: null,
       stripeEnabled:
         onlinePayments &&
         Boolean(merchantPay?.stripeEnabled && merchantPay?.hasStripeSecretKey),
@@ -337,15 +339,8 @@ export class CommerceService {
     };
   }
 
-  /**
-   * Confirma pedido de tienda: recalcula precios y disponibilidad en servidor,
-   * crea pedido con su canal, envía UNA SOLA VEZ a cocina KDS y genera enlace protegido.
-   */
-  checkoutStorefront(
-    slug: string,
-    input: StorefrontCheckoutInput,
-    idempotencyKey?: string,
-  ) {
+  /** Precios, existencias y cobertura calculados en el servidor; no crea nada */
+  prepareCheckout(slug: string, input: StorefrontCheckoutInput) {
     const config = this.findStorefrontBySlug(slug);
     const quote = this.quoteStorefront(slug, input);
     if (quote.unavailableProducts.length > 0) {
@@ -373,22 +368,42 @@ export class CommerceService {
     if (!cleanCustomerName) {
       throw new BadRequestException('Escribe tu nombre para confirmar el pedido.');
     }
+    return { config, quote, isTableOrder, matchedTable, cleanCustomerName };
+  }
+
+  /**
+   * Confirma pedido de tienda: recalcula precios y disponibilidad en servidor,
+   * crea pedido con su canal, envía UNA SOLA VEZ a cocina KDS y genera enlace protegido.
+   */
+  checkoutStorefront(
+    slug: string,
+    input: StorefrontCheckoutInput,
+    idempotencyKey?: string,
+    /** Solo lo pasa StorePaymentsService, con el pago ya confirmado por Mercado Pago */
+    prepaid?: { trackingToken: string; test: boolean },
+  ) {
+    const { config, quote, isTableOrder, matchedTable, cleanCustomerName } =
+      this.prepareCheckout(slug, input);
+    const db = this.store.getRawDatabase();
 
     const chosenPaymentMethod: StorefrontPaymentMethod =
       input.paymentMethod ?? 'efectivo_entrega';
-    if (chosenPaymentMethod !== 'efectivo_entrega' && !testShortcutsAllowed()) {
-      throw new BadRequestException(
-        'El pago en línea todavía no está disponible. Elige pagar al recibir.',
-      );
+    if (
+      !prepaid &&
+      (chosenPaymentMethod === 'mercadopago' ||
+        (chosenPaymentMethod !== 'efectivo_entrega' && !testShortcutsAllowed()))
+    ) {
+      throw new BadRequestException(ONLINE_PAYMENT_UNAVAILABLE);
     }
-    const paymentLabel =
-      chosenPaymentMethod === 'mercadopago'
-        ? 'Pago en línea · Mercado Pago'
-        : chosenPaymentMethod === 'stripe'
-          ? 'Pago en línea · Stripe'
-          : isTableOrder
-            ? 'Pagar en mesa / caja'
-            : 'Pagar al recibir (Efectivo/Terminal)';
+    const paymentLabel = prepaid
+      ? prepaid.test
+        ? 'PRUEBA de Mercado Pago, no se cobró: NO PREPARAR'
+        : 'PAGADO en línea · Mercado Pago'
+      : chosenPaymentMethod === 'stripe'
+        ? 'Pago en línea · Stripe'
+        : isTableOrder
+          ? 'Pagar en mesa / caja'
+          : 'Pagar al recibir (Efectivo/Terminal)';
 
     const noteParts = [
       isTableOrder ? `QR Mesa #${input.tableNumber}` : '',
@@ -432,11 +447,14 @@ export class CommerceService {
       },
       idempotencyKey,
     );
+    // El cliente aceptó un total con envío: la cuenta debe cobrar lo mismo
+    created.order.deliveryFeeCents ??= quote.deliveryFeeCents;
     let existingToken = Object.entries(db.orderTrackingByToken).find(
       ([, v]) => v.orderId === created.order.id,
     )?.[0];
     if (!existingToken) {
-      existingToken = `trk-${crypto.randomBytes(8).toString('hex')}`;
+      existingToken =
+        prepaid?.trackingToken ?? `trk-${crypto.randomBytes(8).toString('hex')}`;
       db.orderTrackingByToken[existingToken] = {
         organizationId: config.organizationId,
         branchId: config.branchId,
@@ -473,9 +491,8 @@ export class CommerceService {
         quote.subtotalServerCents / (loyaltyCfg.pesosPerPoint * 100),
       );
       if (calcPoints > 0) {
-        const isOnlinePay =
-          chosenPaymentMethod === 'mercadopago' || chosenPaymentMethod === 'stripe';
-        if (isOnlinePay) {
+        // Con Mercado Pago los puntos se suman al registrar el pago en caja
+        if (chosenPaymentMethod === 'stripe') {
           const eventKey = `store-pts-${created.order.id}`;
           const ledger = db.loyaltyLedgerByOrg[config.organizationId] ?? [];
           if (!ledger.some((e) => e.eventKey === eventKey)) {
@@ -509,6 +526,7 @@ export class CommerceService {
     return {
       order: created.order,
       createdTickets: created.createdTickets,
+      customerId: matchedCustomer?.id ?? null,
       quote,
       paymentMethod: chosenPaymentMethod,
       trackingToken: existingToken,

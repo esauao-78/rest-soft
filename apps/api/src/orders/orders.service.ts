@@ -114,7 +114,8 @@ export class OrdersService {
     return result;
   }
 
-  private resolveFrozenLineItems(
+  /** Congela precios y valida extras y existencias; no cambia nada */
+  resolveFrozenLineItems(
     organizationId: string,
     branchId: string,
     channel: OrderChannel,

@@ -16,6 +16,7 @@ import {
   PAYMENT_METHOD_LABELS,
   buildLoyaltyCardCode,
   calculateDiscountCents,
+  calculateOrderDeliveryFeeCents,
   calculatePersistedOrderDiscountCents,
   calculatePersistedOrderSubtotalCents,
   calculatePersistedOrderTotalCents,
@@ -196,6 +197,7 @@ export function CheckoutPanel({
   onOpenTicket,
 }: CheckoutPanelProps) {
   const currentDiscountCents = calculatePersistedOrderDiscountCents(order);
+  const deliveryFeeCents = calculateOrderDeliveryFeeCents(order);
   const activePromos = useMemo(
     () =>
       promotions
@@ -424,12 +426,18 @@ export function CheckoutPanel({
           </ul>
         </details>
 
-        {currentDiscountCents + extraDiscountCents + paidBeforeCents > 0 && (
+        {currentDiscountCents + extraDiscountCents + paidBeforeCents + deliveryFeeCents > 0 && (
           <dl className="space-y-1 border-t border-[#DFE5E8] pt-3 text-sm tabular-nums">
             <div className="flex justify-between">
               <dt>Subtotal</dt>
               <dd>{formatMxn(calculatePersistedOrderSubtotalCents(order.items))}</dd>
             </div>
+            {deliveryFeeCents > 0 && (
+              <div className="flex justify-between">
+                <dt>Envío</dt>
+                <dd>{formatMxn(deliveryFeeCents)}</dd>
+              </div>
+            )}
             {currentDiscountCents > 0 && (
               <div className="flex justify-between text-[#0B6640]">
                 <dt>{order.appliedBenefit?.label ?? 'Descuento'}</dt>

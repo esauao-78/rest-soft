@@ -65,6 +65,7 @@ import {
   type StorefrontCheckoutInput,
   type StorefrontQuoteInput,
 } from '../commerce/commerce.service';
+import { StorePaymentsService } from '../commerce/store-payments.service';
 import {
   CrmService,
   type CreateReservationInput,
@@ -252,6 +253,7 @@ export class ApiController {
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(CrmService) private readonly crm: CrmService,
     @Inject(CommerceService) private readonly commerce: CommerceService,
+    @Inject(StorePaymentsService) private readonly storePayments: StorePaymentsService,
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
     @Inject(AiProviderService) private readonly aiProvider: AiProviderService,
     @Inject(MercadoPagoBillingService) private readonly mpBilling: MercadoPagoBillingService,
@@ -1538,7 +1540,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/orders/:orderId/refunds')
-  refundOrder(
+  async refundOrder(
     @Headers('authorization') authHeader: string | undefined,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Param('branchId') branchId: string,
@@ -1556,14 +1558,19 @@ export class ApiController {
       'caja.reembolsar',
       managerPin,
     );
-    const res = this.cash.refundOrder(
-      session.organization.id,
-      branchId,
-      orderId,
-      input,
-      { ...this.toActor(session), authorizedBy },
-      idempotencyKey,
-    );
+    const actor = { ...this.toActor(session), authorizedBy };
+    const online = this.storePayments.paymentForOrder(session.organization.id, orderId);
+    const res =
+      online && online.branchId === branchId
+        ? await this.storePayments.refund(online, input, actor, idempotencyKey)
+        : this.cash.refundOrder(
+            session.organization.id,
+            branchId,
+            orderId,
+            input,
+            actor,
+            idempotencyKey,
+          );
     return { requestId: req.requestId ?? 'req-cash-refund', ...res };
   }
 
@@ -2447,9 +2454,17 @@ export class ApiController {
 
   @Get('public/storefront/:slug')
   getPublicStorefront(@Param('slug') slug: string, @Req() req: RequestWithId) {
+    const { paymentMethods, ...storefront } = this.commerce.getPublicStorefront(slug);
+    const { organizationId } = storefront.config;
+    const mercadoPagoEnabled = this.storePayments.isActive(organizationId);
     return {
       requestId: req.requestId ?? 'req-sf-pub',
-      ...this.commerce.getPublicStorefront(slug),
+      ...storefront,
+      paymentMethods: {
+        ...paymentMethods,
+        mercadoPagoEnabled,
+        mercadoPagoTest: mercadoPagoEnabled && this.storePayments.isTest(organizationId),
+      },
     };
   }
 
@@ -2507,6 +2522,75 @@ export class ApiController {
       requestId: req.requestId ?? 'req-sf-checkout',
       ...this.commerce.checkoutStorefront(slug, body, idempotencyKey),
     };
+  }
+
+  /** Guarda el carrito y abre Mercado Pago; el pedido nace al confirmarse el pago */
+  @Post('public/storefront/:slug/pay')
+  payPublicStorefront(
+    @Param('slug') slug: string,
+    @Headers('idempotency-key') requestKey: string | undefined,
+    @Headers('origin') webOrigin: string | undefined,
+    @Body() body: StorefrontCheckoutInput,
+    @Req() req: RequestWithId,
+  ) {
+    this.assertPublicOrdersOpen(this.commerce.storefrontOrganizationId(slug));
+    const host = req.get('host') ?? '';
+    const apiOrigin =
+      process.env.RESTIA_API_ORIGIN?.trim().replace(/\/+$/, '') ||
+      (host && !/^(localhost|127\.)/.test(host) ? `https://${host}` : null);
+    return this.storePayments.start(slug, body, { requestKey, webOrigin, apiOrigin });
+  }
+
+  @Get('public/storefront-payment/:token')
+  async getPublicStorePayment(
+    @Param('token') token: string,
+    @Query('payment_id') paymentId: string | undefined,
+  ) {
+    return { payment: await this.storePayments.publicState(token, paymentId) };
+  }
+
+  @Post('webhooks/mercadopago-tienda/:reference')
+  @HttpCode(200)
+  receiveStorePayment(
+    @Param('reference') reference: string,
+    @Req() req: RequestWithId,
+    @Body() body: { type?: unknown; data?: { id?: unknown } } | undefined,
+  ) {
+    const query = req.query as Record<string, unknown>;
+    const text = (value: unknown) =>
+      typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+    return this.storePayments.receive(reference, {
+      topic: text(query.type) ?? text(query.topic) ?? text(body?.type),
+      dataId: text(query['data.id']) ?? text(body?.data?.id),
+    });
+  }
+
+  @Get('store-payments')
+  getStorePayments(@Headers('authorization') auth: string | undefined) {
+    return { storePayments: this.storePayments.overview(this.requireSession(auth)) };
+  }
+
+  @Post('store-payments/connect')
+  connectStorePayments(
+    @Headers('authorization') auth: string | undefined,
+    @Headers('origin') origin: string | undefined,
+  ) {
+    return this.storePayments.connect(this.requireSession(auth), origin);
+  }
+
+  @Post('store-payments/complete')
+  async completeStorePayments(
+    @Headers('authorization') auth: string | undefined,
+    @Body() body: { code?: string; state?: string },
+  ) {
+    return {
+      storePayments: await this.storePayments.completeConnection(this.requireSession(auth), body),
+    };
+  }
+
+  @Post('store-payments/disconnect')
+  disconnectStorePayments(@Headers('authorization') auth: string | undefined) {
+    return { storePayments: this.storePayments.disconnect(this.requireSession(auth)) };
   }
 
   @Get('public/track/:trackingToken')

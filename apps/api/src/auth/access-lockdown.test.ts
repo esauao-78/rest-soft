@@ -144,7 +144,8 @@ describe('Cierre de accesos sin contraseña', () => {
     const local = { AUTH_TOKEN_SECRET: crypto.randomBytes(32).toString('hex') };
     await withApp(local, async (api) => {
       const login = await api.post('/api/v1/auth/login').send({ email: EMAIL }).expect(201);
-      expect((await api.get(store).expect(200)).body.paymentMethods.mercadoPagoEnabled).toBe(true);
+      // Ni siquiera en pruebas locales se ofrece sin una cuenta conectada
+      expect((await api.get(store).expect(200)).body.paymentMethods.mercadoPagoEnabled).toBe(false);
 
       for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
       const link = await api

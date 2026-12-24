@@ -129,7 +129,9 @@ import type {
   SaasSubscriptionRecord,
   SaasBillingEvent,
   PlatformSupportAccessGrant,
+  StoreMercadoPagoConnection,
 } from '@mesa-norte/contracts';
+import type { StorePaymentRecord } from '../commerce/store-payment-record';
 import {
   createInitialCategoriesByOrg,
   createInitialConfigByBranch,
@@ -206,6 +208,8 @@ export interface PersistedTenantDatabase {
   processedStripeEventIds: Record<string, { type: string; receivedAt: string }>;
   platformSupportGrants: PlatformSupportAccessGrant[];
   globalPaymentConfig?: GlobalPaymentGatewayConfig;
+  storeMercadoPagoByOrg?: Record<string, StoreMercadoPagoConnection>;
+  storePayments?: Record<string, StorePaymentRecord>;
   encryptedPaymentSecrets?: Record<string, string>;
   /** Claves de IA: `global:<proveedor>` o `org:<id>:<proveedor>` */
   encryptedProviderSecrets?: Record<string, string>;
