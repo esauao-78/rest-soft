@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { formatMxn, type SaasPlanCode, type SaasSubscriptionRecord } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { leaveTo } from '@/lib/leave-page';
 
 const PRIMARY =
   'min-h-[44px] rounded-xl bg-[#BD400D] px-4 py-2 text-sm font-bold text-white disabled:opacity-50';
@@ -89,7 +90,7 @@ export function MercadoPagoCard({
                 ...selection,
                 payerEmail: email.trim(),
               });
-              window.location.assign(url);
+              await leaveTo(url);
             });
           }}
         >

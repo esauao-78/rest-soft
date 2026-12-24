@@ -22,6 +22,7 @@ import {
 } from '@mesa-norte/contracts';
 import { MercadoPagoCard } from '@/components/billing/MercadoPagoCard';
 import { apiClient, ApiClientError, getStoredToken } from '@/lib/api-client';
+import { leaveTo } from '@/lib/leave-page';
 
 export default function SuscripcionPage() {
   const [stripe, setStripe] = useState({ sandbox: false, simulator: false, linked: false, locked: false });
@@ -79,6 +80,15 @@ export default function SuscripcionPage() {
       .finally(() => setLoading(false));
   }, [loadData]);
 
+  // Al volver con «Atrás» el navegador restaura la página como estaba, con los botones en espera
+  useEffect(() => {
+    const refresh = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener('pageshow', refresh);
+    return () => window.removeEventListener('pageshow', refresh);
+  }, []);
+
   const runAction = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
@@ -95,7 +105,7 @@ export default function SuscripcionPage() {
 
   const openStripe = (action: 'checkout' | 'portal' | 'connect' | 'direct' | 'discard') => void runAction(async () => {
     const { url } = await apiClient.openStripe(action);
-    window.location.assign(url);
+    await leaveTo(url);
   });
 
   const handleChangePlan = () =>

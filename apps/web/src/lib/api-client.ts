@@ -349,7 +349,7 @@ export async function apiFetch<T>(
     throw new ApiClientError(0, {
       code: 'NETWORK_ERROR',
       message:
-        'No se pudo conectar con la API local (puerto 4000). Verifica que el servidor API esté activo.',
+        'No se pudo conectar con el servidor. Revisa tu internet e intenta de nuevo.',
       requestId: 'req-network',
     });
   }
