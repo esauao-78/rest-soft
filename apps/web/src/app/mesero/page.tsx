@@ -55,13 +55,6 @@ function getTableBadge(t: DiningTable): {
   cardClass: string;
   dotClass: string;
 } {
-  if (t.cleaningPending) {
-    return {
-      label: 'En limpieza',
-      cardClass: 'border-amber-300 bg-amber-50 text-amber-950',
-      dotClass: 'bg-amber-500',
-    };
-  }
   if (t.status === 'libre') {
     return {
       label: 'Disponible',

@@ -60,8 +60,6 @@ export type OperationalProfileKey =
   | 'recepcionista'
   | 'repartidor'
   | 'almacenista'
-  | 'limpieza'
-  | 'supervisor_limpieza'
   | 'mantenimiento'
   | 'contador';
 
@@ -74,9 +72,6 @@ export type OperationalActionKey =
   | 'precios.editar'
   | 'descuentos.aplicar'
   | 'comandas.cancelar_enviada'
-  | 'limpieza.ver'
-  | 'limpieza.completar'
-  | 'limpieza.supervisar'
   | 'reparto.entregar'
   | 'inventario.editar'
   | 'admin.ver'
@@ -108,8 +103,6 @@ export const OPERATIONAL_PROFILE_LABELS: Record<OperationalProfileKey, string> =
   recepcionista: 'Recepcionista',
   repartidor: 'Repartidor',
   almacenista: 'Almacenista',
-  limpieza: 'Personal de limpieza',
-  supervisor_limpieza: 'Supervisor de limpieza',
   mantenimiento: 'Mantenimiento',
   contador: 'Contador',
 };
@@ -123,9 +116,6 @@ export const OPERATIONAL_ACTION_LABELS: Record<OperationalActionKey, string> = {
   'precios.editar': 'Modificar precios del menú',
   'descuentos.aplicar': 'Aplicar descuentos y cortesías',
   'comandas.cancelar_enviada': 'Cancelar partidas ya enviadas',
-  'limpieza.ver': 'Ver tareas de limpieza asignadas',
-  'limpieza.completar': 'Completar tareas de limpieza',
-  'limpieza.supervisar': 'Supervisar, aprobar y reasignar limpieza',
   'reparto.entregar': 'Gestionar y confirmar entregas',
   'inventario.editar': 'Ajustar inventario y compras',
   'admin.ver': 'Ver configuración administrativa',
@@ -207,22 +197,10 @@ export const OPERATIONAL_PROFILE_DEFAULTS: Record<
     allowedActions: ['inventario.editar'],
     strictWorkspaceMode: true,
   },
-  limpieza: {
-    profileKey: 'limpieza',
-    homeRoute: '/operacion/limpieza',
-    allowedActions: ['limpieza.ver', 'limpieza.completar'],
-    strictWorkspaceMode: true,
-  },
-  supervisor_limpieza: {
-    profileKey: 'supervisor_limpieza',
-    homeRoute: '/operacion/limpieza',
-    allowedActions: ['limpieza.ver', 'limpieza.completar', 'limpieza.supervisar'],
-    strictWorkspaceMode: true,
-  },
   mantenimiento: {
     profileKey: 'mantenimiento',
     homeRoute: '/operacion/equipos',
-    allowedActions: ['limpieza.ver'],
+    allowedActions: [],
     strictWorkspaceMode: true,
   },
   contador: {
@@ -262,16 +240,19 @@ export function resolveOperationalProfile(
   role: MembershipRole,
   custom?: Partial<OperationalProfileConfig> | null,
 ): OperationalProfileConfig {
-  const key = custom?.profileKey ?? defaultOperationalProfileKeyForRole(role);
-  const base = OPERATIONAL_PROFILE_DEFAULTS[key] ?? OPERATIONAL_PROFILE_DEFAULTS.mesero;
+  const requested = custom?.profileKey ?? defaultOperationalProfileKeyForRole(role);
+  // Un puesto que ya no existe (limpieza) pasa al perfil sin permisos, no al del rol
+  const retired = !OPERATIONAL_PROFILE_DEFAULTS[requested];
+  const key = retired ? 'mantenimiento' : requested;
+  const base = OPERATIONAL_PROFILE_DEFAULTS[key];
   return {
     profileKey: key,
-    homeRoute: custom?.homeRoute?.trim() || base.homeRoute,
+    homeRoute: (!retired && custom?.homeRoute?.trim()) || base.homeRoute,
     allowedZones: Array.isArray(custom?.allowedZones) ? custom.allowedZones : [],
     allowedStations: Array.isArray(custom?.allowedStations) ? custom.allowedStations : [],
     allowedActions:
       Array.isArray(custom?.allowedActions) && custom.allowedActions.length > 0
-        ? custom.allowedActions
+        ? custom.allowedActions.filter((action) => action in OPERATIONAL_ACTION_LABELS)
         : [...base.allowedActions],
     accessStartTime: custom?.accessStartTime ?? null,
     accessEndTime: custom?.accessEndTime ?? null,
@@ -298,7 +279,6 @@ export type UserViewKey =
   | 'finanzas'
   | 'pagos_cfdi'
   | 'rh'
-  | 'limpieza'
   | 'configuracion';
 
 export const ALL_USER_VIEWS: readonly UserViewKey[] = [
@@ -315,7 +295,6 @@ export const ALL_USER_VIEWS: readonly UserViewKey[] = [
   'finanzas',
   'pagos_cfdi',
   'rh',
-  'limpieza',
   'configuracion',
 ];
 
@@ -333,7 +312,6 @@ export const USER_VIEW_LABELS: Record<UserViewKey, string> = {
   finanzas: 'Finanzas y reportes',
   pagos_cfdi: 'Pagos MP y CFDI 4.0',
   rh: 'Recursos Humanos (RH)',
-  limpieza: 'Roles de limpieza',
   configuracion: 'Configuración y equipo',
 };
 
@@ -373,6 +351,12 @@ export function resolveMemberAllowedViews(
   return [...(DEFAULT_VIEWS_BY_ROLE[role] ?? ['mesas'])];
 }
 
+export interface SubscriptionNotice {
+  kind: 'prueba' | 'gracia' | 'bloqueado';
+  /** Fin de la prueba o de los días de gracia */
+  endsAt: string | null;
+}
+
 export interface SessionContext {
   authProvider: 'local_test_adapter' | 'clerk';
   user: AuthUserProfile;
@@ -387,6 +371,7 @@ export interface SessionContext {
   deviceCode?: string | null;
   /** Módulos SaaS habilitados para la empresa (y sus sucursales) */
   enabledModules?: string[];
+  subscriptionNotice?: SubscriptionNotice | null;
   onboardingCompleted: boolean;
 }
 

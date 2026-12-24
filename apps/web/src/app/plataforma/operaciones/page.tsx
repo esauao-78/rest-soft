@@ -161,7 +161,7 @@ export default function OperacionesSeguridadPage() {
           </Link>
           <div>
             <h1 className="text-sm font-bold sm:text-base">
-              Seguridad, Despliegue y Recuperación · Fase 15
+              Seguridad, Despliegue y Recuperación
             </h1>
             <p className="text-[11px] text-white/80">
               Contenedores sin privilegios · EasyPanel · Respaldos AES-256-GCM · PITR · Pruebas de carga

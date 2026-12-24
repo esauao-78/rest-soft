@@ -21,17 +21,8 @@ export type SaasModuleKey =
   | 'rh.nomina_mx'
   | 'rh.propinas'
   | 'rh.portal'
-  | 'rh.whatsapp'
-  | 'rh.talento'
-  | 'operaciones.checklists'
   | 'operaciones.activos'
-  | 'compras.avanzadas'
   | 'recetas.costeo'
-  | 'menu.ia'
-  | 'reputacion'
-  | 'pantalla.pedidos'
-  | 'autoservicio'
-  | 'automatizaciones'
   // Módulos RESTIA V3 (Fases 33–57)
   | 'contabilidad.asistida'
   | 'contabilidad.integral'
@@ -51,7 +42,6 @@ export type SaasModuleKey =
   | 'operacion.perfiles_puesto'
   | 'operacion.mesero_visual'
   | 'operacion.kds_exclusivo'
-  | 'operacion.limpieza'
   | 'operacion.cronometros_kds';
 
 export interface SaasModuleDefinition {
@@ -83,17 +73,8 @@ export const SAAS_MODULE_CATALOG: readonly SaasModuleDefinition[] = [
   { key: 'rh.prenomina', label: 'RH · Prenómina', category: 'rh', dependsOn: ['rh.base', 'rh.incidencias'], description: 'Cortes por patrón, bonos, comisiones y anticipos.' },
   { key: 'rh.nomina_mx', label: 'RH · Nómina Fiscal MX y CFDI 1.2', category: 'rh', dependsOn: ['rh.base', 'rh.prenomina'], description: 'Motor ISR/IMSS/INFONAVIT/ISN, CFDI nómina 1.2 y SUA.' },
   { key: 'rh.portal', label: 'RH · Portal del Empleado PWA', category: 'rh', dependsOn: ['rh.base'], description: 'App del empleado para horarios, checadas, solicitudes y recibos.' },
-  { key: 'rh.whatsapp', label: 'RH · Agente WhatsApp', category: 'rh', dependsOn: ['rh.base', 'whatsapp_ia'], description: 'Consultas de horarios y solicitudes de personal por WhatsApp.' },
-  { key: 'rh.talento', label: 'RH · Talento e Inducción', category: 'rh', dependsOn: ['rh.base'], description: 'Vacantes, candidatos, cursos, manuales y evaluaciones.' },
-  { key: 'operaciones.checklists', label: 'Operaciones · Checklists', category: 'operaciones', dependsOn: [], description: 'Apertura, cierre, limpieza y seguridad por turno.' },
   { key: 'operaciones.activos', label: 'Operaciones · Activos e Higiene', category: 'operaciones', dependsOn: [], description: 'Ficha QR de equipo, mantenimiento, temperaturas y fumigación.' },
-  { key: 'compras.avanzadas', label: 'Compras Avanzadas', category: 'operaciones', dependsOn: ['recetas'], description: 'Requisiciones, cotizaciones comparables y recepciones parciales.' },
   { key: 'recetas.costeo', label: 'Recetas · Costeo y Rentabilidad', category: 'rentabilidad_ia', dependsOn: ['recetas'], description: 'Gastos del local, escenarios Bajo/Base/Alto, margen y equilibrio (sin requerir RH).' },
-  { key: 'menu.ia', label: 'Ingeniería de Menú con IA', category: 'rentabilidad_ia', dependsOn: ['recetas.costeo'], description: 'Matriz popularidad vs contribución y simulador de cambios.' },
-  { key: 'reputacion', label: 'Reputación y Reseñas', category: 'experiencia', dependsOn: [], description: 'Encuesta QR en ticket, seguimiento de quejas y Google Business.' },
-  { key: 'pantalla.pedidos', label: 'Pantalla Pública de Pedidos', category: 'experiencia', dependsOn: ['kds'], description: 'Monitor de folios en preparación y listos para entrega.' },
-  { key: 'autoservicio', label: 'Quiosco Autoservicio', category: 'experiencia', dependsOn: ['pos_mesas'], description: 'Quiosco táctil para que el cliente ordene y pague.' },
-  { key: 'automatizaciones', label: 'Motor de Automatizaciones', category: 'operaciones', dependsOn: [], description: 'Reglas evento → condición → acción con prueba en seco.' },
   // RESTIA V3
   { key: 'contabilidad.asistida', label: 'Contabilidad · Asistida', category: 'contabilidad', dependsOn: ['finanzas'], description: 'Propuestas contables revisables y exportables.' },
   { key: 'contabilidad.integral', label: 'Contabilidad · Integral', category: 'contabilidad', dependsOn: ['contabilidad.asistida'], description: 'Catálogo jerárquico, libros oficiales y cierres.' },
@@ -110,11 +91,10 @@ export const SAAS_MODULE_CATALOG: readonly SaasModuleDefinition[] = [
   { key: 'marketing.creativo', label: 'Marketing · Estudio Creativo IA', category: 'marketing', dependsOn: ['marketing.crm'], description: 'Creatividades desde fotos reales con precios verificados.' },
   { key: 'marketing.social', label: 'Marketing · Calendario Social (Zernio / Meta)', category: 'marketing', dependsOn: ['marketing.creativo'], description: 'Programación y publicación orgánica con un proveedor por destino.' },
   // Módulos RESTIA V4 (apagados por defecto hasta autorización por plan/empresa/sucursal)
-  { key: 'operacion.perfiles_puesto', label: 'V4 · Perfiles Operativos y Cambio de Empleado', category: 'operaciones', dependsOn: [], description: 'Pantalla inicial por puesto, vista previa y cambio rápido por PIN en tablet compartida.' },
-  { key: 'operacion.mesero_visual', label: 'V4 · Restia Meseros (Comanda Visual)', category: 'operaciones', dependsOn: ['pos_mesas', 'operacion.perfiles_puesto'], description: 'Interfaz táctil exclusiva para meseros con catálogo fotográfico y bloqueos en servidor.' },
-  { key: 'operacion.kds_exclusivo', label: 'V4 · Restia Kitchen y Barra (Monitor Negro)', category: 'operaciones', dependsOn: ['kds', 'operacion.perfiles_puesto'], description: 'Monitor negro full-screen exclusivo por estación sin precios ni menús administrativos.' },
-  { key: 'operacion.limpieza', label: 'V4 · Roles de Limpieza y Rotación', category: 'operaciones', dependsOn: ['operacion.perfiles_puesto'], description: 'Planificador diario/semanal/mensual, rotación automática, QR de áreas y limpieza de mesas.' },
-  { key: 'operacion.cronometros_kds', label: 'V4 · Cronómetros de Preparación KDS', category: 'operaciones', dependsOn: ['kds'], description: 'Cuenta regresiva sincronizada al servidor por producto y estación.' },
+  { key: 'operacion.perfiles_puesto', label: 'Perfiles Operativos y Cambio de Empleado', category: 'operaciones', dependsOn: [], description: 'Pantalla inicial por puesto, vista previa y cambio rápido por PIN en tablet compartida.' },
+  { key: 'operacion.mesero_visual', label: 'Restia Meseros (Comanda Visual)', category: 'operaciones', dependsOn: ['pos_mesas', 'operacion.perfiles_puesto'], description: 'Interfaz táctil exclusiva para meseros con catálogo fotográfico y bloqueos en servidor.' },
+  { key: 'operacion.kds_exclusivo', label: 'Restia Kitchen y Barra (Monitor Negro)', category: 'operaciones', dependsOn: ['kds', 'operacion.perfiles_puesto'], description: 'Monitor negro full-screen exclusivo por estación sin precios ni menús administrativos.' },
+  { key: 'operacion.cronometros_kds', label: 'Cronómetros de Preparación KDS', category: 'operaciones', dependsOn: ['kds'], description: 'Cuenta regresiva sincronizada al servidor por producto y estación.' },
 ] as const;
 
 export type ModuleEntitlementSource = 'plan' | 'addon' | 'exception';
@@ -338,5 +318,5 @@ export const SAAS_DATA_RETENTION_POLICY = {
   readOnlyExportDaysAfterCancel: 30,
   totalRetentionDaysBeforePurge: 90,
   summary:
-    'Ante impago se otorga un periodo de gracia de 7 días sin interrumpir cierres de caja activos. Tras cancelación, el restaurante conserva acceso de solo lectura y exportación completa en JSON/CSV durante 30 días, y los registros fiscales/auditoría se conservan cifrados 90 días antes de purga programada.',
+    'Al terminar la prueba o ante un pago fallido hay 7 días de gracia con todo funcionando. Después solo siguen activos mesas, pedidos y caja; el resto se bloquea hasta pagar. Tus datos no se borran y puedes descargarlos en cualquier momento. Tras cancelar, los registros fiscales/auditoría se conservan cifrados 90 días antes de purga programada.',
 } as const;

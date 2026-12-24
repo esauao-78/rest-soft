@@ -52,6 +52,7 @@ export default function PedidosComandasPage() {
   const [waiterAlerts, setWaiterAlerts] = useState<WaiterNotification[]>([]);
   const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
   const [tables, setTables] = useState<DiningTable[]>([]);
+  const [cashOpen, setCashOpen] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -106,6 +107,7 @@ export default function PedidosComandasPage() {
     setWaiterAlerts(kdsRes.notifications.filter((n) => !n.read));
     setCatalog(catRes.products.filter((p) => p.available));
     setTables(floorRes.floor.tables);
+    setCashOpen(floorRes.floor.branch.cashRegisterOpen);
     setAddProductId((prev) => prev || catRes.products[0]?.id || '');
     setSelectedOrderId((prev) =>
       prev && ordersRes.orders.some((o) => o.id === prev)
@@ -401,7 +403,7 @@ export default function PedidosComandasPage() {
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
-              Pedidos y Comandas Persistentes · Fase 04
+              Pedidos y comandas
             </h1>
             {branchLabel && (
               <p className="truncate text-xs text-white/80">{branchLabel}</p>
@@ -436,6 +438,18 @@ export default function PedidosComandasPage() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 p-4 sm:p-5">
+        {!cashOpen && (
+          <div
+            role="status"
+            className="rounded-xl border border-[#F5C065] bg-[#FFFBF2] px-3 py-2 text-xs text-[#8C4300]"
+          >
+            <strong>Caja sin abrir:</strong> puedes tomar pedidos y enviarlos a cocina. Para cobrar,{' '}
+            <Link href="/operacion/caja" className="font-bold underline">
+              abre la caja
+            </Link>
+            .
+          </div>
+        )}
         {waiterAlerts.length > 0 && branchId && (
           <div
             role="status"

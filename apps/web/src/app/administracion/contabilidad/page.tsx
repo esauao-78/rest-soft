@@ -85,7 +85,7 @@ export default function ContabilidadPage() {
           <div>
             <h1 className="flex items-center gap-2 text-base font-bold">
               <BookOpen className="h-4 w-4 text-amber-300" />
-              <span>Contabilidad · Catálogo y Apertura (Fase 34)</span>
+              <span>Contabilidad · Catálogo y Apertura</span>
             </h1>
             {overview && (
               <p className="text-xs text-white/75">

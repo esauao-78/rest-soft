@@ -1,18 +1,16 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { AccountingService } from './accounting/accounting.service';
 import { BankReconciliationService } from './accounting/bank-reconciliation.service';
 import { TaxWorkpapersService } from './accounting/tax-workpapers.service';
 import { PortfolioService } from './accounting/portfolio.service';
-import { V2ModulesService } from './v2/v2-modules.service';
 import { FixedAssetsService } from './accounting/fixed-assets.service';
 import { AccountingSuiteV3Service } from './accounting/accounting-suite-v3.service';
 import { AiProviderService } from './ai/ai-provider.service';
 import { AiWhatsappService } from './ai/ai-whatsapp.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
-import { CleaningService } from './cleaning/cleaning.service';
 import { DeliveryLogisticsService } from './delivery/delivery-logistics.service';
-import { V4SuiteService } from './v4/v4-suite.service';
 import { CommerceService } from './commerce/commerce.service';
 import { CostingService } from './costing/costing.service';
 import { ApiController } from './controllers/api.controller';
@@ -37,21 +35,21 @@ import { CfdiVaultService } from './payments-cfdi/cfdi-vault.service';
 import { PrintingService } from './printing/printing.service';
 import { MercadoPagoBillingService } from './saas/mercadopago-billing.service';
 import { SaasBillingService } from './saas/saas-billing.service';
+import { SubscriptionGuard } from './saas/subscription.guard';
 import { TenantStoreService } from './store/tenant-store.service';
 import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
   controllers: [ApiController],
   providers: [
+    { provide: APP_GUARD, useClass: SubscriptionGuard },
     TenantStoreService,
     PostgresRedisService,
     AuthService,
     KdsService,
     OrdersService,
     CashService,
-    CleaningService,
     DeliveryLogisticsService,
-    V4SuiteService,
     PrintingService,
     InventoryService,
     FinanceService,
@@ -77,7 +75,6 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     BankReconciliationService,
     TaxWorkpapersService,
     PortfolioService,
-    V2ModulesService,
     FixedAssetsService,
     AccountingSuiteV3Service,
     OpsService,

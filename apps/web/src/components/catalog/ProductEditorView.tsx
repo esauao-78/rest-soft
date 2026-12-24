@@ -1143,7 +1143,7 @@ export function ProductEditorView({
                   className="mt-1.5 h-11 w-40 rounded-xl border border-[#DFE5E8] px-3 text-sm font-bold tabular-nums"
                 />
                 <p className="mt-1 text-xs text-[#48606A]">
-                  Se usará como referencia de alertas y tiempos en el monitor de cocina (Fase 05).
+                  Se usará como referencia de alertas y tiempos en el monitor de cocina.
                 </p>
               </div>
             </div>
@@ -1160,7 +1160,7 @@ export function ProductEditorView({
                 <h2 className="text-base font-bold text-[#162A32]">Receta</h2>
               </div>
               <p className="mt-2 text-xs text-[#48606A]">
-                Vincula los ingredientes que componen este platillo para calcular el costo automáticamente y descontar inventario (Fase 08).
+                Vincula los ingredientes que componen este platillo para calcular el costo automáticamente y descontar inventario.
               </p>
               <button
                 type="button"

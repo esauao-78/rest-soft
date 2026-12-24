@@ -900,7 +900,7 @@ export default function InventarioRecetasPage() {
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
-              Recetas, Proveedores e Inventario · Fase 08
+              Recetas, Proveedores e Inventario
             </h1>
             {branchLabel && (
               <p className="truncate text-xs text-white/80">{branchLabel}</p>

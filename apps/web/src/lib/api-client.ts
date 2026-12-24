@@ -5,13 +5,6 @@ import type {
   BudgetLineRecord,
   ExternalFirmGrant,
   FixedAssetRecord,
-  V2AutomationRule,
-  V2CandidateRecord,
-  V2ChecklistTemplate,
-  V2HrWhatsappNotice,
-  V2ModulesOverviewResponse,
-  V2PurchaseOrderRecord,
-  V2ReputationSurvey,
   AccountType,
   AccountingAccount,
   AccountingBooksResponse,
@@ -76,11 +69,6 @@ import type {
   ExternalDeliveryConnectorState,
   CfdiVaultOverviewResponse,
   CfdiVaultRecord,
-  CleaningBranchSettings,
-  CleaningComplianceReport,
-  CleaningTask,
-  CleaningTaskType,
-  CleaningTemplate,
   CreditNoteRecord,
   SatDownloadBatchRequest,
   SatDownloadConnectorConfig,
@@ -335,6 +323,9 @@ function syncSession(sentToken: string, response: Response, code: string | undef
   }
 }
 
+/** La API responde 402 cuando la suscripción venció y el módulo quedó bloqueado */
+export const PAYMENT_REQUIRED_EVENT = 'restia:payment-required';
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -379,6 +370,9 @@ export async function apiFetch<T>(
 
   if (!response.ok) {
     const errBody = (json && typeof json === 'object' ? json : {}) as Partial<ApiErrorBody>;
+    if (response.status === 402 && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(PAYMENT_REQUIRED_EVENT));
+    }
     throw new ApiClientError(response.status, errBody);
   }
 
@@ -751,75 +745,6 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify(payload),
       },
-    );
-  },
-
-  getCleaningOverview(branchId: string, date?: string) {
-    const qs = date ? `?date=${encodeURIComponent(date)}` : '';
-    return apiFetch<{
-      requestId: string;
-      branchId: string;
-      date: string;
-      settings: CleaningBranchSettings;
-      templates: CleaningTemplate[];
-      tasks: CleaningTask[];
-      report: CleaningComplianceReport;
-    }>(`/branches/${encodeURIComponent(branchId)}/cleaning/overview${qs}`);
-  },
-
-  updateCleaningSettings(
-    branchId: string,
-    payload: { autoCleanOnTableFree?: boolean; tableCleanToleranceMinutes?: number },
-  ) {
-    return apiFetch<{ requestId: string; settings: CleaningBranchSettings }>(
-      `/branches/${encodeURIComponent(branchId)}/cleaning/settings`,
-      { method: 'PATCH', body: JSON.stringify(payload) },
-    );
-  },
-
-  createCleaningTemplate(
-    branchId: string,
-    payload: {
-      name: string;
-      areaName: string;
-      taskType: CleaningTaskType;
-      intervalMinutes?: number | null;
-      shiftStartTime?: string;
-      shiftEndTime?: string;
-      estimatedDurationMinutes?: number;
-      toleranceMinutes?: number;
-      requiresVerification?: boolean;
-      requiresPhotoEvidence?: boolean;
-      checklistSteps?: string[];
-    },
-  ) {
-    return apiFetch<{ requestId: string; template: CleaningTemplate }>(
-      `/branches/${encodeURIComponent(branchId)}/cleaning/templates`,
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  generateCleaningSchedule(branchId: string, payload: { date: string; absentUserIds?: string[] }) {
-    return apiFetch<{
-      requestId: string;
-      created: CleaningTask[];
-      skippedDuplicates: number;
-      allForDate: CleaningTask[];
-    }>(`/branches/${encodeURIComponent(branchId)}/cleaning/schedule/generate`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-
-  transitionCleaningTask(
-    branchId: string,
-    taskId: string,
-    action: 'start' | 'complete' | 'approve' | 'reject',
-    payload?: { evidenceNote?: string; evidencePhotoUrl?: string; rejectionReason?: string },
-  ) {
-    return apiFetch<{ requestId: string; task: CleaningTask }>(
-      `/branches/${encodeURIComponent(branchId)}/cleaning/tasks/${encodeURIComponent(taskId)}/${action}`,
-      { method: 'POST', body: JSON.stringify(payload ?? {}) },
     );
   },
 
@@ -4152,81 +4077,6 @@ export const apiClient = {
     if (entityId) sp.set('entityId', entityId);
     return apiFetch<{ requestId: string; target: AccountingExportTarget; fileName: string; content: string }>(
       `/accounting/export-software?${sp.toString()}`,
-    );
-  },
-
-  // ---------- Módulos V2 (23-32) ----------
-
-  getV2Overview(branchId: string) {
-    return apiFetch<V2ModulesOverviewResponse>(
-      `/v2/overview?branchId=${encodeURIComponent(branchId)}`,
-    );
-  },
-
-  createV2WhatsappNotice(payload: {
-    branchId: string;
-    recipientName: string;
-    message: string;
-    kind: 'comunicado' | 'aviso_turno' | 'solicitud_permiso';
-  }) {
-    return apiFetch<{ requestId: string; notice: V2HrWhatsappNotice }>(
-      '/v2/whatsapp-notices',
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  createV2Candidate(payload: { branchId: string; fullName: string; position: string; score?: number | null }) {
-    return apiFetch<{ requestId: string; candidate: V2CandidateRecord }>(
-      '/v2/candidates',
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  createV2Checklist(payload: {
-    branchId: string;
-    shift: 'apertura' | 'intermedio' | 'cierre';
-    title: string;
-    labels: string[];
-  }) {
-    return apiFetch<{ requestId: string; checklist: V2ChecklistTemplate }>(
-      '/v2/checklists',
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  toggleV2ChecklistItem(checklistId: string, itemId: string) {
-    return apiFetch<{ requestId: string; checklist: V2ChecklistTemplate }>(
-      `/v2/checklists/${encodeURIComponent(checklistId)}/items/${encodeURIComponent(itemId)}/toggle`,
-      { method: 'POST' },
-    );
-  },
-
-  createV2PurchaseOrder(payload: {
-    branchId: string;
-    supplierName: string;
-    items: Array<{ description: string; qtyOrdered: number; unitCostCents: number }>;
-  }) {
-    return apiFetch<{ requestId: string; purchaseOrder: V2PurchaseOrderRecord }>(
-      '/v2/purchase-orders',
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  createV2Survey(payload: { branchId: string; guestName: string; score: number; comment: string }) {
-    return apiFetch<{ requestId: string; survey: V2ReputationSurvey }>(
-      '/v2/surveys',
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  createV2Automation(payload: {
-    name: string;
-    trigger: 'stock_bajo' | 'retraso_kds' | 'cumpleanos_cliente';
-    action: 'alerta_gerente' | 'whatsapp_sandbox' | 'cupon_lealtad';
-  }) {
-    return apiFetch<{ requestId: string; rule: V2AutomationRule }>(
-      '/v2/automations',
-      { method: 'POST', body: JSON.stringify(payload) },
     );
   },
 

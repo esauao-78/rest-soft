@@ -150,7 +150,7 @@ export default function PlataformaOwnerPage() {
     setEditCfdiStamps(String(p.quotas.cfdiStampsMonthly));
     setEditPublished(p.published);
     setEditAutoOverage(p.autoOverageEnabled);
-    setEditModules([...p.modules]);
+    setEditModules(p.modules.filter((key) => ALL_SAAS_MODULES.some((m) => m.key === key)));
     setError(null);
     setNotice(null);
   };
@@ -644,7 +644,7 @@ export default function PlataformaOwnerPage() {
 
                         <div className="space-y-1.5">
                           <div className="text-[11px] font-bold text-[#48606A]">
-                            Módulos habilitados en este plan ({editModules.length}/{ALL_SAAS_MODULES.length} — Core + V2):
+                            Módulos habilitados en este plan ({editModules.length}/{ALL_SAAS_MODULES.length}):
                           </div>
                           <div className="grid max-h-64 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
                             {ALL_SAAS_MODULES.map((mod) => {
@@ -765,10 +765,10 @@ export default function PlataformaOwnerPage() {
         {/* Complementos y excepciones de módulos V2 por empresa/sucursal */}
         <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">
           <h2 className="text-base font-bold">
-            Módulos V2 por Empresa · Complementos y Excepciones (con vencimiento)
+            Módulos por empresa · Complementos y Excepciones (con vencimiento)
           </h2>
           <p className="mt-0.5 text-xs text-[#48606A]">
-            Activa o desactiva individualmente cualquier módulo V2 (RH, Costeo, Checklists, Automatizaciones, etc.) por empresa sin modificar tarifas contratadas previas.
+            Activa o desactiva individualmente cualquier módulo (RH, Costeo, Contabilidad, etc.) por empresa sin modificar tarifas contratadas previas.
           </p>
 
           <form

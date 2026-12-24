@@ -486,7 +486,7 @@ export default function ProductosCatalogoPage() {
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
-              Catálogo de Productos · Fase 03
+              Catálogo de Productos
             </h1>
             {branchName && (
               <p className="truncate text-xs text-white/80">{branchName}</p>

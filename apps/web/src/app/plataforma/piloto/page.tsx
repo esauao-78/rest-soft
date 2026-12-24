@@ -281,7 +281,7 @@ export default function PilotoSalidaComercialPage() {
           </Link>
           <div>
             <h1 className="text-sm font-bold sm:text-base">
-              Piloto Mazatlán y Salida Comercial · Fase 16
+              Piloto Mazatlán y Salida Comercial
             </h1>
             <p className="text-[11px] text-white/80">
               3–5 restaurantes voluntarios · Prueba integral 10 pasos · Manuales por rol · Borradores legales

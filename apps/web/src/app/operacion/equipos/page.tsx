@@ -99,7 +99,7 @@ export default function EquiposMantenimientoPage() {
           <div>
             <h1 className="flex items-center gap-2 text-base font-bold">
               <Wrench className="h-4 w-4 text-amber-300" />
-              <span>Equipos y Mantenimiento (Fases 51–52)</span>
+              <span>Equipos y Mantenimiento</span>
             </h1>
             {overview && <p className="text-xs text-white/75">{overview.branchName}</p>}
           </div>

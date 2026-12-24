@@ -25,7 +25,6 @@ const VIEW_TO_ROUTE: Record<UserViewKey, string> = {
   finanzas: '/administracion/finanzas',
   pagos_cfdi: '/administracion/pagos-cfdi',
   rh: '/rh',
-  limpieza: '/operacion/limpieza',
   configuracion: '/configuracion/equipo',
 };
 import {
@@ -99,6 +98,14 @@ export function AuthenticatedFloorShell() {
           router.replace(VIEW_TO_ROUTE[views[0]] ?? '/operacion/cocina');
           return;
         }
+        if (views.length === 0) {
+          setError({
+            code: 'NO_VIEWS',
+            message: 'Tu cuenta no tiene pantallas asignadas. Pide a tu encargado que te asigne una.',
+          });
+          setLoading(false);
+          return;
+        }
         const storedBranch = getStoredBranchId();
         const validStored = res.session.allowedBranches.find(
           (b) => b.id === storedBranch,
@@ -137,7 +144,7 @@ export function AuthenticatedFloorShell() {
     return () => {
       active = false;
     };
-  }, [loadBranchFloor]);
+  }, [loadBranchFloor, router]);
 
   const handlePersistFloor = useCallback(
     async (next: FloorState) => {
@@ -278,7 +285,7 @@ export function AuthenticatedFloorShell() {
                 className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#DFE5E8] bg-white px-5 py-2.5 text-sm font-semibold text-[#162A32] hover:bg-[#F6F7F9]"
               >
                 <FlaskConical className="h-4 w-4" aria-hidden="true" />
-                <span>Ver demo aislada (Fase 01)</span>
+                <span>Ver demo aislada</span>
               </Link>
             )}
           </div>

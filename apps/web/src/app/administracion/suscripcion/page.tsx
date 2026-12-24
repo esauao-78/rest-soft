@@ -181,6 +181,7 @@ export default function SuscripcionPage() {
     subscription.mercadoPago && subscription.mercadoPago.status !== 'cancelled',
   );
   const useMercadoPago = mpAvailable || mpActive;
+  const ended = subscription.status === 'expired' || subscription.status === 'canceled';
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
@@ -227,6 +228,36 @@ export default function SuscripcionPage() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
+        {(subscription.status === 'grace_period' || ended) && (
+          <div
+            role="status"
+            className={`flex items-start gap-2 rounded-xl border p-3.5 text-sm ${
+              ended
+                ? 'border-[#F5B5B5] bg-[#FFF2F2] text-[#9B1C1C]'
+                : 'border-amber-300 bg-amber-50 text-amber-950'
+            }`}
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {ended ? (
+                <strong>Suscripción vencida.</strong>
+              ) : (
+                <strong>
+                  Falta tu pago. Todo sigue activo hasta el{' '}
+                  {subscription.gracePeriodEndsAt
+                    ? new Date(subscription.gracePeriodEndsAt).toLocaleDateString('es-MX', {
+                        day: 'numeric',
+                        month: 'long',
+                      })
+                    : 'fin de los 7 días'}
+                  .
+                </strong>
+              )}{' '}
+              {ended ? 'Solo siguen activos' : 'Después solo seguirán activos'} mesas, pedidos y
+              caja. Tus datos no se borran.
+            </span>
+          </div>
+        )}
         {error && (
           <div
             role="alert"
@@ -495,15 +526,6 @@ export default function SuscripcionPage() {
             ))}
           </div>
         </section>
-
-        {subscription.status === 'grace_period' && (
-          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
-            <div className="flex items-center gap-2 font-bold">
-              <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-              <span>Periodo de gracia activo: tus cierres de ventas y caja siguen operando normalmente.</span>
-            </div>
-          </div>
-        )}
       </main>
     </div>
   );

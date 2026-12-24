@@ -24,6 +24,11 @@ describe('Archivo local', () => {
     expect(fs.readdirSync(dir)).toEqual(['datos.json']);
   });
 
+  it('conserva los datos de módulos retirados', () => {
+    const old = { v2ChecklistsByOrg: { a: [1] }, cleaningTasksByBranch: { b: [2] } };
+    expect(hydrateState({ ...createSeedDatabase(), ...old })).toMatchObject(old);
+  });
+
   it('cambia el subdominio guardado con la marca anterior', () => {
     const seed = createSeedDatabase();
     const [branchId, store] = Object.entries(seed.storefrontByBranch)[0]!;

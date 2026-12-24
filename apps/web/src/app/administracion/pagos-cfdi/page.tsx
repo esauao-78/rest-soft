@@ -447,7 +447,7 @@ export default function PagosCfdiPage() {
             </Link>
             <div>
               <h1 className="text-base font-bold leading-tight">
-                Pagos del Restaurante y CFDI 4.0 · Fase 13
+                Pagos del Restaurante y CFDI 4.0
               </h1>
               <p className="text-xs text-white/80">
                 {session.organization.name} · Entorno Sandbox / Pruebas PAC (sin cobros ni timbres reales)

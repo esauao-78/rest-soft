@@ -126,7 +126,7 @@ export function FacturamaCsdPanel() {
         <div className="flex items-start gap-2">
           <Lock className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <p className="font-bold">Facturama Multiemisor y carga segura de CSD (Fase 37A)</p>
+            <p className="font-bold">Facturama Multiemisor y carga segura de CSD</p>
             <p className="mt-0.5">
               Activa el módulo <code>fiscal.facturama</code> en <strong>/plataforma</strong> para
               dar de alta entidades por RFC y cargar tus archivos <strong>.cer</strong>,{' '}

@@ -38,8 +38,6 @@ export function OperationalProfilePreviewModal({
     profile.profileKey === 'cocinero' ||
     profile.profileKey === 'barra';
   const isWaiter = profile.profileKey === 'mesero';
-  const isCleaning =
-    profile.profileKey === 'limpieza' || profile.profileKey === 'supervisor_limpieza';
 
   const missingAssignment =
     (isWaiter && profile.allowedZones.length === 0) ||
@@ -127,9 +125,7 @@ export function OperationalProfilePreviewModal({
                     ? `Monitor exclusivo ${profile.profileKey === 'barra' ? 'Barra' : 'Cocina'} (fondo negro)`
                     : isWaiter
                       ? 'Restia Meseros · Solo mesas autorizadas'
-                      : isCleaning
-                        ? 'Mis tareas de limpieza de hoy'
-                        : `Espacio operativo · ${OPERATIONAL_PROFILE_LABELS[profile.profileKey]}`}
+                      : `Espacio operativo · ${OPERATIONAL_PROFILE_LABELS[profile.profileKey]}`}
                 </span>
               </div>
               <span className="rounded-md bg-current/10 px-2 py-0.5 text-[10px] font-bold">
@@ -173,24 +169,7 @@ export function OperationalProfilePreviewModal({
               </div>
             )}
 
-            {isCleaning && (
-              <div className="space-y-1.5 text-xs">
-                <div className="flex items-center justify-between rounded-lg bg-white px-3 py-2 font-semibold">
-                  <span>08:00 · Revisión de baños</span>
-                  <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                    Pendiente
-                  </span>
-                </div>
-                <div className="flex items-center justify-between rounded-lg bg-white px-3 py-2 font-semibold">
-                  <span>10:00 · Sanitización de salón y mesas</span>
-                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                    En curso
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {!isWaiter && !isKitchenOrBar && !isCleaning && (
+            {!isWaiter && !isKitchenOrBar && (
               <p className="text-xs opacity-80">
                 Al iniciar sesión o cambiar de empleado con PIN, Restia abrirá directamente{' '}
                 <code className="font-mono font-bold">{profile.homeRoute}</code>.

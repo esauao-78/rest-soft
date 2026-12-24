@@ -5,17 +5,11 @@ import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowRight,
-  BarChart3,
   BellRing,
-  BookOpen,
   Building2,
-  Boxes,
-  Calculator,
   Check,
-  ChefHat,
   ChevronLeft,
   ChevronRight,
-  ClipboardCheck,
   Cloud,
   HardDrive,
   HelpCircle,
@@ -23,23 +17,13 @@ import {
   List,
   LogOut,
   MapPin,
-  MessageSquare,
-  Package,
+  Menu,
   Pencil,
   Plus,
-  Printer,
-  QrCode,
-  ReceiptText,
   RotateCcw,
   Search,
-  Settings2,
-  ShieldCheck,
-  Truck,
   User,
-  Users,
   UtensilsCrossed,
-  Wallet,
-  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -49,7 +33,6 @@ import {
   resolveMemberAllowedViews,
   sessionHasAction,
   type AppliedBenefit,
-  type UserViewKey,
   type AreaId,
   type DiningTable,
   type FloorDataSource,
@@ -83,6 +66,8 @@ import {
   updateTableConfig,
   updateTableGuests,
 } from '@/lib/floor-actions';
+import { SubscriptionBanner } from '@/components/billing/SubscriptionNotices';
+import { SidebarMenu } from './SidebarMenu';
 import { TABLE_STATUS_META } from './status-meta';
 import { TableCard } from './TableCard';
 import { AttentionPanel } from './AttentionPanel';
@@ -125,20 +110,6 @@ export function FloorWorkspace({
         : [],
     [authSession],
   );
-  const canView = useCallback(
-    (key: UserViewKey) => !isAuthenticated || allowedViews.includes(key),
-    [isAuthenticated, allowedViews],
-  );
-  const hasAnyAdminView =
-    canView('productos') ||
-    canView('inventario') ||
-    canView('finanzas') ||
-    canView('pagos_cfdi') ||
-    canView('rh');
-  const isHrModuleEnabled =
-    !authSession?.enabledModules ||
-    authSession.enabledModules.includes('rh.base');
-
   const [floorState, setFloorState] = useState<FloorState | null>(
     initialFloorState ?? null,
   );
@@ -161,6 +132,7 @@ export function FloorWorkspace({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isMobileAttentionOpen, setIsMobileAttentionOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [dismissedCashNotice, setDismissedCashNotice] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -799,6 +771,8 @@ export function FloorWorkspace({
         </div>
       </header>
 
+      {authSession && <SubscriptionBanner session={authSession} />}
+
       {/* Advertencia compacta única de caja sin abrir (no bloqueante) */}
       {!floorState.branch.cashRegisterOpen && !dismissedCashNotice && (
         <div
@@ -857,458 +831,22 @@ export function FloorWorkspace({
         {/* BARRA LATERAL (224px con ícono y nombre siempre visible por defecto; plegable a 72px; oculta en celular) */}
         <aside
           aria-label="Navegación principal"
-          className={`sticky top-16 hidden max-h-[calc(100vh-64px)] shrink-0 flex-col justify-between border-r border-[#DFE5E8] bg-white transition-all md:flex ${
+          className={`hidden shrink-0 border-r border-[#DFE5E8] bg-white transition-all md:block ${
             sidebarCollapsed ? 'w-[72px]' : 'w-[224px]'
           }`}
         >
-          <div className="flex-1 space-y-4 overflow-y-auto p-2.5">
-            <div>
-              {!sidebarCollapsed && (
-                <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
-                  Operación
-                </div>
-              )}
-              <nav aria-label="Módulos activos" className="space-y-1">
-                <button
-                  type="button"
-                  aria-current="page"
-                  onClick={() => {
-                    setIsMobileAttentionOpen(false);
-                  }}
-                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl bg-[#103D40] px-3 py-2.5 text-sm font-semibold text-white ${
-                    sidebarCollapsed ? 'justify-center px-0' : ''
-                  }`}
-                  title="Mesas"
-                >
-                  <UtensilsCrossed className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  {!sidebarCollapsed && <span>Mesas</span>}
-                </button>
-                {isAuthenticated && (
-                  <>
-                    {canView('pedidos') && (
-                      <Link
-                        href="/operacion/pedidos"
-                        title="Pedidos y comandas (Mostrador, Express, Domicilio)"
-                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                          sidebarCollapsed ? 'justify-center px-0' : ''
-                        }`}
-                      >
-                        <ReceiptText
-                          className="h-5 w-5 shrink-0 text-[#48606A]"
-                          aria-hidden="true"
-                        />
-                        {!sidebarCollapsed && <span>Pedidos y comandas</span>}
-                      </Link>
-                    )}
-                    {canView('cocina') && (
-                      <Link
-                        href="/operacion/cocina"
-                        title="Monitor de cocina KDS"
-                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                          sidebarCollapsed ? 'justify-center px-0' : ''
-                        }`}
-                      >
-                        <ChefHat
-                          className="h-5 w-5 shrink-0 text-[#48606A]"
-                          aria-hidden="true"
-                        />
-                        {!sidebarCollapsed && <span>Cocina KDS</span>}
-                      </Link>
-                    )}
-                    {canView('caja') && (
-                      <Link
-                        href="/operacion/caja"
-                        title="Caja y control de ventas"
-                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                          sidebarCollapsed ? 'justify-center px-0' : ''
-                        }`}
-                      >
-                        <Wallet
-                          className="h-5 w-5 shrink-0 text-[#48606A]"
-                          aria-hidden="true"
-                        />
-                        {!sidebarCollapsed && <span>Caja y ventas</span>}
-                      </Link>
-                    )}
-                    {canView('clientes') && (
-                      <>
-                        <Link
-                          href="/operacion/clientes"
-                          title="Clientes, fidelización y reservas"
-                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                            sidebarCollapsed ? 'justify-center px-0' : ''
-                          }`}
-                        >
-                          <Users
-                            className="h-5 w-5 shrink-0 text-[#48606A]"
-                            aria-hidden="true"
-                          />
-                          {!sidebarCollapsed && <span>Clientes y reservas</span>}
-                        </Link>
-                        <Link
-                          href="/operacion/escanear-qr"
-                          title="Escáner QR de clientes (app instalable)"
-                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                            sidebarCollapsed ? 'justify-center px-0' : ''
-                          }`}
-                        >
-                          <QrCode
-                            className="h-5 w-5 shrink-0 text-[#BD400D]"
-                            aria-hidden="true"
-                          />
-                          {!sidebarCollapsed && <span>Escáner QR Club</span>}
-                        </Link>
-                        <Link
-                          href="/operacion/qr-mesas"
-                          title="Imprimir códigos QR fijos por mesa"
-                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                            sidebarCollapsed ? 'justify-center px-0' : ''
-                          }`}
-                        >
-                          <QrCode
-                            className="h-5 w-5 shrink-0 text-[#103D40]"
-                            aria-hidden="true"
-                          />
-                          {!sidebarCollapsed && <span>QRs fijos de mesas</span>}
-                        </Link>
-                        <Link
-                          href="/mesero"
-                          title="Restia Meseros (interfaz táctil por mesa)"
-                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                            sidebarCollapsed ? 'justify-center px-0' : ''
-                          }`}
-                        >
-                          <Users
-                            className="h-5 w-5 shrink-0 text-[#BD400D]"
-                            aria-hidden="true"
-                          />
-                          {!sidebarCollapsed && <span>Restia Meseros</span>}
-                        </Link>
-                        <Link
-                          href="/cocina-kds"
-                          title="Restia Kitchen (monitor negro cocina)"
-                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                            sidebarCollapsed ? 'justify-center px-0' : ''
-                          }`}
-                        >
-                          <ChefHat
-                            className="h-5 w-5 shrink-0 text-[#162A32]"
-                            aria-hidden="true"
-                          />
-                          {!sidebarCollapsed && <span>Monitor Cocina (Negro)</span>}
-                        </Link>
-                        <Link
-                          href="/barra-kds"
-                          title="Restia Bar (monitor negro barra)"
-                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                            sidebarCollapsed ? 'justify-center px-0' : ''
-                          }`}
-                        >
-                          <ChefHat
-                            className="h-5 w-5 shrink-0 text-[#BD400D]"
-                            aria-hidden="true"
-                          />
-                          {!sidebarCollapsed && <span>Monitor Barra (Negro)</span>}
-                        </Link>
-                        <Link
-                          href="/operacion/limpieza"
-                          title="Roles de limpieza y rotación automática"
-                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                            sidebarCollapsed ? 'justify-center px-0' : ''
-                          }`}
-                        >
-                          <ShieldCheck
-                            className="h-5 w-5 shrink-0 text-[#0B6640]"
-                            aria-hidden="true"
-                          />
-                          {!sidebarCollapsed && <span>Limpieza y rotación</span>}
-                        </Link>
-                        <Link
-                          href="/operacion/recepcion"
-                          title="Recepción, despacho, PIN y liquidación de repartidores"
-                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                            sidebarCollapsed ? 'justify-center px-0' : ''
-                          }`}
-                        >
-                          <Truck
-                            className="h-5 w-5 shrink-0 text-[#103D40]"
-                            aria-hidden="true"
-                          />
-                          {!sidebarCollapsed && <span>Recepción y despacho</span>}
-                        </Link>
-                        <Link
-                          href="/administracion/restia-v4"
-                          title="Resumen Ejecutivo IA, Cadena Central y Wallets (V4)"
-                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                            sidebarCollapsed ? 'justify-center px-0' : ''
-                          }`}
-                        >
-                          <ShieldCheck
-                            className="h-5 w-5 shrink-0 text-[#BD400D]"
-                            aria-hidden="true"
-                          />
-                          {!sidebarCollapsed && <span>Centro RESTIA 4.0</span>}
-                        </Link>
-                      </>
-                    )}
-                    {canView('tienda') && (
-                      <Link
-                        href="/operacion/reparto"
-                        title="Tienda en línea, carta QR y reparto"
-                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                          sidebarCollapsed ? 'justify-center px-0' : ''
-                        }`}
-                      >
-                        <QrCode
-                          className="h-5 w-5 shrink-0 text-[#48606A]"
-                          aria-hidden="true"
-                        />
-                        {!sidebarCollapsed && <span>Tienda, QR y reparto</span>}
-                      </Link>
-                    )}
-                    {canView('whatsapp') && (
-                      <Link
-                        href="/operacion/whatsapp-ia"
-                        title="WhatsApp y agentes de IA"
-                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                          sidebarCollapsed ? 'justify-center px-0' : ''
-                        }`}
-                      >
-                        <MessageSquare
-                          className="h-5 w-5 shrink-0 text-[#48606A]"
-                          aria-hidden="true"
-                        />
-                        {!sidebarCollapsed && <span>WhatsApp e IA</span>}
-                      </Link>
-                    )}
-                  </>
-                )}
-              </nav>
-            </div>
-
-            {isAuthenticated && hasAnyAdminView && (
-              <div>
-                {!sidebarCollapsed && (
-                  <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
-                    Administración
-                  </div>
-                )}
-                <nav aria-label="Administración habilitada" className="space-y-1">
-                  {canView('productos') && (
-                    <Link
-                      href="/administracion/productos"
-                      title="Productos y catálogo"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <Package
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Productos</span>}
-                    </Link>
-                  )}
-                  {canView('inventario') && (
-                    <Link
-                      href="/administracion/inventario"
-                      title="Recetas, proveedores e inventario"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <Boxes
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Inventario y recetas</span>}
-                    </Link>
-                  )}
-                  {canView('inventario') && (
-                    <Link
-                      href="/administracion/costeo"
-                      title="Costeo avanzado, gastos fijos y variables"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <Calculator
-                        className="h-5 w-5 shrink-0 text-[#BD400D]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Costeo avanzado</span>}
-                    </Link>
-                  )}
-                  <Link
-                    href="/operacion/equipos"
-                    title="Equipos y mantenimiento preventivo/correctivo"
-                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                      sidebarCollapsed ? 'justify-center px-0' : ''
-                    }`}
-                  >
-                    <Wrench
-                      className="h-5 w-5 shrink-0 text-[#48606A]"
-                      aria-hidden="true"
-                    />
-                    {!sidebarCollapsed && <span>Equipos</span>}
-                  </Link>
-                  {canView('finanzas') && (
-                    <Link
-                      href="/administracion/finanzas"
-                      title="Gastos, finanzas y reportes"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <BarChart3
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Finanzas y reportes</span>}
-                    </Link>
-                  )}
-                  {canView('finanzas') && (
-                    <Link
-                      href="/administracion/contabilidad"
-                      title="Contabilidad, catálogo SAT y apertura CSV"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <BookOpen
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Contabilidad</span>}
-                    </Link>
-                  )}
-                  <Link
-                    href="/administracion/modulos-v2"
-                    title="Suite Operativa V2 (Fases 23–32)"
-                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                      sidebarCollapsed ? 'justify-center px-0' : ''
-                    }`}
-                  >
-                    <BookOpen className="h-5 w-5 shrink-0 text-[#48606A]" aria-hidden="true" />
-                    {!sidebarCollapsed && <span>Módulos V2</span>}
-                  </Link>
-                  {canView('pagos_cfdi') && (
-                    <Link
-                      href="/administracion/pagos-cfdi"
-                      title="Pagos Mercado Pago y CFDI 4.0"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <ReceiptText
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Pagos y CFDI</span>}
-                    </Link>
-                  )}
-                  {canView('rh') && isHrModuleEnabled && (
-                    <Link
-                      href="/rh"
-                      title="Recursos Humanos · Expedientes y Patrones"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <Users
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Recursos Humanos</span>}
-                    </Link>
-                  )}
-                </nav>
-              </div>
-            )}
-
-            {isAuthenticated && canView('configuracion') && (
-              <>
-                <div>
-                  {!sidebarCollapsed && (
-                    <div className="px-2.5 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#48606A]">
-                      Configuración
-                    </div>
-                  )}
-                  <nav aria-label="Configuración habilitada" className="space-y-1">
-                    <Link
-                      href="/configuracion/operacion"
-                      title="Nombre del restaurante, cajas, turnos y cocina"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <Settings2
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Restaurante y cajas</span>}
-                    </Link>
-                    <Link
-                      href="/administracion/suscripcion"
-                      title="Suscripción, plan y consumo"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <ShieldCheck
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Suscripción y plan</span>}
-                    </Link>
-                    <Link
-                      href="/configuracion/equipo"
-                      title="Equipo y accesos"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <ShieldCheck
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Equipo y accesos</span>}
-                    </Link>
-                    {canView('impresion') && (
-                      <Link
-                        href="/operacion/impresion"
-                        title="Impresión ESC/POS y contingencia offline"
-                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                          sidebarCollapsed ? 'justify-center px-0' : ''
-                        }`}
-                      >
-                        <Printer
-                          className="h-5 w-5 shrink-0 text-[#48606A]"
-                          aria-hidden="true"
-                        />
-                        {!sidebarCollapsed && <span>Impresión y contingencia</span>}
-                      </Link>
-                    )}
-                    <Link
-                      href="/configuracion/alta-guiada"
-                      title="Alta guiada"
-                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
-                        sidebarCollapsed ? 'justify-center px-0' : ''
-                      }`}
-                    >
-                      <ClipboardCheck
-                        className="h-5 w-5 shrink-0 text-[#48606A]"
-                        aria-hidden="true"
-                      />
-                      {!sidebarCollapsed && <span>Alta guiada</span>}
-                    </Link>
-                  </nav>
-                </div>
-              </>
-            )}
+          <div className="sticky top-16 flex max-h-[calc(100vh-64px)] flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
+            <SidebarMenu
+              currentHref="/operacion/mesas"
+              views={isAuthenticated ? allowedViews : ['mesas']}
+              enabledModules={authSession?.enabledModules}
+              collapsed={sidebarCollapsed}
+              onExpand={() => setSidebarCollapsed(false)}
+            />
           </div>
 
-          <div className="space-y-1.5 border-t border-[#DFE5E8] p-2.5">
+          <div className="space-y-1 border-t border-[#DFE5E8] p-2.5">
             {isAuthenticated ? (
               <>
                 {onLogout && (
@@ -1316,7 +854,7 @@ export function FloorWorkspace({
                     type="button"
                     onClick={onLogout}
                     title="Cerrar sesión"
-                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#BD400D] hover:bg-[#FFF5F0] ${
+                    className={`flex min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#BD400D] hover:bg-[#FFF5F0] ${
                       sidebarCollapsed ? 'justify-center px-0' : ''
                     }`}
                   >
@@ -1330,7 +868,7 @@ export function FloorWorkspace({
                 <Link
                   href="/acceso"
                   title="Iniciar sesión empresarial"
-                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#103D40] hover:bg-[#F0F7F7] ${
+                  className={`flex min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#103D40] hover:bg-[#F0F7F7] ${
                     sidebarCollapsed ? 'justify-center px-0' : ''
                   }`}
                 >
@@ -1341,7 +879,7 @@ export function FloorWorkspace({
                   type="button"
                   onClick={() => setShowGuideModal(true)}
                   title="Guía rápida"
-                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
+                  className={`flex min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#162A32] hover:bg-[#F6F7F9] ${
                     sidebarCollapsed ? 'justify-center px-0' : ''
                   }`}
                 >
@@ -1355,7 +893,7 @@ export function FloorWorkspace({
                   type="button"
                   onClick={() => setShowResetModal(true)}
                   title="Restablecer demo"
-                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#BD400D] hover:bg-[#FFF5F0] ${
+                  className={`flex min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[#BD400D] hover:bg-[#FFF5F0] ${
                     sidebarCollapsed ? 'justify-center px-0' : ''
                   }`}
                 >
@@ -1369,7 +907,7 @@ export function FloorWorkspace({
               type="button"
               onClick={() => setSidebarCollapsed((prev) => !prev)}
               aria-label={sidebarCollapsed ? 'Expandir barra lateral' : 'Plegar barra lateral'}
-              className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl border border-[#DFE5E8] px-3 py-2 text-xs font-semibold text-[#48606A] hover:bg-[#F6F7F9] ${
+              className={`flex min-h-[40px] w-full items-center gap-3 rounded-xl border border-[#DFE5E8] px-3 py-2 text-xs font-semibold text-[#48606A] hover:bg-[#F6F7F9] ${
                 sidebarCollapsed ? 'justify-center px-0' : ''
               }`}
             >
@@ -1382,6 +920,7 @@ export function FloorWorkspace({
                 </>
               )}
             </button>
+          </div>
           </div>
         </aside>
 
@@ -1835,10 +1374,52 @@ export function FloorWorkspace({
         </div>
       )}
 
+      {/* MENÚ COMPLETO EN CELULAR (< 768px) */}
+      {isMobileMenuOpen && authSession && (
+        <div
+          className="fixed inset-0 z-40 flex flex-col bg-white md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menú"
+        >
+          <div className="flex items-center justify-between border-b border-[#DFE5E8] px-4 py-3">
+            <span className="text-base font-bold text-[#162A32]">Menú</span>
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(false)}
+              aria-label="Cerrar menú"
+              className="flex h-11 w-11 items-center justify-center rounded-xl text-[#48606A] hover:bg-[#F6F7F9]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <SidebarMenu
+              currentHref="/operacion/mesas"
+              views={allowedViews}
+              enabledModules={authSession.enabledModules}
+              onNavigate={() => setIsMobileMenuOpen(false)}
+            />
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="mt-3 flex min-h-[44px] w-full items-center gap-3 rounded-xl border-t border-[#DFE5E8] px-3 py-2 text-sm font-medium text-[#BD400D]"
+              >
+                <LogOut className="h-5 w-5" aria-hidden="true" />
+                <span>Cerrar sesión</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* NAVEGACIÓN INFERIOR EN CELULAR (< 768px) */}
       <nav
         aria-label="Navegación móvil"
-        className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-4 border-t border-[#DFE5E8] bg-white md:hidden"
+        className={`fixed inset-x-0 bottom-0 z-30 grid h-16 border-t border-[#DFE5E8] bg-white md:hidden ${
+          isAuthenticated ? 'grid-cols-3' : 'grid-cols-4'
+        }`}
       >
         <button
           type="button"
@@ -1865,23 +1446,37 @@ export function FloorWorkspace({
           <span>Atención ({attentionCount})</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setShowGuideModal(true)}
-          className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[#48606A]"
-        >
-          <HelpCircle className="h-5 w-5" aria-hidden="true" />
-          <span>Guía</span>
-        </button>
+        {isAuthenticated ? (
+          <button
+            type="button"
+            aria-expanded={isMobileMenuOpen}
+            onClick={() => setIsMobileMenuOpen(true)}
+            className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[#48606A]"
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+            <span>Menú</span>
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowGuideModal(true)}
+              className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[#48606A]"
+            >
+              <HelpCircle className="h-5 w-5" aria-hidden="true" />
+              <span>Guía</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => setShowResetModal(true)}
-          className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[#BD400D]"
-        >
-          <RotateCcw className="h-5 w-5" aria-hidden="true" />
-          <span>Restablecer</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => setShowResetModal(true)}
+              className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[#BD400D]"
+            >
+              <RotateCcw className="h-5 w-5" aria-hidden="true" />
+              <span>Restablecer</span>
+            </button>
+          </>
+        )}
       </nav>
 
       {/* TOAST DE CONFIRMACIÓN */}

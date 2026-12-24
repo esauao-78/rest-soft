@@ -12,6 +12,7 @@ import * as crypto from 'node:crypto';
 import {
   SAAS_DATA_RETENTION_POLICY,
   SAAS_MODULE_CATALOG,
+  type SubscriptionNotice,
   formatMxn,
   type GlobalPaymentGatewayConfig,
   type MercadoPagoQuote,
@@ -441,9 +442,21 @@ export class SaasBillingService {
 
   /** Lo que ya no se paga termina solo, sin depender de otro aviso */
   private closeIfEnded(sub: SaasSubscriptionRecord): void {
-    if (!sub.mercadoPago?.lastPaidAt) return;
     const now = Date.now();
-    if (
+    const unpaidTrial =
+      !sub.mercadoPago?.lastPaidAt &&
+      Boolean(sub.trialEndsAt) &&
+      now >= Date.parse(sub.trialEndsAt!);
+    if (!sub.mercadoPago?.lastPaidAt && !unpaidTrial) return;
+    // Sin forma de pagar en línea nadie pierde acceso por no haber pagado
+    if (unpaidTrial && !this.mercadoPagoAvailable()) return;
+    if (unpaidTrial && sub.status === 'trialing') {
+      // Los días cuentan desde que se detecta: una prueba vencida hace meses también los recibe
+      sub.status = 'grace_period';
+      sub.gracePeriodEndsAt = new Date(
+        now + SAAS_DATA_RETENTION_POLICY.gracePeriodDays * 86400000,
+      ).toISOString();
+    } else if (
       sub.status === 'active' &&
       sub.cancelAtPeriodEnd &&
       now >= Date.parse(sub.currentPeriodEnd)
@@ -463,6 +476,29 @@ export class SaasBillingService {
     }
     sub.updatedAt = new Date(now).toISOString();
     this.store.persistAndAudit();
+  }
+
+  isBlocked(organizationId: string): boolean {
+    const { status } = this.getOrganizationSubscription(organizationId);
+    return status === 'expired' || status === 'canceled';
+  }
+
+  /** Aviso de pago que acompaña a la sesión; null cuando no hay nada que atender */
+  getSubscriptionNotice(organizationId: string): SubscriptionNotice | null {
+    const sub = this.getOrganizationSubscription(organizationId);
+    if (sub.status === 'expired' || sub.status === 'canceled') {
+      return { kind: 'bloqueado', endsAt: null };
+    }
+    if (sub.status === 'grace_period') return { kind: 'gracia', endsAt: sub.gracePeriodEndsAt };
+    if (
+      sub.status === 'trialing' &&
+      sub.trialEndsAt &&
+      Date.parse(sub.trialEndsAt) - Date.now() <= 5 * 86400000 &&
+      this.mercadoPagoAvailable()
+    ) {
+      return { kind: 'prueba', endsAt: sub.trialEndsAt };
+    }
+    return null;
   }
 
   // ==================== LANDING PÚBLICA Y ALTA AUTOSERVICIO ====================

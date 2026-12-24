@@ -66,6 +66,11 @@ export class CommerceService {
     return match;
   }
 
+  storefrontOrganizationId(slug: string): string {
+    const { branchId } = this.findStorefrontBySlug(slug);
+    return this.store.getRawDatabase().branches.find((b) => b.id === branchId)?.organizationId ?? '';
+  }
+
   getPublicStorefront(slug: string) {
     const config = this.findStorefrontBySlug(slug);
     const db = this.store.getRawDatabase();

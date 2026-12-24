@@ -18,9 +18,6 @@ import type {
   BankImportBatchSummary,
   BankStatementLine,
   CfdiVaultRecord,
-  CleaningBranchSettings,
-  CleaningTask,
-  CleaningTemplate,
   CostingBudgetRecord,
   DeliveryRouteRecord,
   DeliveryTripRecord,
@@ -29,11 +26,6 @@ import type {
   OrderServiceReviewRecord,
   PushNotificationInboxItem,
   ServiceRecoveryCaseRecord,
-  V4ApprovalDraft,
-  V4CentralConsolidation,
-  V4InventoryTransfer,
-  V4LoyaltyWalletPass,
-  V4ProductionLot,
   SatDownloadBatchRequest,
   SatDownloadConnectorConfig,
   BudgetLineRecord,
@@ -41,12 +33,6 @@ import type {
   FixedAssetRecord,
   PortfolioAccountDocument,
   PortfolioUnappliedPayment,
-  V2AutomationRule,
-  V2CandidateRecord,
-  V2ChecklistTemplate,
-  V2HrWhatsappNotice,
-  V2PurchaseOrderRecord,
-  V2ReputationSurvey,
   TaxRuleConfig,
   TaxWorkpaperRecord,
   CustomerRecord,
@@ -290,21 +276,11 @@ export interface PersistedTenantDatabase {
   taxWorkpapersByOrg?: Record<string, TaxWorkpaperRecord[]>;
   portfolioDocumentsByOrg?: Record<string, PortfolioAccountDocument[]>;
   portfolioUnappliedByOrg?: Record<string, PortfolioUnappliedPayment[]>;
-  v2WhatsappNoticesByOrg?: Record<string, V2HrWhatsappNotice[]>;
-  v2CandidatesByOrg?: Record<string, V2CandidateRecord[]>;
-  v2ChecklistsByOrg?: Record<string, V2ChecklistTemplate[]>;
-  v2PurchaseOrdersByOrg?: Record<string, V2PurchaseOrderRecord[]>;
-  v2SurveysByOrg?: Record<string, V2ReputationSurvey[]>;
-  v2AutomationsByOrg?: Record<string, V2AutomationRule[]>;
   fixedAssetsByOrg?: Record<string, FixedAssetRecord[]>;
   accountingBudgetsByOrg?: Record<string, BudgetLineRecord[]>;
   accountingFirmGrantsByOrg?: Record<string, ExternalFirmGrant[]>;
   outboxEvents: OutboxEvent[];
   idempotencyStore: Record<string, { requestHash: string; response: unknown }>;
-  /** Fase 69O · Roles de limpieza por sucursal */
-  cleaningSettingsByBranch?: Record<string, CleaningBranchSettings>;
-  cleaningTemplatesByBranch?: Record<string, CleaningTemplate[]>;
-  cleaningTasksByBranch?: Record<string, CleaningTask[]>;
   /** Fases 69A–69K · Logística, recepción, GPS, PIN, rutas, liquidación, evaluación y push */
   logisticsPoliciesByBranch?: Record<string, LogisticsBranchPolicy>;
   deliveryTripsByBranch?: Record<string, DeliveryTripRecord[]>;
@@ -317,13 +293,6 @@ export interface PersistedTenantDatabase {
   serviceReviewsByBranch?: Record<string, OrderServiceReviewRecord[]>;
   recoveryCasesByBranch?: Record<string, ServiceRecoveryCaseRecord[]>;
   notificationInboxByOrg?: Record<string, PushNotificationInboxItem[]>;
-  /** Fases 59–69 · Suite RESTIA V4 */
-  v4WalletPassesByOrg?: Record<string, V4LoyaltyWalletPass[]>;
-  v4ConsolidationsByOrg?: Record<string, V4CentralConsolidation[]>;
-  v4ProductionLotsByOrg?: Record<string, V4ProductionLot[]>;
-  v4TransfersByOrg?: Record<string, V4InventoryTransfer[]>;
-  v4ApprovalDraftsByOrg?: Record<string, V4ApprovalDraft[]>;
-  v4LoyaltyTxKeysByOrg?: Record<string, string[]>;
   auditLogs: AuditLogEntry[];
 }
 

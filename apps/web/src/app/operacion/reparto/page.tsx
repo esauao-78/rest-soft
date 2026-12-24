@@ -177,7 +177,7 @@ export default function TiendaQrRepartoAdminPage() {
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
-              Tienda en Línea, Carta QR y Reparto · Fase 11
+              Tienda en Línea, Carta QR y Reparto
             </h1>
             {branchLabel && (
               <p className="truncate text-xs text-white/80">{branchLabel}</p>

@@ -1,0 +1,192 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import {
+  BarChart3,
+  ChevronDown,
+  Package,
+  Settings2,
+  ShoppingBag,
+  Users,
+  UtensilsCrossed,
+  type LucideIcon,
+} from 'lucide-react';
+import type { UserViewKey } from '@mesa-norte/contracts';
+
+interface MenuItem {
+  href: string;
+  label: string;
+  /** Basta con tener una de estas pantallas asignadas */
+  views: UserViewKey[];
+  /** Módulo del plan que debe estar activo */
+  module?: string;
+}
+
+const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[] = [
+  {
+    key: 'operacion',
+    label: 'Operación',
+    icon: UtensilsCrossed,
+    items: [
+      { href: '/operacion/mesas', label: 'Mesas', views: ['mesas'] },
+      { href: '/operacion/pedidos', label: 'Pedidos y comandas', views: ['pedidos'] },
+      { href: '/operacion/cocina', label: 'Cocina', views: ['cocina'] },
+      { href: '/operacion/caja', label: 'Caja y ventas', views: ['caja'] },
+      { href: '/mesero', label: 'Tablet de meseros', views: ['pedidos'] },
+      { href: '/cocina-kds', label: 'Monitor de cocina', views: ['cocina'] },
+      { href: '/barra-kds', label: 'Monitor de barra', views: ['cocina'] },
+    ],
+  },
+  {
+    key: 'clientes',
+    label: 'Clientes y tienda',
+    icon: ShoppingBag,
+    items: [
+      { href: '/operacion/clientes', label: 'Clientes y reservas', views: ['clientes'] },
+      { href: '/operacion/escanear-qr', label: 'Escáner QR Club', views: ['clientes'] },
+      { href: '/operacion/qr-mesas', label: 'QR de mesas', views: ['clientes', 'tienda'] },
+      { href: '/operacion/reparto', label: 'Tienda y reparto', views: ['tienda'] },
+      { href: '/operacion/recepcion', label: 'Recepción y despacho', views: ['clientes', 'tienda'] },
+      { href: '/operacion/whatsapp-ia', label: 'WhatsApp e IA', views: ['whatsapp'] },
+    ],
+  },
+  {
+    key: 'productos',
+    label: 'Productos',
+    icon: Package,
+    items: [
+      { href: '/administracion/productos', label: 'Productos', views: ['productos'] },
+      { href: '/administracion/inventario', label: 'Inventario y recetas', views: ['inventario'] },
+      { href: '/administracion/costeo', label: 'Costeo', views: ['inventario'] },
+    ],
+  },
+  {
+    key: 'finanzas',
+    label: 'Finanzas',
+    icon: BarChart3,
+    items: [
+      { href: '/administracion/finanzas', label: 'Finanzas y reportes', views: ['finanzas'] },
+      { href: '/administracion/contabilidad', label: 'Contabilidad', views: ['finanzas'] },
+      { href: '/administracion/pagos-cfdi', label: 'Pagos y facturas', views: ['pagos_cfdi'] },
+    ],
+  },
+  {
+    key: 'personal',
+    label: 'Personal',
+    icon: Users,
+    items: [
+      { href: '/rh', label: 'Recursos Humanos', views: ['rh'], module: 'rh.base' },
+      { href: '/configuracion/equipo', label: 'Equipo y accesos', views: ['configuracion'] },
+    ],
+  },
+  {
+    key: 'configuracion',
+    label: 'Configuración',
+    icon: Settings2,
+    items: [
+      { href: '/configuracion/operacion', label: 'Restaurante y cajas', views: ['configuracion'] },
+      { href: '/operacion/impresion', label: 'Impresión', views: ['impresion'] },
+      {
+        href: '/operacion/equipos',
+        label: 'Equipos y mantenimiento',
+        views: ['productos', 'inventario', 'finanzas', 'pagos_cfdi', 'rh'],
+      },
+      { href: '/administracion/suscripcion', label: 'Suscripción y plan', views: ['configuracion'] },
+      { href: '/configuracion/alta-guiada', label: 'Alta guiada', views: ['configuracion'] },
+    ],
+  },
+];
+
+interface SidebarMenuProps {
+  currentHref: string;
+  views: UserViewKey[];
+  enabledModules?: string[];
+  collapsed?: boolean;
+  onExpand?: () => void;
+  onNavigate?: () => void;
+}
+
+export function SidebarMenu({
+  currentHref,
+  views,
+  enabledModules,
+  collapsed = false,
+  onExpand,
+  onNavigate,
+}: SidebarMenuProps) {
+  const groups = MENU.map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) =>
+        item.views.some((view) => views.includes(view)) &&
+        (!item.module || !enabledModules || enabledModules.includes(item.module)),
+    ),
+  })).filter((group) => group.items.length > 0);
+  const [openKey, setOpenKey] = useState<string | null>(
+    () => groups.find((g) => g.items.some((i) => i.href === currentHref))?.key ?? null,
+  );
+
+  return (
+    <nav aria-label="Módulos" className="space-y-0.5">
+      {groups.map((group) => {
+        const Icon = group.icon;
+        const open = !collapsed && openKey === group.key;
+        return (
+          <div key={group.key}>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={group.label}
+              title={group.label}
+              onClick={() => {
+                if (collapsed) {
+                  setOpenKey(group.key);
+                  onExpand?.();
+                } else {
+                  setOpenKey(open ? null : group.key);
+                }
+              }}
+              className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left md:min-h-[40px] text-sm font-semibold text-[#162A32] hover:bg-[#F6F7F9] ${
+                collapsed ? 'justify-center px-0' : ''
+              }`}
+            >
+              <Icon className="h-5 w-5 shrink-0 text-[#48606A]" aria-hidden="true" />
+              {!collapsed && (
+                <>
+                  <span className="flex-1">{group.label}</span>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-[#48606A] transition-transform ${open ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </>
+              )}
+            </button>
+            {open && (
+              <div className="ml-[22px] border-l border-[#DFE5E8] py-1 pl-2">
+                {group.items.map((item) => {
+                  const current = item.href === currentHref;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={current ? 'page' : undefined}
+                      className={`flex min-h-[44px] items-center rounded-lg px-3 py-1 text-sm md:min-h-[34px] font-medium ${
+                        current
+                          ? 'bg-[#103D40] text-white'
+                          : 'text-[#162A32] hover:bg-[#F6F7F9]'
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </nav>
+  );
+}

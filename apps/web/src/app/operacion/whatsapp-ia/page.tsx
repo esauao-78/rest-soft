@@ -399,7 +399,7 @@ export default function WhatsappIaPage() {
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
-              WhatsApp y Agentes de IA · Fase 12
+              WhatsApp y Agentes de IA
             </h1>
             {branchLabel && (
               <p className="truncate text-xs text-white/80">{branchLabel}</p>

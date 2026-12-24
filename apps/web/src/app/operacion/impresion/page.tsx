@@ -462,7 +462,7 @@ export default function ImpresionContingenciasPage() {
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
-              Impresión ESC/POS y Contingencias · Fase 07
+              Impresión ESC/POS y Contingencias
             </h1>
             {branchLabel && (
               <p className="truncate text-xs text-white/80">{branchLabel}</p>

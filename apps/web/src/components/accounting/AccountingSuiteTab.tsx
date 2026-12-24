@@ -74,7 +74,7 @@ export function AccountingSuiteTab({ entityId, onNotice, onError }: Props) {
         className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2"
       >
         <h3 className="text-sm font-bold text-[#103D40]">
-          Activos fijos y depreciaciones (Fase 40)
+          Activos fijos y depreciaciones
         </h3>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           <input value={assetCode} onChange={(e) => setAssetCode(e.target.value)} className="h-9 rounded-lg border border-[#DFE5E8] px-2.5" placeholder="Código" />
@@ -120,7 +120,7 @@ export function AccountingSuiteTab({ entityId, onNotice, onError }: Props) {
       {/* Fase 44 · Anexo 24 SAT y Fase 49 · Intercambio contable */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2">
-          <h3 className="text-sm font-bold text-[#103D40]">Contabilidad electrónica Anexo 24 (Fase 44)</h3>
+          <h3 className="text-sm font-bold text-[#103D40]">Contabilidad electrónica Anexo 24</h3>
           <div className="flex flex-wrap gap-2">
             {(['catalogo', 'balanza', 'polizas'] as const).map((kind) => (
               <button
@@ -140,7 +140,7 @@ export function AccountingSuiteTab({ entityId, onNotice, onError }: Props) {
         </div>
 
         <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2">
-          <h3 className="text-sm font-bold text-[#103D40]">Intercambio contable (Fase 49)</h3>
+          <h3 className="text-sm font-bold text-[#103D40]">Intercambio contable</h3>
           <div className="flex flex-wrap gap-2">
             {(['contpaqi', 'coi', 'librepaq', 'alegra'] as const).map((target) => (
               <button
@@ -162,7 +162,7 @@ export function AccountingSuiteTab({ entityId, onNotice, onError }: Props) {
 
       {/* Fase 48 · Contador IA solo lectura */}
       <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2">
-        <h3 className="text-sm font-bold text-[#103D40]">Contador IA — Solo lectura (Fase 48)</h3>
+        <h3 className="text-sm font-bold text-[#103D40]">Contador IA — Solo lectura</h3>
         <div className="flex gap-2">
           <input
             value={aiQuestion}

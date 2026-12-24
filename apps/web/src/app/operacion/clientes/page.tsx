@@ -467,7 +467,7 @@ export default function ClientesReservasPage() {
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
-              Clientes, Fidelización y Reservas · Fase 10
+              Clientes, Fidelización y Reservas
             </h1>
             {branchLabel && (
               <p className="truncate text-xs text-white/80">{branchLabel}</p>

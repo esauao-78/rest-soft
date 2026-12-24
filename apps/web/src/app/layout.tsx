@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import { ClerkAuthWrapper } from '@/components/auth/ClerkWrapper';
+import { SubscriptionBlockScreen } from '@/components/billing/SubscriptionNotices';
 import './globals.css';
 
 const inter = Inter({
@@ -50,6 +51,7 @@ export default function RootLayout({
           Ir al contenido principal
         </a>
         <ClerkAuthWrapper publishableKey={clerkPublishableKey}>{children}</ClerkAuthWrapper>
+        <SubscriptionBlockScreen />
       </body>
     </html>
   );

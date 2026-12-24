@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import * as crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { resolveOperationalProfile } from '@mesa-norte/contracts';
 import request from 'supertest';
 import { createConfiguredApp } from '../main';
 import { TenantStoreService } from '../store/tenant-store.service';
@@ -9,6 +10,7 @@ import { TenantStoreService } from '../store/tenant-store.service';
 const SECRET = 'clave-de-avisos-de-prueba';
 const TOKEN = 'APP_USR-1-1-abc-777';
 const ORG = 'org-brisa';
+const BRANCH = 'branch-brisa-centro';
 const DAY = 86_400_000;
 
 type Json = Record<string, any>;
@@ -290,5 +292,100 @@ describe('Suscripciones con Mercado Pago', () => {
     await enable({ mercadoPagoAccessToken: 'APP_USR-1-1-abc-888' });
     await post('/saas/mercadopago/checkout', plan).expect(201);
     expect(sub().mercadoPago).toMatchObject({ account: '888', status: 'pending' });
+  });
+
+  const get = (path: string) =>
+    api.get(`/api/v1${path}`).set('Authorization', `Bearer ${owner}`);
+  const longEndedTrial = () =>
+    Object.assign(sub(), {
+      status: 'trialing',
+      trialEndsAt: new Date(Date.now() - 200 * DAY).toISOString(),
+      gracePeriodEndsAt: null,
+    });
+
+  it('una prueba vencida recibe 7 días completos y después se bloquea hasta pagar', async () => {
+    longEndedTrial();
+    const me = await get('/auth/me').expect(200);
+    expect(me.body.session.subscriptionNotice.kind).toBe('gracia');
+    const left = (Date.parse(sub().gracePeriodEndsAt!) - Date.now()) / DAY;
+    expect(left).toBeGreaterThan(6.99);
+    expect(left).toBeLessThanOrEqual(7);
+    await get(`/branches/${BRANCH}/inventory`).expect(200);
+
+    sub().gracePeriodEndsAt = new Date(Date.now() - 1000).toISOString();
+    for (const path of [
+      `/branches/${BRANCH}/inventory`,
+      `/branches/${BRANCH}/inventory/`,
+      `/Branches/${BRANCH}/Inventory`,
+      `/branches/${BRANCH}/hr/overview`,
+      `/branches/${BRANCH}/finance/overview`,
+      `/branches/${BRANCH}/crm`,
+      '/accounting/overview',
+    ]) {
+      const res = await get(path);
+      expect(res.status, path).toBe(402);
+    }
+    await post(`/branches/${BRANCH}/catalog/categories`, { name: 'Nueva' }).expect(402);
+    expect(sub().status).toBe('expired');
+
+    for (const path of [
+      `/branches/${BRANCH}/floor`,
+      `/branches/${BRANCH}/catalog`,
+      `/branches/${BRANCH}/config`,
+      `/branches/${BRANCH}/orders`,
+      `/branches/${BRANCH}/cash`,
+      `/branches/${BRANCH}/printing`,
+      '/team/members',
+      '/saas/subscription',
+      '/saas/subscription/export',
+    ]) {
+      const res = await get(path);
+      expect(res.status, path).toBe(200);
+    }
+    const slug = store().storefrontByBranch[BRANCH]!.slug;
+    await api.post(`/api/v1/public/storefront/${slug}/checkout`).send({}).expect(409);
+    await api.post(`/api/v1/public/reservations/${BRANCH}`).send({}).expect(409);
+
+    await subscribe();
+    await charge('601', 'approved');
+    await get(`/branches/${BRANCH}/inventory`).expect(200);
+    const paid = await get('/auth/me').expect(200);
+    expect(paid.body.session.subscriptionNotice).toBeNull();
+  });
+
+  it('sin Mercado Pago activo nadie se bloquea por terminar su prueba', async () => {
+    await enable({ mercadoPagoEnabled: false });
+    longEndedTrial();
+    const me = await get('/auth/me').expect(200);
+    expect(me.body.session.subscriptionNotice).toBeNull();
+    expect(sub().status).toBe('trialing');
+  });
+
+  it('sin caja abierta se toman pedidos pero no se cobran', async () => {
+    const cash = await get(`/branches/${BRANCH}/cash`).expect(200);
+    expect(cash.body.openSessions).toHaveLength(0);
+    const product = (await get(`/branches/${BRANCH}/catalog`).expect(200)).body.products[0];
+    const order = await post(`/branches/${BRANCH}/orders`, {
+      channel: 'mostrador',
+      items: [{ productId: product.id, quantity: 1 }],
+    }).expect(201);
+    const res = await post(`/branches/${BRANCH}/orders/${order.body.order.id}/payments`, {
+      cashSessionId: 'ninguna',
+      payments: [{ method: 'efectivo', amountAppliedCents: 100 }],
+    }).expect(400);
+    expect(res.body.message).toContain('abrir una caja');
+  });
+
+  it('quien tenía un puesto de limpieza queda sin permisos, no con los de su rol', () => {
+    const profile = resolveOperationalProfile('waiter', {
+      profileKey: 'limpieza' as never,
+      homeRoute: '/operacion/limpieza',
+      allowedActions: ['limpieza.ver' as never],
+    });
+    expect(profile).toMatchObject({
+      profileKey: 'mantenimiento',
+      homeRoute: '/operacion/equipos',
+      allowedActions: [],
+    });
   });
 });

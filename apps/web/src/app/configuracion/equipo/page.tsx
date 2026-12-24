@@ -589,7 +589,7 @@ export default function EquipoAccesosPage() {
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                   <div className="text-xs font-extrabold text-[#103D40]">
-                                    Perfil operativo V4 · {member.fullName}
+                                    Perfil operativo · {member.fullName}
                                   </div>
                                   <div className="text-[11px] text-[#48606A]">
                                     Define la pantalla inicial, zonas/estaciones y cambio por PIN en tablet compartida.

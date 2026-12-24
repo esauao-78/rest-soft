@@ -274,7 +274,7 @@ export default function FinanzasReportesPage() {
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
-              Gastos, Finanzas y Reportes · Fase 09
+              Gastos, Finanzas y Reportes
             </h1>
             {branchLabel && (
               <p className="truncate text-xs text-white/80">{branchLabel}</p>
