@@ -23,6 +23,7 @@ import {
 } from '@mesa-norte/contracts';
 
 const ALL_SAAS_MODULES = SAAS_MODULE_CATALOG;
+import { PlatformAiCard } from '@/components/ai/PlatformAiCard';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 
 const PLATFORM_TOKEN_KEY = 'mesa-norte:platform:mfa-token:v1';
@@ -940,7 +941,7 @@ export default function PlataformaOwnerPage() {
                 Pasarelas Globales de Pago (Stripe y Mercado Pago · Nivel SaaS)
               </h2>
               <p className="text-xs text-[#48606A]">
-                Credenciales globales de Restia para cobro de suscripciones mensuales a restaurantes. Cada restaurante además puede conectar sus propias cuentas desde Administración → Pagos y CFDI.
+                Credenciales de Restia para cobrar suscripciones a los restaurantes. Por ahora solo se guardan: el cobro automático todavía no está conectado. Cada restaurante además puede conectar sus propias cuentas desde Administración → Pagos y CFDI.
               </p>
             </div>
             <button
@@ -1096,6 +1097,8 @@ export default function PlataformaOwnerPage() {
             </div>
           </div>
         </section>
+
+        {platformToken && <PlatformAiCard platformToken={platformToken} />}
 
         {/* Accesos de soporte temporales y auditados */}
         <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">

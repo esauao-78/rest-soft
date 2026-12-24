@@ -90,6 +90,8 @@ export function hydrateState(input: object): PersistedTenantDatabase {
     platformSupportGrants: parsed.platformSupportGrants ?? [],
     globalPaymentConfig: parsed.globalPaymentConfig,
     encryptedPaymentSecrets: parsed.encryptedPaymentSecrets ?? {},
+    encryptedProviderSecrets: parsed.encryptedProviderSecrets ?? {},
+    aiModel: parsed.aiModel,
     saasModuleEntitlements: parsed.saasModuleEntitlements ?? [],
     hrEmployersByOrg: parsed.hrEmployersByOrg ?? {},
     hrPeopleByOrg: parsed.hrPeopleByOrg ?? {},

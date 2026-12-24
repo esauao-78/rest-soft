@@ -98,6 +98,7 @@ export function decryptValue(purpose: CipherPurpose, stored: string): string | n
 export interface EncryptedState {
   encryptedHrSecrets?: Record<string, string>;
   encryptedPaymentSecrets?: Record<string, string>;
+  encryptedProviderSecrets?: Record<string, string>;
   /** Desde cuándo rige la clave actual (los tickets impresos antes usan la anterior) */
   encryptionKeyState?: { keyId: string; since: string };
 }
@@ -125,6 +126,7 @@ export function rotateStoredSecrets(db: EncryptedState): RotationResult {
   const sections: Array<[CipherPurpose, Record<string, string> | undefined]> = [
     ['hr', db.encryptedHrSecrets],
     ['payments', db.encryptedPaymentSecrets],
+    ['providers', db.encryptedProviderSecrets],
   ];
   const currentPrefix = master ? `${VERSION}:${keyId(master)}:` : null;
   for (const [purpose, secrets] of sections) {

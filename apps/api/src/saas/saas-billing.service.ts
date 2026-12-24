@@ -649,10 +649,15 @@ export class SaasBillingService {
       .filter((b) => b.organizationId === organizationId)
       .map((b) => b.id);
 
+    const today = new Date();
+    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1).toISOString();
     let aiRunsUsed = 0;
     let whatsappMessagesUsed = 0;
     for (const bId of orgBranches) {
-      aiRunsUsed += (db.aiUsageMetricsByBranch[bId] ?? []).length;
+      // Un crédito = una respuesta del mes pagada por Restia; las claves propias no cuentan
+      aiRunsUsed += (db.aiUsageMetricsByBranch[bId] ?? []).filter(
+        (m) => m.keySource === 'restia' && m.createdAt >= monthStart,
+      ).length;
       const convs = db.whatsappConversationsByBranch[bId] ?? [];
       for (const c of convs) {
         whatsappMessagesUsed += c.messages.length;
@@ -674,9 +679,10 @@ export class SaasBillingService {
 
     return {
       organizationId,
-      periodLabel: 'Diciembre 2026',
+      periodLabel: today.toLocaleDateString('es-MX', { month: 'long', year: 'numeric' }),
       aiRunsUsed,
       aiRunsQuota,
+      aiOverageAllowed: plan.autoOverageEnabled,
       whatsappMessagesUsed,
       whatsappMessagesQuota,
       cfdiStampsUsed,

@@ -20,6 +20,10 @@ import type {
   AccountingPeriod,
   AccountingRuleException,
   AiAgentRole,
+  AiAccountState,
+  AiModelId,
+  AiPlatformState,
+  AiProviderId,
   AiUsageMetric,
   ApiErrorBody,
   AppliedBenefit,
@@ -1976,7 +1980,15 @@ export const apiClient = {
       config: WhatsAppBotConfig;
       conversations: WhatsAppConversation[];
       metrics: AiUsageMetric[];
+      account: AiAccountState;
     }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp`);
+  },
+
+  updateAiProviderKey(branchId: string, provider: AiProviderId, key: string | null) {
+    return apiFetch<{ requestId: string; account: AiAccountState }>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/provider-key`,
+      { method: 'PATCH', body: JSON.stringify({ provider, key }) },
+    );
   },
 
   updateWhatsAppConfig(
@@ -2551,6 +2563,21 @@ export const apiClient = {
       globalPaymentConfig: GlobalPaymentGatewayConfig;
     }>(
       '/platform/payment-gateways',
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      platformToken,
+    );
+  },
+
+  getPlatformAi(platformToken: string) {
+    return apiFetch<{ requestId: string; ai: AiPlatformState }>('/platform/ai', {}, platformToken);
+  },
+
+  updatePlatformAi(
+    platformToken: string,
+    payload: { provider?: AiProviderId; key?: string | null; model?: AiModelId },
+  ) {
+    return apiFetch<{ requestId: string; ai: AiPlatformState }>(
+      '/platform/ai',
       { method: 'PATCH', body: JSON.stringify(payload) },
       platformToken,
     );

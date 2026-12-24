@@ -7,6 +7,72 @@ export type LlmProviderKind =
   | 'openrouter'
   | 'local_sandbox';
 
+/** Servicios de IA cuya clave se puede guardar */
+export type AiProviderId = 'openrouter' | 'anthropic' | 'elevenlabs';
+export const AI_PROVIDERS: AiProviderId[] = ['openrouter', 'anthropic', 'elevenlabs'];
+export const AI_PROVIDER_LABELS: Record<AiProviderId, string> = {
+  openrouter: 'OpenRouter',
+  anthropic: 'Anthropic',
+  elevenlabs: 'ElevenLabs',
+};
+
+export type AiModelId = 'claude-opus-5-6' | 'claude-sonnet-5-6' | 'claude-haiku-5-5';
+/** Precio en USD por millón de tokens, para estimar el costo */
+export const AI_MODELS: Array<{
+  id: AiModelId;
+  openRouterId: string;
+  label: string;
+  inputUsdPerMillion: number;
+  outputUsdPerMillion: number;
+}> = [
+  {
+    id: 'claude-opus-5-6',
+    openRouterId: 'anthropic/claude-opus-5.6',
+    label: 'Claude Opus 5.6 (mayor calidad)',
+    inputUsdPerMillion: 4,
+    outputUsdPerMillion: 20,
+  },
+  {
+    id: 'claude-sonnet-5-6',
+    openRouterId: 'anthropic/claude-sonnet-5.6',
+    label: 'Claude Sonnet 5.6 (intermedio)',
+    inputUsdPerMillion: 2,
+    outputUsdPerMillion: 10,
+  },
+  {
+    id: 'claude-haiku-5-5',
+    openRouterId: 'anthropic/claude-haiku-5.5',
+    label: 'Claude Haiku 5.5 (más económico)',
+    inputUsdPerMillion: 0.1,
+    outputUsdPerMillion: 0.5,
+  },
+];
+
+/** Quién paga la respuesta: créditos del plan (Restia) o la clave del negocio */
+export type AiKeySource = 'restia' | 'propia';
+
+export interface AiProviderKeyInfo {
+  provider: AiProviderId;
+  configured: boolean;
+  /** Solo los últimos 4 caracteres */
+  masked: string;
+}
+
+export interface AiAccountState {
+  keys: AiProviderKeyInfo[];
+  creditsUsed: number;
+  creditsQuota: number;
+  /** null = la IA no puede responder hasta agregar una clave o créditos */
+  activeSource: AiKeySource | null;
+  /** true = respuestas de ejemplo en desarrollo local, sin proveedor real */
+  simulated: boolean;
+}
+
+export interface AiPlatformState {
+  keys: AiProviderKeyInfo[];
+  model: AiModelId;
+}
+
 export type AiAgentRole =
   | 'recepcion'
   | 'gerencia'
@@ -112,6 +178,8 @@ export interface AiUsageMetric {
   tokensUsed: number;
   estimatedCostCents: number;
   toolCalls: string[];
+  /** Ausente en registros simulados, que no consumen créditos */
+  keySource?: AiKeySource;
   createdAt: string;
 }
 

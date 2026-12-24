@@ -33,7 +33,9 @@ import type {
   SalesChannel,
   SessionContext,
   UserViewKey,
+  AiProviderId,
 } from '@mesa-norte/contracts';
+import { AiProviderService, type UpdateAiPlatformInput } from '../ai/ai-provider.service';
 import {
   AiWhatsappService,
   type InboundWhatsAppEventInput,
@@ -250,6 +252,7 @@ export class ApiController {
     @Inject(CrmService) private readonly crm: CrmService,
     @Inject(CommerceService) private readonly commerce: CommerceService,
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
+    @Inject(AiProviderService) private readonly aiProvider: AiProviderService,
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
     @Inject(HrService) private readonly hr: HrService,
@@ -2666,8 +2669,29 @@ export class ApiController {
     };
   }
 
+  @Patch('branches/:branchId/ai-whatsapp/provider-key')
+  async updateAiProviderKey(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { provider: AiProviderId; key: string | null },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
+    return {
+      requestId: req.requestId ?? 'req-ai-key',
+      account: await this.aiProvider.updateOrganizationKey(
+        session,
+        branchId,
+        body?.provider,
+        body?.key,
+      ),
+    };
+  }
+
   @Post('branches/:branchId/ai-whatsapp/inbound')
-  processInboundWhatsApp(
+  async processInboundWhatsApp(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Body() body: InboundWhatsAppEventInput,
@@ -2675,9 +2699,10 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
     return {
       requestId: req.requestId ?? 'req-ai-in',
-      ...this.aiWhatsapp.processInboundMessage(session.organization.id, branchId, body),
+      ...(await this.aiWhatsapp.processInboundMessage(session.organization.id, branchId, body)),
     };
   }
 
@@ -2726,7 +2751,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/ai-whatsapp/agents/run')
-  runSpecialistAgent(
+  async runSpecialistAgent(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Body() body: RunSpecialistAgentInput,
@@ -2737,7 +2762,7 @@ export class ApiController {
     this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
     return {
       requestId: req.requestId ?? 'req-ai-agent',
-      result: this.aiWhatsapp.runSpecialistAgent(
+      result: await this.aiWhatsapp.runSpecialistAgent(
         session.organization.id,
         branchId,
         body,
@@ -3205,6 +3230,29 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-plat-plan',
       plan: this.saas.updatePlanVersion(authHeader, planCode, body),
+    };
+  }
+
+  @Get('platform/ai')
+  getPlatformAi(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-ai',
+      ai: this.aiProvider.getPlatformState(authHeader),
+    };
+  }
+
+  @Patch('platform/ai')
+  async updatePlatformAi(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: UpdateAiPlatformInput,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-plat-ai',
+      ai: await this.aiProvider.updatePlatform(authHeader, body),
     };
   }
 

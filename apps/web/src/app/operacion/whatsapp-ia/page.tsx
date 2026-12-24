@@ -23,14 +23,15 @@ import {
 import {
   AI_AGENT_ROLE_LABELS,
   formatMxn,
+  type AiAccountState,
   type AiAgentRole,
   type AiUsageMetric,
-  type LlmProviderKind,
   type SpecialistAgentResponse,
   type WhatsAppBotConfig,
   type WhatsAppConversation,
   type WhatsAppProviderKind,
 } from '@mesa-norte/contracts';
+import { AiAccountCard } from '@/components/ai/AiAccountCard';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 
 type WaTab = 'qr' | 'bandeja' | 'agentes' | 'config';
@@ -112,6 +113,7 @@ export default function WhatsappIaPage() {
   const [config, setConfig] = useState<WhatsAppBotConfig | null>(null);
   const [conversations, setConversations] = useState<WhatsAppConversation[]>([]);
   const [metrics, setMetrics] = useState<AiUsageMetric[]>([]);
+  const [account, setAccount] = useState<AiAccountState | null>(null);
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
 
   // Simulador WhatsApp entrante
@@ -125,7 +127,6 @@ export default function WhatsappIaPage() {
 
   // Configuración
   const [cfgProvider, setCfgProvider] = useState<WhatsAppProviderKind>('whatsapp_cloud_api');
-  const [cfgLlm, setCfgLlm] = useState<LlmProviderKind>('gemini');
   const [cfgPhone, setCfgPhone] = useState('');
   const [cfgSecret, setCfgSecret] = useState('');
   const [cfgBudgetMxn, setCfgBudgetMxn] = useState('500');
@@ -141,7 +142,7 @@ export default function WhatsappIaPage() {
     setConversations(res.conversations);
     setMetrics(res.metrics);
     setCfgProvider(res.config.whatsappProvider);
-    setCfgLlm(res.config.llmProvider);
+    setAccount(res.account);
     setCfgPhone(res.config.phoneNumber);
     setQrPhoneInput(res.config.phoneNumber);
     setCfgBudgetMxn(String(Math.round(res.config.monthlyBudgetCents / 100)));
@@ -371,7 +372,6 @@ export default function WhatsappIaPage() {
     try {
       await apiClient.updateWhatsAppConfig(branchId, {
         whatsappProvider: cfgProvider,
-        llmProvider: cfgLlm,
         phoneNumber: cfgPhone,
         rawSecret: cfgSecret.trim() || undefined,
         monthlyBudgetCents: Math.round((Number.parseFloat(cfgBudgetMxn) || 500) * 100),
@@ -983,6 +983,14 @@ export default function WhatsappIaPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {account && branchId && (
+              <AiAccountCard
+                account={account}
+                onSaveKey={async (provider, key) => {
+                  setAccount((await apiClient.updateAiProviderKey(branchId, provider, key)).account);
+                }}
+              />
+            )}
             <form
               onSubmit={(e) => void handleSaveConfig(e)}
               className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-5 lg:col-span-6"
@@ -998,7 +1006,7 @@ export default function WhatsappIaPage() {
                   {config.providerComplianceNotice}
                 </p>
               )}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid gap-2">
                 <select
                   value={cfgProvider}
                   onChange={(e) => setCfgProvider(e.target.value as WhatsAppProviderKind)}
@@ -1006,17 +1014,6 @@ export default function WhatsappIaPage() {
                 >
                   <option value="whatsapp_cloud_api">WhatsApp Cloud API (Oficial)</option>
                   <option value="evolution_api">Evolution API</option>
-                </select>
-                <select
-                  value={cfgLlm}
-                  onChange={(e) => setCfgLlm(e.target.value as LlmProviderKind)}
-                  className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2 text-xs font-bold"
-                >
-                  <option value="gemini">Adaptador Gemini (Google)</option>
-                  <option value="openai">Adaptador OpenAI (ChatGPT)</option>
-                  <option value="anthropic">Adaptador Anthropic (Claude)</option>
-                  <option value="openrouter">Adaptador OpenRouter (Multi-modelo)</option>
-                  <option value="local_sandbox">Sandbox local</option>
                 </select>
               </div>
               <input
@@ -1035,7 +1032,7 @@ export default function WhatsappIaPage() {
               />
               <div className="flex items-center justify-between text-xs text-[#48606A]">
                 <span>Huella actual: {config?.secretFingerprint}</span>
-                <span>Presupuesto ($ MXN/mes):</span>
+                <span>Presupuesto con tus claves ($ MXN/mes):</span>
               </div>
               <input
                 type="number"
@@ -1058,7 +1055,7 @@ export default function WhatsappIaPage() {
                 Métricas de consumo y costos de IA ({metrics.length})
               </h2>
               <p className="text-xs text-[#48606A]">
-                Gasto acumulado del mes:{' '}
+                Gasto estimado del mes con tus claves:{' '}
                 <strong>{formatMxn(config?.spentMonthCents ?? 0)}</strong> de{' '}
                 {formatMxn(config?.monthlyBudgetCents ?? 50000)}
               </p>
@@ -1071,6 +1068,7 @@ export default function WhatsappIaPage() {
                     <span>
                       <strong>{AI_AGENT_ROLE_LABELS[m.agentRole]}</strong> ({m.llmProvider}) ·{' '}
                       {m.tokensUsed} tok
+                      {m.keySource && (m.keySource === 'restia' ? ' · 1 crédito' : ' · clave propia')}
                     </span>
                     <span className="font-mono font-bold">
                       {formatMxn(m.estimatedCostCents)}

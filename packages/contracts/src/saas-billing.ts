@@ -214,6 +214,8 @@ export interface SaasUsageSummary {
   periodLabel: string;
   aiRunsUsed: number;
   aiRunsQuota: number;
+  /** El plan permite seguir usando IA al pasar la cuota */
+  aiOverageAllowed: boolean;
   whatsappMessagesUsed: number;
   whatsappMessagesQuota: number;
   cfdiStampsUsed: number;

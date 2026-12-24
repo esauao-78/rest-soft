@@ -6,6 +6,7 @@ import { PortfolioService } from './accounting/portfolio.service';
 import { V2ModulesService } from './v2/v2-modules.service';
 import { FixedAssetsService } from './accounting/fixed-assets.service';
 import { AccountingSuiteV3Service } from './accounting/accounting-suite-v3.service';
+import { AiProviderService } from './ai/ai-provider.service';
 import { AiWhatsappService } from './ai/ai-whatsapp.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
@@ -55,6 +56,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     FinanceService,
     CrmService,
     CommerceService,
+    AiProviderService,
     AiWhatsappService,
     PaymentsCfdiService,
     SaasBillingService,
