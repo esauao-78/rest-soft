@@ -2091,6 +2091,7 @@ export const apiClient = {
   getPaymentsCfdiOverview(branchId: string) {
     return apiFetch<{
       requestId: string;
+      paymentSimulatorEnabled?: boolean;
       merchantConfig: MerchantPaymentConfig;
       intents: MercadoPagoIntentRecord[];
       webhookLogs: MercadoPagoWebhookLog[];

@@ -67,6 +67,7 @@ export default function PagosCfdiPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [merchantConfig, setMerchantConfig] = useState<MerchantPaymentConfig | null>(null);
+  const [simulatorEnabled, setSimulatorEnabled] = useState(false);
   const [intents, setIntents] = useState<MercadoPagoIntentRecord[]>([]);
   const [webhookLogs, setWebhookLogs] = useState<MercadoPagoWebhookLog[]>([]);
   const [reconciliation, setReconciliation] =
@@ -120,6 +121,7 @@ export default function PagosCfdiPage() {
   const loadData = useCallback(async (targetBranchId: string) => {
     const res = await apiClient.getPaymentsCfdiOverview(targetBranchId);
     setMerchantConfig(res.merchantConfig);
+    setSimulatorEnabled(res.paymentSimulatorEnabled === true);
     setIntents(res.intents);
     setWebhookLogs(res.webhookLogs);
     setReconciliation(res.reconciliation);
@@ -870,11 +872,13 @@ export default function PagosCfdiPage() {
             {/* Intenciones de pago y simulador de webhooks */}
             <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">
               <h2 className="text-base font-bold">
-                Intenciones de pago y simulador de webhooks firmados
+                {simulatorEnabled
+                  ? 'Intenciones de pago y simulador de webhooks firmados'
+                  : 'Intenciones de pago'}
               </h2>
               {intents.length === 0 ? (
                 <p className="mt-2 text-sm text-[#48606A]">
-                  Aún no hay enlaces o QR generados. Selecciona un pedido arriba para crear uno y probar los escenarios de webhook.
+                  Aún no hay enlaces o QR generados. Selecciona un pedido arriba para crear uno.
                 </p>
               ) : (
                 <div className="mt-3 space-y-3">
@@ -918,62 +922,66 @@ export default function PagosCfdiPage() {
                       </div>
 
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleBrowserReturn(intent.id)}
-                          disabled={busy}
-                          className="min-h-[38px] rounded-lg border border-[#DFE5E8] bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50"
-                        >
-                          1. Retorno navegador (NO liquida)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleSimulateWebhook(intent, 'pending')}
-                          disabled={busy}
-                          className="min-h-[38px] rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900"
-                        >
-                          2. Webhook Pendiente
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleSimulateWebhook(intent, 'wrong_amount')}
-                          disabled={busy}
-                          className="min-h-[38px] rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-900"
-                        >
-                          3. Webhook Importe Distinto
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleSimulateWebhook(intent, 'approved')}
-                          disabled={busy}
-                          className="min-h-[38px] rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white"
-                        >
-                          4. Webhook Aprobado (Liquida Caja)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleSimulateWebhook(intent, 'duplicate')}
-                          disabled={busy}
-                          className="min-h-[38px] rounded-lg border border-[#DFE5E8] bg-white px-3 py-1.5 text-xs font-semibold"
-                        >
-                          5. Repetir Webhook
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleSimulateWebhook(intent, 'out_of_order')}
-                          disabled={busy}
-                          className="min-h-[38px] rounded-lg border border-[#DFE5E8] bg-white px-3 py-1.5 text-xs font-semibold"
-                        >
-                          6. Fuera de orden
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleSimulateWebhook(intent, 'chargeback')}
-                          disabled={busy}
-                          className="min-h-[38px] rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700"
-                        >
-                          Contracargo
-                        </button>
+                        {simulatorEnabled && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleBrowserReturn(intent.id)}
+                              disabled={busy}
+                              className="min-h-[38px] rounded-lg border border-[#DFE5E8] bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50"
+                            >
+                              1. Retorno navegador (NO liquida)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSimulateWebhook(intent, 'pending')}
+                              disabled={busy}
+                              className="min-h-[38px] rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900"
+                            >
+                              2. Webhook Pendiente
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSimulateWebhook(intent, 'wrong_amount')}
+                              disabled={busy}
+                              className="min-h-[38px] rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-900"
+                            >
+                              3. Webhook Importe Distinto
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSimulateWebhook(intent, 'approved')}
+                              disabled={busy}
+                              className="min-h-[38px] rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white"
+                            >
+                              4. Webhook Aprobado (Liquida Caja)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSimulateWebhook(intent, 'duplicate')}
+                              disabled={busy}
+                              className="min-h-[38px] rounded-lg border border-[#DFE5E8] bg-white px-3 py-1.5 text-xs font-semibold"
+                            >
+                              5. Repetir Webhook
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSimulateWebhook(intent, 'out_of_order')}
+                              disabled={busy}
+                              className="min-h-[38px] rounded-lg border border-[#DFE5E8] bg-white px-3 py-1.5 text-xs font-semibold"
+                            >
+                              6. Fuera de orden
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSimulateWebhook(intent, 'chargeback')}
+                              disabled={busy}
+                              className="min-h-[38px] rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700"
+                            >
+                              Contracargo
+                            </button>
+                          </>
+                        )}
                         {intent.status === 'approved' && (
                           <button
                             type="button"

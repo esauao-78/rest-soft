@@ -38,6 +38,7 @@ import {
   processKey,
   ticketSigningKeys,
 } from '../common/data-cipher';
+import { testShortcutsAllowed } from '../common/runtime-env';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface UpdateMerchantPaymentConfigInput {
@@ -375,6 +376,7 @@ export class PaymentsCfdiService {
   }
 
   getBranchOverview(session: SessionContext, branchId: string): {
+    paymentSimulatorEnabled: boolean;
     merchantConfig: MerchantPaymentConfig;
     intents: MercadoPagoIntentRecord[];
     webhookLogs: MercadoPagoWebhookLog[];
@@ -435,6 +437,7 @@ export class PaymentsCfdiService {
       });
 
     return {
+      paymentSimulatorEnabled: testShortcutsAllowed(),
       merchantConfig,
       intents,
       webhookLogs,
@@ -721,13 +724,19 @@ export class PaymentsCfdiService {
     };
   }
 
-  /** Helper sandbox para generar firma HMAC válida en pruebas y simulador UI */
+  /** Firma avisos de cobro simulados. Cerrado en producción: liquidaría cuentas sin dinero real. */
   signSandboxWebhook(
     session: SessionContext,
     branchId: string,
     payload: MercadoPagoWebhookPayload,
   ): { signature: string } {
     this.assertBranchAccess(session, branchId);
+    if (!testShortcutsAllowed()) {
+      throw new ForbiddenException({
+        code: 'PAYMENT_SIMULATOR_DISABLED',
+        message: 'El simulador de cobros solo está disponible en pruebas locales.',
+      });
+    }
     return { signature: this.computeWebhookSignature(branchId, payload) };
   }
 

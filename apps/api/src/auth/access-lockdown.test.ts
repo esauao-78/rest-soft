@@ -114,4 +114,28 @@ describe('Cierre de accesos sin contraseña', () => {
       },
     );
   });
+
+  it.each(DEPLOYED_ENVS)('no firma cobros simulados con %s', async (_label, env) => {
+    const base = '/api/v1/branches/branch-brisa-centro/payments-cfdi';
+    const local = { AUTH_TOKEN_SECRET: crypto.randomBytes(32).toString('hex') };
+    await withApp(local, async (api) => {
+      const login = await api.post('/api/v1/auth/login').send({ email: EMAIL }).expect(201);
+      const auth = `Bearer ${login.body.token}`;
+      const sign = () =>
+        api
+          .post(`${base}/mercadopago/sign-sandbox-webhook`)
+          .set('Authorization', auth)
+          .send({ eventId: 'evt-1' });
+      const overview = () => api.get(base).set('Authorization', auth).expect(200);
+
+      expect((await sign().expect(201)).body.signature).toBeTruthy();
+      expect((await overview()).body.paymentSimulatorEnabled).toBe(true);
+
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      const blocked = await sign().expect(403);
+      expect(blocked.body.signature).toBeUndefined();
+      expect(blocked.body.message).toContain('simulador de cobros');
+      expect((await overview()).body.paymentSimulatorEnabled).toBe(false);
+    });
+  });
 });
