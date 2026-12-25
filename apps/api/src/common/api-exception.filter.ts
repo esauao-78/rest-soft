@@ -54,6 +54,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
       );
     }
 
+    // El proxy de EasyPanel cambia todo 502 por su propia página, sin CORS: el navegador
+    // lo reporta como falta de conexión y el usuario nunca lee el motivo
+    if (status === HttpStatus.BAD_GATEWAY) status = HttpStatus.SERVICE_UNAVAILABLE;
+
     const body: ApiErrorBody = {
       code,
       message: scrubPii(message),

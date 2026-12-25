@@ -25,6 +25,7 @@ describe('Suscripciones con Mercado Pago', () => {
   let created: Json[];
   let updates: Array<{ id: string; body: Json }>;
   let offline: boolean;
+  let rejection: string | null;
 
   const post = (path: string, body: object = {}, token = owner) =>
     api
@@ -86,6 +87,7 @@ describe('Suscripciones con Mercado Pago', () => {
     created = [];
     updates = [];
     offline = false;
+    rejection = null;
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
       if (offline) throw new TypeError('sin red');
@@ -97,6 +99,7 @@ describe('Suscripciones con Mercado Pago', () => {
         return id === 'search' ? ok({ results: Object.values(charges) }) : ok(charges[id!]);
       }
       const body = init.body ? (JSON.parse(String(init.body)) as Json) : {};
+      if (rejection) return ok({ message: rejection, status: 400 }, 400);
       if (init.method === 'POST') {
         created.push(body);
         const newId = `pre${created.length}`;
@@ -387,5 +390,17 @@ describe('Suscripciones con Mercado Pago', () => {
       homeRoute: '/operacion/equipos',
       allowedActions: [],
     });
+  });
+
+  it('explica por qué Mercado Pago rechazó el pago, sin responder 502', async () => {
+    await enable();
+    // El proxy del servidor oculta los 502 y el navegador los muestra como falta de conexión
+    rejection = 'Cannot pay an amount lower than $ 10.00';
+    const low = await post('/saas/mercadopago/checkout', plan).expect(503);
+    expect(low.body.message).toBe('Mercado Pago no permite cobros menores a $10.00.');
+    rejection = 'Both payer and collector must be real or test users';
+    const mixed = await post('/saas/mercadopago/checkout', plan).expect(503);
+    expect(mixed.body.message).toContain('Una cuenta es de prueba y la otra es real');
+    expect(sub().mercadoPago).toBeFalsy();
   });
 });

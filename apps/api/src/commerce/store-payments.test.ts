@@ -320,7 +320,7 @@ describe('Pago con Mercado Pago en la tienda del restaurante', () => {
     db().productsByOrg[ORG]!.find((p) => p.id === 'prod-california')!.available = false;
     charge('72', second.reference, second.amount);
     refuseRefunds = true;
-    await notify(second.reference, '72').expect(502);
+    await notify(second.reference, '72').expect(503);
     expect(record(second.reference).status).toBe('refund_due');
     refuseRefunds = false;
     await service().sweep();
@@ -383,7 +383,7 @@ describe('Pago con Mercado Pago en la tienda del restaurante', () => {
     expect(Date.parse(conn.expiresAt)).toBeGreaterThan(Date.now() + 170 * DAY);
 
     sellerTokens.clear();
-    await pay().expect(502);
+    await pay().expect(503);
     expect(conn.needsReconnect).toBe(true);
     expect((await api.get(STORE)).body.paymentMethods.mercadoPagoEnabled).toBe(false);
     await connect();

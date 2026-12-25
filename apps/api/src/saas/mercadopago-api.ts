@@ -1,5 +1,6 @@
 import { BadGatewayException, ServiceUnavailableException } from '@nestjs/common';
 import * as crypto from 'node:crypto';
+import { scrubPii } from '@mesa-norte/contracts';
 
 const API = 'https://api.mercadopago.com';
 /** Mercado Pago espera la respuesta de un aviso 22 segundos */
@@ -56,6 +57,22 @@ export class MercadoPagoRejected extends BadGatewayException {
   }
 }
 
+/** Traduce los rechazos conocidos; el resto conserva un mensaje general */
+function rejectionMessage(detail: string): string {
+  const minimum = /amount lower than\s*\$?\s*([\d.,]*\d)/i.exec(detail)?.[1];
+  if (minimum) return `Mercado Pago no permite cobros menores a $${minimum}.`;
+  if (/lower than|minimum amount/i.test(detail)) {
+    return 'El importe es menor al mínimo que permite Mercado Pago.';
+  }
+  if (/real or test users/i.test(detail)) {
+    return 'Una cuenta es de prueba y la otra es real. Quien cobra y quien paga deben ser del mismo tipo.';
+  }
+  if (/cannot be the same|same user/i.test(detail)) {
+    return 'No puedes pagarte a ti mismo. Usa el correo de otra cuenta de Mercado Pago.';
+  }
+  return 'Mercado Pago rechazó los datos. Revisa el correo de la cuenta y el importe.';
+}
+
 async function call<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -72,8 +89,12 @@ async function call<T>(token: string, path: string, init: RequestInit = {}): Pro
     throw new ServiceUnavailableException('Mercado Pago no respondió. Intenta de nuevo.');
   }
   if (response.ok) return (await response.json()) as T;
-  // Solo el estado: la respuesta puede repetir el correo del cliente
-  console.warn(`[mercadopago] ${init.method ?? 'GET'} ${path.split(/[/?]/)[1]}: ${response.status}`);
+  const failure = (await response.json().catch(() => null)) as { message?: unknown } | null;
+  const detail = typeof failure?.message === 'string' ? failure.message.slice(0, 200) : '';
+  // La respuesta puede repetir el correo del cliente
+  console.warn(
+    `[mercadopago] ${init.method ?? 'GET'} ${path.split(/[/?]/)[1]}: ${response.status} ${scrubPii(detail)}`,
+  );
   if (response.status === 401 || response.status === 403) {
     throw new MercadoPagoRejected(
       'Mercado Pago rechazó las credenciales de Restia.',
@@ -81,10 +102,7 @@ async function call<T>(token: string, path: string, init: RequestInit = {}): Pro
     );
   }
   if (response.status === 400) {
-    throw new MercadoPagoRejected(
-      'Mercado Pago rechazó los datos. Revisa el correo de la cuenta y el importe del plan.',
-      400,
-    );
+    throw new MercadoPagoRejected(rejectionMessage(detail), 400);
   }
   if (response.status === 404) {
     throw new MercadoPagoRejected('Mercado Pago no encontró lo solicitado.', 404);
