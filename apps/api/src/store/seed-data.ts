@@ -130,6 +130,12 @@ import type {
   SaasBillingEvent,
   PlatformSupportAccessGrant,
   StoreMercadoPagoConnection,
+  ExpenseCategoryRecord,
+  PaymentTerms,
+  ReceivableSettlement,
+  OtherTransactionRecord,
+  AccountReconciliation,
+  DiscountReasonRecord,
 } from '@mesa-norte/contracts';
 import type { StoreDesignState } from '../commerce/store-design.service';
 import type { StorePaymentRecord } from '../commerce/store-payment-record';
@@ -179,6 +185,14 @@ export interface PersistedTenantDatabase {
   expensesByBranch: Record<string, ExpenseRecord[]>;
   arApByBranch: Record<string, ReceivablePayableRecord[]>;
   bankMovementsByOrg: Record<string, BankMovementRecord[]>;
+  expenseCategoriesByOrg?: Record<string, ExpenseCategoryRecord[]>;
+  paymentTermsByOrg?: Record<string, PaymentTerms[]>;
+  receivableSettlementsByOrg?: Record<string, ReceivableSettlement[]>;
+  otherTransactionsByOrg?: Record<string, OtherTransactionRecord[]>;
+  accountReconciliationsByOrg?: Record<string, AccountReconciliation[]>;
+  discountReasonsByOrg?: Record<string, DiscountReasonRecord[]>;
+  /** Costo de receta de cada cuenta al momento de cobrarla */
+  orderCostsByOrg?: Record<string, Record<string, number>>;
   customersByOrg: Record<string, CustomerRecord[]>;
   loyaltyConfigByOrg: Record<string, LoyaltyProgramConfig>;
   loyaltyLedgerByOrg: Record<string, LoyaltyPointEntry[]>;

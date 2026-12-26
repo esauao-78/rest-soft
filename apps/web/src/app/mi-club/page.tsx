@@ -941,7 +941,7 @@ export default function MiClubAppPage() {
             <div className="space-y-3">
               <h2 className="text-base font-extrabold text-[#162A32]">Servicios y App Móvil</h2>
               <Link
-                href="/reservar"
+                href={`/reservar?slug=${encodeURIComponent(slug)}`}
                 className="flex items-center justify-between rounded-2xl border border-[#DFE5E8] bg-white p-4 text-sm font-bold"
               >
                 <span className="flex items-center gap-2.5">

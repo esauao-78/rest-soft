@@ -386,7 +386,7 @@ export default function TiendaPublicaPage() {
             Mi Club / QR Puntos
           </Link>
           <Link
-            href="/reservar"
+            href={`/reservar${storeSlug ? `?slug=${encodeURIComponent(storeSlug)}` : ''}`}
             className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#162A32] hover:opacity-90"
           >
             Reservar mesa

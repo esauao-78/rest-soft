@@ -31,6 +31,8 @@ import {
   type PersistedOrder,
   type SaleTicketView,
 } from '@mesa-norte/contracts';
+import { addBankMovement, findActiveAccount, localDate } from '../finance/bank-ledger';
+import { expenseCategories } from '../finance/operation-entries';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface OpenCashSessionInput {
@@ -42,6 +44,12 @@ export interface AddCashMovementInput {
   type: CashMovementType;
   amountCents: number;
   reason: string;
+  /** Cuenta a la que va un retiro o de la que viene un ingreso */
+  bankAccountId?: string | null;
+  /** Retiro para repartir propinas */
+  forTips?: boolean;
+  /** Categoría de un gasto de caja */
+  categoryId?: string | null;
 }
 
 export interface PaymentLineInput {
@@ -61,6 +69,8 @@ export interface PayOrderInput {
   payments: PaymentLineInput[];
   /** Descuento opcional previo al cobro */
   discountCents?: number;
+  /** Motivo elegido al dar el descuento */
+  discountReason?: string | null;
   appliedBenefit?: AppliedBenefit | null;
   /** Cliente opcional para acumular puntos automáticamente al cobrar */
   customerId?: string | null;
@@ -403,8 +413,18 @@ export class CashService {
       );
     }
 
+    const forTips = input.type === 'retiro' && Boolean(input.forTips);
+    const account =
+      input.bankAccountId && input.type !== 'gasto_caja' && !forTips
+        ? findActiveAccount(db, organizationId, input.bankAccountId)
+        : null;
+    const categoryId = input.type === 'gasto_caja' ? input.categoryId || null : null;
+    if (categoryId && !expenseCategories(db, organizationId).some((c) => c.id === categoryId)) {
+      throw new BadRequestException('Elige una categoría de gasto válida.');
+    }
+
     const movement: CashMovement = {
-      id: `cmov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `cmov-${crypto.randomUUID()}`,
       organizationId,
       branchId,
       cashSessionId: session.id,
@@ -413,9 +433,26 @@ export class CashService {
       reason,
       createdBy: actor.fullName,
       createdAt: new Date().toISOString(),
+      ...(account ? { bankAccountId: account.id } : {}),
+      ...(input.type === 'retiro' && input.forTips !== undefined ? { forTips } : {}),
+      ...(categoryId ? { categoryId } : {}),
     };
 
     session.movements.push(movement);
+    if (account) {
+      const { timezone } = db.branches.find((b) => b.id === branchId)!;
+      addBankMovement(db, account, {
+        branchId,
+        type: 'traspaso_interno',
+        amountCents: input.type === 'retiro' ? amountCents : -amountCents,
+        date: localDate(movement.createdAt, timezone),
+        reference: movement.id,
+        description: `${reason} · ${session.registerName}`,
+        createdBy: actor.fullName,
+        sourceType: 'movimiento_caja',
+        sourceId: movement.id,
+      });
+    }
     this.store.persistAndAudit({
       organizationId,
       branchId,
@@ -618,6 +655,10 @@ export class CashService {
 
         // Al cobrar, el descuento queda fijo en pesos para reportes, ticket y factura
         order.discountCents = discountCents;
+        if (discountCents === 0) order.discountReason = null;
+        else if (input.discountReason !== undefined) {
+          order.discountReason = input.discountReason?.trim().slice(0, 60) || null;
+        }
         order.appliedBenefit =
           priced.appliedBenefit && discountCents > 0
             ? {

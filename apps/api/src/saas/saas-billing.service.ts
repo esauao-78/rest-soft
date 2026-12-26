@@ -1711,6 +1711,13 @@ export class SaasBillingService {
     delete db.transfersByOrg[organizationId];
     delete db.bankAccountsByOrg[organizationId];
     delete db.bankMovementsByOrg[organizationId];
+    delete db.expenseCategoriesByOrg?.[organizationId];
+    delete db.paymentTermsByOrg?.[organizationId];
+    delete db.receivableSettlementsByOrg?.[organizationId];
+    delete db.otherTransactionsByOrg?.[organizationId];
+    delete db.accountReconciliationsByOrg?.[organizationId];
+    delete db.discountReasonsByOrg?.[organizationId];
+    delete db.orderCostsByOrg?.[organizationId];
     delete db.customersByOrg[organizationId];
     delete db.loyaltyConfigByOrg[organizationId];
     delete db.loyaltyLedgerByOrg[organizationId];

@@ -30,6 +30,24 @@ export interface CashMovement {
   reason: string;
   createdBy: string;
   createdAt: string;
+  /** Cuenta a la que va un retiro o de la que viene un ingreso */
+  bankAccountId?: string | null;
+  /** Retiro para repartir propinas al personal */
+  forTips?: boolean;
+  /** Categoría de un gasto de caja */
+  categoryId?: string | null;
+  /** Gasto capturado en Gastos que se pagó con esta caja */
+  expenseId?: string;
+}
+
+/** Revisión de un turno cerrado por quien administra el dinero */
+export interface CashSessionReconciliation {
+  cashCents: number;
+  depositCents: number;
+  depositAccountId: string | null;
+  note: string | null;
+  reconciledBy: string;
+  reconciledAt: string;
 }
 
 export interface OrderPaymentEntry {
@@ -125,6 +143,7 @@ export interface CashSession {
   closeNote: string | null;
   movements: CashMovement[];
   postCloseAdjustments: CashPostCloseAdjustment[];
+  reconciliation?: CashSessionReconciliation | null;
 }
 
 export interface CashSessionView extends CashSession {

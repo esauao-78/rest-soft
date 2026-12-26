@@ -1,12 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarClock, CheckCircle2, AlertCircle, UtensilsCrossed } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
+import { dayLabel, todayIso } from '@/lib/suite';
 
 export default function PortalReservarPublicoPage() {
-  const [dateLocal, setDateLocal] = useState('2026-12-25');
+  const [portal, setPortal] = useState<{
+    branchId: string;
+    branchName: string;
+    businessName: string;
+  } | null>(null);
+  const [slug, setSlug] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [dateLocal, setDateLocal] = useState('');
   const [timeLocal, setTimeLocal] = useState('19:30');
   const [partySize, setPartySize] = useState('2');
   const [customerName, setCustomerName] = useState('');
@@ -16,12 +24,32 @@ export default function PortalReservarPublicoPage() {
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
 
+  useEffect(() => {
+    setDateLocal(todayIso());
+    const params = new URLSearchParams(window.location.search);
+    const storeSlug = params.get('slug')?.trim() ?? '';
+    setSlug(storeSlug);
+    const ref = params.get('sucursal')?.trim() || storeSlug;
+    if (!ref) {
+      setError('Este enlace está incompleto. Pide al restaurante su enlace de reservas.');
+      return;
+    }
+    apiClient
+      .getPublicReservationPortal(ref)
+      .then(setPortal)
+      .catch((err: unknown) =>
+        setError(err instanceof Error ? err.message : 'No se pudo abrir el portal de reservas.'),
+      );
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!portal) return;
+    setBusy(true);
     setError(null);
     setConfirmation(null);
     try {
-      const res = await apiClient.createPublicReservation('branch-brisa-centro', {
+      const res = await apiClient.createPublicReservation(portal.branchId, {
         dateLocal,
         timeLocal,
         partySize: Number.parseInt(partySize, 10) || 2,
@@ -31,13 +59,19 @@ export default function PortalReservarPublicoPage() {
         allowWaitlist,
       });
       setConfirmation(
-        `¡Reserva registrada (${res.reservation.status}) para ${res.reservation.customerName} el ${res.reservation.dateLocal} a las ${res.reservation.timeLocal}${res.reservation.tableNumber ? ` · Mesa #${res.reservation.tableNumber}` : ' · Lista de espera'}!`,
+        `${
+          res.reservation.tableNumber
+            ? `Reserva confirmada en la mesa ${res.reservation.tableNumber}`
+            : 'Quedaste en lista de espera'
+        }, ${res.reservation.customerName}: ${dayLabel(res.reservation.dateLocal)} a las ${res.reservation.timeLocal}.`,
       );
       setCustomerName('');
       setCustomerPhone('');
       setNotes('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar la reserva.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -48,7 +82,7 @@ export default function PortalReservarPublicoPage() {
           <div className="flex items-center gap-2">
             <UtensilsCrossed className="h-5 w-5" aria-hidden="true" />
             <span className="text-xs font-bold uppercase tracking-wider text-white/80">
-              Restia · Reservaciones en línea
+              {portal ? `${portal.businessName} · ${portal.branchName}` : 'Reservaciones en línea'}
             </span>
           </div>
           <h1 className="mt-2 text-2xl font-extrabold">Reserva tu mesa en línea</h1>
@@ -86,6 +120,7 @@ export default function PortalReservarPublicoPage() {
               <input
                 type="date"
                 required
+                min={todayIso()}
                 value={dateLocal}
                 onChange={(e) => setDateLocal(e.target.value)}
                 className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
@@ -108,7 +143,7 @@ export default function PortalReservarPublicoPage() {
             <input
               type="number"
               min={1}
-              max={12}
+              max={30}
               value={partySize}
               onChange={(e) => setPartySize(e.target.value)}
               className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm font-bold"
@@ -160,14 +195,17 @@ export default function PortalReservarPublicoPage() {
 
           <button
             type="submit"
-            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#BD400D] text-sm font-extrabold text-white"
+            disabled={!portal || busy}
+            className="disabled:opacity-50 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#BD400D] text-sm font-extrabold text-white"
           >
             <CalendarClock className="h-4 w-4" aria-hidden="true" />
             <span>Confirmar reserva</span>
           </button>
 
           <div className="pt-2 text-center text-xs text-[#48606A]">
-            <Link href="/tienda" className="font-bold text-[#103D40] hover:underline">
+            <Link
+              href={slug ? `/tienda?slug=${encodeURIComponent(slug)}` : '/tienda'}
+              className="font-bold text-[#103D40] hover:underline">
               ¿Prefieres pedir a domicilio o recoger? Ir a la Tienda en línea →
             </Link>
           </div>

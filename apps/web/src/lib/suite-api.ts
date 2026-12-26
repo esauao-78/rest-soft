@@ -1,0 +1,253 @@
+import type {
+  AccountReconciliation,
+  AccountingSyncResult,
+  BankAccountRecord,
+  CashFlowFrequency,
+  CashFlowResponse,
+  CashMovementType,
+  DiscountReasonRecord,
+  ExpenseCategoryRecord,
+  ExpensePaymentInput,
+  ExpensesResponse,
+  MonthlyStatement,
+  OtherTransactionCategory,
+  OtherTransactionRecord,
+  PaymentTerms,
+  ReceivablesResponse,
+  ReconcileSessionInput,
+  ReconciliationDetail,
+  ReservationRecord,
+  SalesHistoryResponse,
+  SaveExpenseInput,
+  StatementCostMode,
+} from '@mesa-norte/contracts';
+import { apiFetch } from './api-client';
+
+const path = (branchId: string, rest: string) => `/branches/${encodeURIComponent(branchId)}${rest}`;
+const id = encodeURIComponent;
+const query = (params: Record<string, string | undefined>) =>
+  new URLSearchParams(
+    Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1])),
+  ).toString();
+const send = <T = unknown>(
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  branchId: string,
+  rest: string,
+  body?: object,
+) =>
+  apiFetch<T>(path(branchId, rest), {
+    method,
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+
+export interface AccountsResponse {
+  today: string;
+  accounts: BankAccountRecord[];
+  drawers: Array<{ id: string; name: string; balanceCents: number }>;
+}
+
+export interface ReservationInput {
+  dateLocal: string;
+  timeLocal: string;
+  durationMinutes?: number;
+  partySize: number;
+  areaId?: string;
+  tableId?: string | null;
+  customerName: string;
+  customerPhone?: string;
+  notes?: string;
+  allowWaitlist?: boolean;
+}
+
+/** Ventas, gastos, finanzas y reservas */
+export const suiteApi = {
+  // Ventas y cajas
+  salesHistory: (branchId: string, from: string, to: string) =>
+    apiFetch<SalesHistoryResponse>(path(branchId, `/cash/history?${query({ from, to })}`)),
+  addMovement: (
+    branchId: string,
+    sessionId: string,
+    body: {
+      type: CashMovementType;
+      amountCents: number;
+      reason: string;
+      bankAccountId?: string | null;
+      forTips?: boolean;
+      categoryId?: string | null;
+    },
+  ) => send('POST', branchId, `/cash/sessions/${id(sessionId)}/movements`, body),
+  reconcileSession: (branchId: string, sessionId: string, body: ReconcileSessionInput) =>
+    send('POST', branchId, `/cash/sessions/${id(sessionId)}/reconciliation`, body),
+  undoReconcileSession: (branchId: string, sessionId: string) =>
+    send('DELETE', branchId, `/cash/sessions/${id(sessionId)}/reconciliation`),
+  discountReasons: (branchId: string) =>
+    apiFetch<{ discountReasons: DiscountReasonRecord[] }>(path(branchId, '/cash/discount-reasons')),
+  saveDiscountReason: (
+    branchId: string,
+    reasonId: string | null,
+    body: Partial<Pick<DiscountReasonRecord, 'name' | 'type' | 'value' | 'active'>>,
+  ) =>
+    reasonId
+      ? send('PATCH', branchId, `/cash/discount-reasons/${id(reasonId)}`, body)
+      : send('POST', branchId, '/cash/discount-reasons', body),
+
+  // Reservas
+  reservations: (branchId: string) =>
+    apiFetch<{ reservations: ReservationRecord[] }>(path(branchId, '/reservations')),
+  saveReservation: (branchId: string, reservationId: string | null, body: ReservationInput) =>
+    send<{ reservation: ReservationRecord }>(
+      reservationId ? 'PATCH' : 'POST',
+      branchId,
+      reservationId ? `/reservations/${id(reservationId)}` : '/reservations',
+      body,
+    ),
+
+  // Gastos
+  expenses: (branchId: string) => apiFetch<ExpensesResponse>(path(branchId, '/expenses')),
+  saveExpense: (branchId: string, expenseId: string | null, body: SaveExpenseInput) =>
+    expenseId
+      ? send('PATCH', branchId, `/expenses/${id(expenseId)}`, body)
+      : send('POST', branchId, '/expenses', body),
+  payExpense: (branchId: string, expenseId: string, body: ExpensePaymentInput) =>
+    send('POST', branchId, `/expenses/${id(expenseId)}/pay`, body),
+  payPayable: (
+    branchId: string,
+    payableId: string,
+    body: { bankAccountId: string; paidOn: string },
+  ) => send('POST', branchId, `/expenses/payables/${id(payableId)}/pay`, body),
+  deleteExpense: (branchId: string, expenseId: string) =>
+    send('DELETE', branchId, `/expenses/${id(expenseId)}`),
+  importExpenses: (branchId: string, csvText: string, bankAccountId: string | null) =>
+    send<{ imported: number; duplicates: number; errors: string[] }>(
+      'POST',
+      branchId,
+      '/expenses/import',
+      { csvText, bankAccountId },
+    ),
+  saveCategory: (
+    branchId: string,
+    categoryId: string | null,
+    body: Partial<Pick<ExpenseCategoryRecord, 'name' | 'parentId' | 'group' | 'active'>>,
+  ) =>
+    categoryId
+      ? send('PATCH', branchId, `/expenses/categories/${id(categoryId)}`, body)
+      : send('POST', branchId, '/expenses/categories', body),
+
+  // Finanzas
+  accounts: (branchId: string) => apiFetch<AccountsResponse>(path(branchId, '/finance/accounts')),
+  saveAccount: (
+    branchId: string,
+    accountId: string | null,
+    body: Partial<Pick<BankAccountRecord, 'name' | 'bankName' | 'last4' | 'kind' | 'active'>> & {
+      openingBalanceCents?: number;
+    },
+  ) =>
+    accountId
+      ? send('PATCH', branchId, `/finance/accounts/${id(accountId)}`, body)
+      : send('POST', branchId, '/finance/accounts', body),
+  transfer: (
+    branchId: string,
+    body: {
+      fromAccountId: string;
+      toAccountId: string;
+      amountCents: number;
+      date: string;
+      description?: string;
+    },
+  ) => send('POST', branchId, '/finance/account-transfers', body),
+  receivables: (branchId: string) =>
+    apiFetch<ReceivablesResponse>(path(branchId, '/finance/receivables')),
+  settleReceivables: (
+    branchId: string,
+    body: { ids: string[]; bankAccountId: string; date: string; depositCents?: number },
+  ) => send('POST', branchId, '/finance/receivables/settlements', body),
+  undoSettlement: (branchId: string, settlementId: string) =>
+    send('DELETE', branchId, `/finance/receivables/settlements/${id(settlementId)}`),
+  saveTerms: (branchId: string, terms: PaymentTerms[]) =>
+    send('PUT', branchId, '/finance/payment-terms', { terms }),
+  statement: (
+    branchId: string,
+    options: {
+      end: string;
+      months: number;
+      cost: StatementCostMode;
+      tips: boolean;
+      scope: 'sucursal' | 'empresa';
+    },
+  ) =>
+    apiFetch<MonthlyStatement>(
+      path(
+        branchId,
+        `/finance/statement?${query({
+          end: options.end,
+          months: String(options.months),
+          cost: options.cost,
+          tips: options.tips ? '1' : undefined,
+          scope: options.scope,
+        })}`,
+      ),
+    ),
+  cashFlow: (
+    branchId: string,
+    options: {
+      mode: 'realizado' | 'previsto';
+      from: string;
+      to: string;
+      frequency: CashFlowFrequency;
+      account?: string;
+    },
+  ) => apiFetch<CashFlowResponse>(path(branchId, `/finance/cash-flow?${query({ ...options })}`)),
+  otherTransactions: (branchId: string) =>
+    apiFetch<{ transactions: OtherTransactionRecord[] }>(
+      path(branchId, '/finance/other-transactions'),
+    ),
+  createOtherTransaction: (
+    branchId: string,
+    body: {
+      date: string;
+      category: OtherTransactionCategory;
+      description: string;
+      bankAccountId: string;
+      amountCents: number;
+    },
+  ) => send('POST', branchId, '/finance/other-transactions', body),
+  deleteOtherTransaction: (branchId: string, transactionId: string) =>
+    send('DELETE', branchId, `/finance/other-transactions/${id(transactionId)}`),
+  reconciliations: (branchId: string) =>
+    apiFetch<{ reconciliations: AccountReconciliation[] }>(
+      path(branchId, '/finance/reconciliations'),
+    ),
+  createReconciliation: (
+    branchId: string,
+    body: { bankAccountId: string; from: string; to: string; statementBalanceCents: number },
+  ) =>
+    send<{ reconciliation: AccountReconciliation }>(
+      'POST',
+      branchId,
+      '/finance/reconciliations',
+      body,
+    ),
+  reconciliation: (branchId: string, reconciliationId: string) =>
+    apiFetch<ReconciliationDetail>(
+      path(branchId, `/finance/reconciliations/${id(reconciliationId)}`),
+    ),
+  updateReconciliation: (
+    branchId: string,
+    reconciliationId: string,
+    body: {
+      checkedMovementIds?: string[];
+      statementBalanceCents?: number;
+      status?: AccountReconciliation['status'];
+    },
+  ) =>
+    send<ReconciliationDetail>(
+      'PATCH',
+      branchId,
+      `/finance/reconciliations/${id(reconciliationId)}`,
+      body,
+    ),
+  deleteReconciliation: (branchId: string, reconciliationId: string) =>
+    send('DELETE', branchId, `/finance/reconciliations/${id(reconciliationId)}`),
+  syncAccounting: (branchId: string) =>
+    send<AccountingSyncResult>('POST', branchId, '/finance/accounting-sync'),
+};

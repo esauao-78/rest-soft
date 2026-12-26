@@ -9,10 +9,10 @@ import * as crypto from 'node:crypto';
 import {
   ORDER_CHANNEL_LABELS,
   buildSafeCsv,
-  calculatePersistedOrderTotalCents,
   computeIncomeStatement,
   formatMxn,
   getIngredientAvailableBaseQty,
+  isIsoDate,
   sanitizeSpreadsheetCell,
   type BankAccountRecord,
   type BankMovementRecord,
@@ -26,6 +26,7 @@ import {
   type RecurrencePeriod,
 } from '@mesa-norte/contracts';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { addBankMovement, findActiveAccount } from './bank-ledger';
 
 export interface CreateExpenseInput {
   category: ExpenseCategory;
@@ -54,6 +55,7 @@ export interface InternalTransferInput {
   amountCents: number;
   reference?: string;
   description?: string;
+  date?: string;
 }
 
 export interface ImportBankStatementInput {
@@ -226,9 +228,18 @@ export class FinanceService {
     const productMap = new Map<string, { quantity: number; salesCents: number }>();
     const tableMap = new Map<string, { ordersCount: number; salesCents: number }>();
     let discountsTotalCents = 0;
+    // Lo cobrado menos lo devuelto: así cada reporte suma lo mismo que las ventas
+    const paidByOrder = new Map<string, number>();
+    for (const p of payments) {
+      paidByOrder.set(p.orderId, (paidByOrder.get(p.orderId) ?? 0) + p.amountAppliedCents);
+    }
+    for (const r of refunds) {
+      paidByOrder.set(r.orderId, (paidByOrder.get(r.orderId) ?? 0) - r.amountCents);
+    }
+    const soldOrders = orders.filter((o) => (paidByOrder.get(o.id) ?? 0) > 0);
 
-    for (const order of orders) {
-      const total = calculatePersistedOrderTotalCents(order);
+    for (const order of soldOrders) {
+      const total = paidByOrder.get(order.id) ?? 0;
       discountsTotalCents += order.discountCents;
 
       const chLabel = ORDER_CHANNEL_LABELS[order.channel];
@@ -278,10 +289,13 @@ export class FinanceService {
 
     const orgBranches = db.branches.filter((b) => b.organizationId === organizationId);
     const byBranch = orgBranches.map((b) => {
-      const bPays = (db.paymentsByBranch[b.id] ?? []).reduce(
-        (acc, p) => acc + p.amountAppliedCents,
-        0,
-      );
+      const bPays =
+        (db.paymentsByBranch[b.id] ?? [])
+          .filter((p) => isWithinPeriod(p.createdAt))
+          .reduce((acc, p) => acc + p.amountAppliedCents, 0) -
+        (db.refundsByBranch[b.id] ?? [])
+          .filter((r) => isWithinPeriod(r.createdAt))
+          .reduce((acc, r) => acc + r.amountCents, 0);
       return { branchId: b.id, branchName: b.name, salesCents: bPays };
     });
 
@@ -333,11 +347,11 @@ export class FinanceService {
     // Mapa de calor visual de mesas
     const floor = db.floorsByBranch[branchId];
     const tableOrderStats = new Map<number, { ordersCount: number; salesCents: number }>();
-    for (const order of orders) {
+    for (const order of soldOrders) {
       if (order.tableNumber === null) continue;
       const cur = tableOrderStats.get(order.tableNumber) ?? { ordersCount: 0, salesCents: 0 };
       cur.ordersCount += 1;
-      cur.salesCents += calculatePersistedOrderTotalCents(order);
+      cur.salesCents += paidByOrder.get(order.id) ?? 0;
       tableOrderStats.set(order.tableNumber, cur);
     }
     const floorTables = floor?.tables ?? [];
@@ -533,6 +547,8 @@ export class FinanceService {
     branchId: string,
     recordId: string,
     actor: { userId: string; fullName: string },
+    /** Sin cuenta se usa la primera de la empresa */
+    payment: { bankAccountId?: string | null; paidOn?: string } = {},
   ): { record: ReceivablePayableRecord } {
     const db = this.store.getRawDatabase();
     const list = db.arApByBranch[branchId] ?? [];
@@ -544,6 +560,12 @@ export class FinanceService {
     }
     if (record.status === 'liquidado') {
       return { record };
+    }
+    const account = payment.bankAccountId
+      ? findActiveAccount(db, organizationId, payment.bankAccountId)
+      : (db.bankAccountsByOrg[organizationId] ?? [])[0];
+    if (payment.paidOn && !isIsoDate(payment.paidOn)) {
+      throw new BadRequestException('La fecha de pago no es válida.');
     }
 
     const remainingCents = Math.max(0, record.amountCents - record.settledCents);
@@ -573,31 +595,18 @@ export class FinanceService {
       }
     }
 
-    // Reflejar movimiento en la cuenta bancaria principal si existe
-    const defaultBank = (db.bankAccountsByOrg[organizationId] ?? [])[0];
-    if (defaultBank && remainingCents > 0) {
-      const signed = record.kind === 'por_cobrar' ? remainingCents : -remainingCents;
-      defaultBank.balanceCents += signed;
-      defaultBank.updatedAt = now;
-      db.bankMovementsByOrg[organizationId] = [
-        {
-          id: `bmov-arap-${Date.now().toString(36)}`,
-          organizationId,
-          branchId,
-          bankAccountId: defaultBank.id,
-          bankAccountName: defaultBank.name,
-          type: record.kind === 'por_cobrar' ? 'venta_liquidacion' : 'gasto',
-          amountCents: signed,
-          date: now.slice(0, 10),
-          reference: record.id,
-          description: `Liquidación ${record.kind === 'por_cobrar' ? 'CxC' : 'CxP'} · ${record.counterparty} (${record.description})`,
-          reconciled: true,
-          externalHash: null,
-          createdBy: actor.fullName,
-          createdAt: now,
-        },
-        ...(db.bankMovementsByOrg[organizationId] ?? []),
-      ];
+    if (account && remainingCents > 0) {
+      addBankMovement(db, account, {
+        branchId,
+        type: record.kind === 'por_cobrar' ? 'venta_liquidacion' : 'gasto',
+        amountCents: record.kind === 'por_cobrar' ? remainingCents : -remainingCents,
+        date: payment.paidOn ?? now.slice(0, 10),
+        reference: record.id,
+        description: `Liquidación ${record.kind === 'por_cobrar' ? 'CxC' : 'CxP'} · ${record.counterparty} (${record.description})`,
+        createdBy: actor.fullName,
+        sourceType: 'por_cobrar_pagar',
+        sourceId: record.id,
+      });
     }
 
     this.store.persistAndAudit({
@@ -636,55 +645,25 @@ export class FinanceService {
       throw new ConflictException('Saldo insuficiente en la cuenta origen.');
     }
 
-    const now = new Date().toISOString();
-    const date = now.slice(0, 10);
-    const ref = (input.reference ?? '').trim() || `TRASP-${Date.now().toString(36)}`;
-    const desc =
-      (input.description ?? '').trim() || `Traspaso interno ${from.name} -> ${to.name}`;
-
-    from.balanceCents -= amountCents;
-    to.balanceCents += amountCents;
-    from.updatedAt = now;
-    to.updatedAt = now;
-
-    const outMov: BankMovementRecord = {
-      id: `bmov-${Date.now().toString(36)}-out`,
-      organizationId,
+    if (from.active === false || to.active === false) {
+      throw new ConflictException('Una de las cuentas está inactiva.');
+    }
+    if (input.date && !isIsoDate(input.date)) {
+      throw new BadRequestException('La fecha del traspaso no es válida.');
+    }
+    const transferId = `trasp-${crypto.randomUUID()}`;
+    const movement = {
       branchId,
-      bankAccountId: from.id,
-      bankAccountName: from.name,
-      type: 'traspaso_interno',
-      amountCents: -amountCents,
-      date,
-      reference: ref,
-      description: desc,
-      reconciled: true,
-      externalHash: null,
+      type: 'traspaso_interno' as const,
+      date: input.date ?? new Date().toISOString().slice(0, 10),
+      reference: (input.reference ?? '').trim() || 'TRASPASO',
+      description: (input.description ?? '').trim() || `Traspaso ${from.name} → ${to.name}`,
       createdBy: actor.fullName,
-      createdAt: now,
+      sourceType: 'traspaso' as const,
+      sourceId: transferId,
     };
-    const inMov: BankMovementRecord = {
-      id: `bmov-${Date.now().toString(36)}-in`,
-      organizationId,
-      branchId,
-      bankAccountId: to.id,
-      bankAccountName: to.name,
-      type: 'traspaso_interno',
-      amountCents,
-      date,
-      reference: ref,
-      description: desc,
-      reconciled: true,
-      externalHash: null,
-      createdBy: actor.fullName,
-      createdAt: now,
-    };
-
-    db.bankMovementsByOrg[organizationId] = [
-      inMov,
-      outMov,
-      ...(db.bankMovementsByOrg[organizationId] ?? []),
-    ];
+    addBankMovement(db, from, { ...movement, amountCents: -amountCents });
+    addBankMovement(db, to, { ...movement, amountCents });
 
     this.store.persistAndAudit({
       organizationId,

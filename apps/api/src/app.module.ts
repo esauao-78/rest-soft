@@ -10,14 +10,19 @@ import { AiProviderService } from './ai/ai-provider.service';
 import { AiWhatsappService } from './ai/ai-whatsapp.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
+import { SalesHistoryService } from './cash/sales-history.service';
 import { DeliveryLogisticsService } from './delivery/delivery-logistics.service';
 import { CommerceService } from './commerce/commerce.service';
 import { StoreDesignService } from './commerce/store-design.service';
 import { StorePaymentsService } from './commerce/store-payments.service';
 import { CostingService } from './costing/costing.service';
 import { ApiController } from './controllers/api.controller';
+import { FinanceController } from './controllers/finance.controller';
 import { CrmService } from './crm/crm.service';
 import { EquipmentService } from './equipment/equipment.service';
+import { ExpensesService } from './finance/expenses.service';
+import { FinanceReportsService } from './finance/finance-reports.service';
+import { TreasuryService } from './finance/treasury.service';
 import { FinanceService } from './finance/finance.service';
 import { AttendanceService } from './hr/attendance.service';
 import { HrIncidentsService } from './hr/hr-incidents.service';
@@ -42,7 +47,7 @@ import { TenantStoreService } from './store/tenant-store.service';
 import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
-  controllers: [ApiController],
+  controllers: [FinanceController, ApiController],
   providers: [
     { provide: APP_GUARD, useClass: SubscriptionGuard },
     TenantStoreService,
@@ -55,6 +60,10 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     PrintingService,
     InventoryService,
     FinanceService,
+    ExpensesService,
+    TreasuryService,
+    FinanceReportsService,
+    SalesHistoryService,
     CrmService,
     CommerceService,
     StorePaymentsService,

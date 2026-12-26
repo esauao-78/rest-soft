@@ -28,6 +28,7 @@ import {
   type CatalogProduct,
   type CustomerRecord,
   type DemoPromotion,
+  type DiscountReasonRecord,
   type LoyaltyProgramConfig,
   type PaymentMethod,
   type PersistedOrder,
@@ -48,6 +49,8 @@ export interface CheckoutSubmit {
   payments: CheckoutPayment[];
   /** Descuento agregado en caja, además del que ya traía la cuenta */
   extraDiscountCents: number;
+  /** Motivo o promoción del descuento */
+  discountReason: string | null;
   customerId: string | null;
   managerPin?: string;
 }
@@ -58,6 +61,8 @@ interface CheckoutPanelProps {
   balanceCents: number;
   promotions: DemoPromotion[];
   products: CatalogProduct[];
+  /** Descuentos configurados en Ventas */
+  discountReasons: DiscountReasonRecord[];
   customers: CustomerRecord[];
   loyaltyConfig: LoyaltyProgramConfig | null;
   canDiscount: boolean;
@@ -187,6 +192,7 @@ export function CheckoutPanel({
   balanceCents: baseBalanceCents,
   promotions,
   products,
+  discountReasons,
   customers,
   loyaltyConfig,
   canDiscount,
@@ -373,6 +379,7 @@ export function CheckoutPanel({
         onSubmit({
           payments: buildPayments(draft),
           extraDiscountCents,
+          discountReason: discountLabel || null,
           customerId: customerId || null,
           managerPin: needsPin ? pin.trim() : undefined,
         });
@@ -743,9 +750,34 @@ export function CheckoutPanel({
                 })}
               </div>
             )}
+            {discountReasons.length > 0 && (
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Motivo del descuento">
+                {discountReasons.map((reason) => {
+                  const active = discountLabel === reason.name;
+                  const cents =
+                    reason.type === 'porcentaje'
+                      ? Math.round((baseBalanceCents * reason.value) / 100)
+                      : reason.value;
+                  return (
+                    <Chip
+                      key={reason.id}
+                      active={active}
+                      onClick={() => {
+                        if (reason.type === 'libre') setDiscountLabel(active ? '' : reason.name);
+                        else setDiscount(active ? 0 : Math.min(cents, baseBalanceCents), reason.name);
+                      }}
+                    >
+                      {reason.name}
+                      {reason.type === 'porcentaje' && ` · ${reason.value}%`}
+                      {reason.type === 'monto' && ` · −${formatMxn(reason.value)}`}
+                    </Chip>
+                  );
+                })}
+              </div>
+            )}
             <label className="flex items-center justify-between gap-3 text-sm">
               <span>
-                Otro descuento
+                Importe del descuento
                 {!canDiscount && <span className="text-[#48606A]"> (pide PIN de gerente)</span>}
               </span>
               <input
@@ -757,7 +789,10 @@ export function CheckoutPanel({
                 value={discountMxn}
                 onChange={(e) => {
                   setDiscountMxn(e.target.value);
-                  setDiscountLabel('');
+                  // El motivo libre se conserva al escribir su importe
+                  if (!discountReasons.some((r) => r.type === 'libre' && r.name === discountLabel)) {
+                    setDiscountLabel('');
+                  }
                   clearPart();
                 }}
                 className={`${INPUT} !w-32 text-right tabular-nums`}

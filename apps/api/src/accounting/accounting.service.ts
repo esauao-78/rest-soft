@@ -19,6 +19,7 @@ import type {
   AccountingOperationEvent,
   AccountingOverviewResponse,
   AccountingPeriod,
+  AccountingSyncResult,
   AccountingRuleException,
   FinancialStatementLine,
   FinancialStatementsResponse,
@@ -34,6 +35,7 @@ import type {
   TrialBalanceResponse,
   TrialBalanceRow,
 } from '@mesa-norte/contracts';
+import type { OperationEntry } from '../finance/operation-entries';
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 
@@ -52,11 +54,15 @@ const RESTAURANT_CHART_TEMPLATE: ReadonlyArray<{
   // Activos
   { code: '101', name: 'Caja', parentCode: null, level: 1, type: 'activo', nature: 'deudora', isPostable: false, satGroupCode: '101' },
   { code: '101.01', name: 'Caja general y POS', parentCode: '101', level: 2, type: 'activo', nature: 'deudora', isPostable: true, satGroupCode: '101.01' },
+  { code: '101.02', name: 'Efectivo en caja fuerte', parentCode: '101', level: 2, type: 'activo', nature: 'deudora', isPostable: true, satGroupCode: '101.01' },
   { code: '102', name: 'Bancos', parentCode: null, level: 1, type: 'activo', nature: 'deudora', isPostable: false, satGroupCode: '102' },
   { code: '102.01', name: 'Bancos nacionales MXN', parentCode: '102', level: 2, type: 'activo', nature: 'deudora', isPostable: true, satGroupCode: '102.01' },
   { code: '105', name: 'Clientes y cuentas por liquidar', parentCode: null, level: 1, type: 'activo', nature: 'deudora', isPostable: false, satGroupCode: '105' },
   { code: '105.01', name: 'Clientes nacionales', parentCode: '105', level: 2, type: 'activo', nature: 'deudora', isPostable: true, satGroupCode: '105.01' },
   { code: '105.02', name: 'Terminales y delivery por liquidar', parentCode: '105', level: 2, type: 'activo', nature: 'deudora', isPostable: true, satGroupCode: '105.01' },
+  { code: '107', name: 'Deudores diversos', parentCode: null, level: 1, type: 'activo', nature: 'deudora', isPostable: false, satGroupCode: '107' },
+  { code: '107.01', name: 'Fondos y retiros de caja por comprobar', parentCode: '107', level: 2, type: 'activo', nature: 'deudora', isPostable: true, satGroupCode: '107.05' },
+  { code: '107.02', name: 'Socios y accionistas', parentCode: '107', level: 2, type: 'activo', nature: 'deudora', isPostable: true, satGroupCode: '107.02' },
   { code: '115', name: 'Inventarios', parentCode: null, level: 1, type: 'activo', nature: 'deudora', isPostable: false, satGroupCode: '115' },
   { code: '115.01', name: 'Inventario de alimentos', parentCode: '115', level: 2, type: 'activo', nature: 'deudora', isPostable: true, satGroupCode: '115.01' },
   { code: '115.02', name: 'Inventario de bebidas', parentCode: '115', level: 2, type: 'activo', nature: 'deudora', isPostable: true, satGroupCode: '115.01' },
@@ -69,10 +75,13 @@ const RESTAURANT_CHART_TEMPLATE: ReadonlyArray<{
   // Pasivos
   { code: '201', name: 'Proveedores', parentCode: null, level: 1, type: 'pasivo', nature: 'acreedora', isPostable: false, satGroupCode: '201' },
   { code: '201.01', name: 'Proveedores nacionales', parentCode: '201', level: 2, type: 'pasivo', nature: 'acreedora', isPostable: true, satGroupCode: '201.01' },
+  { code: '202.01', name: 'Préstamos por pagar', parentCode: null, level: 1, type: 'pasivo', nature: 'acreedora', isPostable: true, satGroupCode: '202.01' },
   { code: '205.01', name: 'Propinas por pagar al personal', parentCode: null, level: 1, type: 'pasivo', nature: 'acreedora', isPostable: true, satGroupCode: '205.06' },
+  { code: '205.02', name: 'Acreedores diversos', parentCode: null, level: 1, type: 'pasivo', nature: 'acreedora', isPostable: true, satGroupCode: '205.06' },
   { code: '208.01', name: 'IVA trasladado cobrado', parentCode: null, level: 1, type: 'pasivo', nature: 'acreedora', isPostable: true, satGroupCode: '208.01' },
   { code: '209.01', name: 'IVA trasladado no cobrado', parentCode: null, level: 1, type: 'pasivo', nature: 'acreedora', isPostable: true, satGroupCode: '209.01' },
   { code: '210.01', name: 'Sueldos y nómina por pagar', parentCode: null, level: 1, type: 'pasivo', nature: 'acreedora', isPostable: true, satGroupCode: '210.01' },
+  { code: '213.01', name: 'Impuestos por pagar', parentCode: null, level: 1, type: 'pasivo', nature: 'acreedora', isPostable: true, satGroupCode: '213.01' },
   { code: '216.01', name: 'Impuestos y cuotas retenidas por pagar', parentCode: null, level: 1, type: 'pasivo', nature: 'acreedora', isPostable: true, satGroupCode: '216.01' },
   // Capital
   { code: '301.01', name: 'Capital social / aportaciones', parentCode: null, level: 1, type: 'capital', nature: 'acreedora', isPostable: true, satGroupCode: '301.01' },
@@ -88,6 +97,12 @@ const RESTAURANT_CHART_TEMPLATE: ReadonlyArray<{
   { code: '601.04', name: 'Comisiones bancarias y plataformas', parentCode: null, level: 1, type: 'gasto', nature: 'deudora', isPostable: true, satGroupCode: '601.73' },
   { code: '601.05', name: 'Mantenimiento de equipos', parentCode: null, level: 1, type: 'gasto', nature: 'deudora', isPostable: true, satGroupCode: '601.56' },
   { code: '601.06', name: 'Depreciación contable del periodo', parentCode: null, level: 1, type: 'gasto', nature: 'deudora', isPostable: true, satGroupCode: '613.01' },
+  { code: '601.07', name: 'Marketing y publicidad', parentCode: null, level: 1, type: 'gasto', nature: 'deudora', isPostable: true, satGroupCode: '601.61' },
+  { code: '601.10', name: 'Gastos de operación', parentCode: null, level: 1, type: 'gasto', nature: 'deudora', isPostable: true, satGroupCode: '601.84' },
+  { code: '601.11', name: 'Gastos de administración', parentCode: null, level: 1, type: 'gasto', nature: 'deudora', isPostable: true, satGroupCode: '601.84' },
+  { code: '601.12', name: 'Diferencias de caja', parentCode: null, level: 1, type: 'gasto', nature: 'deudora', isPostable: true, satGroupCode: '601.84' },
+  { code: '703.01', name: 'Otros gastos', parentCode: null, level: 1, type: 'gasto', nature: 'deudora', isPostable: true, satGroupCode: '703.21' },
+  { code: '704.01', name: 'Otros ingresos', parentCode: null, level: 1, type: 'ingreso', nature: 'acreedora', isPostable: true, satGroupCode: '704.23' },
 ];
 
 export interface CreateAccountInput {
@@ -304,8 +319,13 @@ export class AccountingService {
     }
 
     // 3. Catálogo de cuentas plantilla para restaurantes con códigos SAT versionados
-    if (!accounts.some((a) => a.entityId === entityId)) {
+    // y las cuentas de la plantilla que se hayan agregado después
+    const existingCodes = new Set(
+      accounts.filter((a) => a.entityId === entityId).map((a) => a.code),
+    );
+    if (RESTAURANT_CHART_TEMPLATE.some((tpl) => !existingCodes.has(tpl.code))) {
       for (const tpl of RESTAURANT_CHART_TEMPLATE) {
+        if (existingCodes.has(tpl.code)) continue;
         accounts.push({
           id: `acct-${entityId}-${tpl.code.replace(/\./g, '_')}`,
           organizationId: orgId,
@@ -1156,6 +1176,259 @@ export class AccountingService {
       reason: ex.reason,
     });
     return { status: 'exception', exception: ex };
+  }
+
+  // ── Pólizas automáticas de la operación diaria ────────────────────────────
+
+  /** false = el plan no incluye Contabilidad o la persona no tiene acceso */
+  canUse(session: SessionContext): boolean {
+    try {
+      this.assertAccess(session);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Operaciones que alguien ya registró a mano con el motor de eventos */
+  manuallyPostedRefs(session: SessionContext): Set<string> {
+    const entity = this.resolveEntity(session);
+    const { entries } = this.ensureJournalCollections(session.organization.id);
+    return new Set(
+      entries
+        .filter(
+          (e) =>
+            e.entityId === entity.id &&
+            e.status === 'contabilizado' &&
+            (e.originType === 'venta_cobrada' || e.originType === 'compra_credito') &&
+            e.originRef,
+        )
+        .map((e) => e.originRef!),
+    );
+  }
+
+  /**
+   * Deja las pólizas automáticas igual que la operación: crea las que faltan, corrige las
+   * que cambiaron (con reversión, salvo las del día en curso) y revierte las que ya no existen.
+   */
+  syncOperations(
+    session: SessionContext,
+    operations: readonly OperationEntry[],
+    today: string,
+  ): Pick<
+    AccountingSyncResult,
+    'created' | 'updated' | 'reversed' | 'inClosedPeriods' | 'manuallyReversed'
+  > {
+    this.assertAccess(session);
+    const orgId = session.organization.id;
+    const entity = this.resolveEntity(session);
+    for (const year of new Set([today, ...operations.map((o) => o.date)].map((d) => d.slice(0, 4)))) {
+      this.ensureEntityBootstrapped(session, entity.id, Number(year));
+    }
+    const { periods, accounts, openingBatches } = this.ensureCollections(orgId);
+    const { entries } = this.ensureJournalCollections(orgId);
+    const periodByLabel = new Map(
+      periods.filter((p) => p.entityId === entity.id).map((p) => [p.label, p]),
+    );
+    const accountName = new Map(
+      accounts.filter((a) => a.entityId === entity.id).map((a) => [a.code, a.name]),
+    );
+    const isOpen = (date: string) => periodByLabel.get(date.slice(0, 7))?.status !== 'cerrado';
+    // Lo anterior a la apertura ya viene en los saldos iniciales
+    const cutoff = openingBatches
+      .filter((b) => b.entityId === entity.id)
+      .reduce((max, b) => (b.cutoffDate > max ? b.cutoffDate : max), '');
+
+    const entryById = new Map(entries.map((e) => [e.id, e]));
+    const posted = new Map<string, { active: JournalEntry | null; revision: number; byHand: boolean }>();
+    for (const entry of entries) {
+      const match = /^op:(.+)#(\d+)$/.exec(entry.idempotencyKey ?? '');
+      if (!match || entry.entityId !== entity.id) continue;
+      const revision = Number(match[2]);
+      const state = posted.get(match[1]!) ?? { active: null, revision: 0, byHand: false };
+      if (entry.status === 'contabilizado') state.active = entry;
+      if (revision >= state.revision) {
+        state.revision = revision;
+        state.byHand =
+          entry.status === 'revertido' &&
+          entryById.get(entry.reversedByEntryId ?? '')?.ruleApplied !== 'sincronizacion';
+      }
+      posted.set(match[1]!, state);
+    }
+
+    const result = { created: 0, updated: 0, reversed: 0, inClosedPeriods: 0, manuallyReversed: 0 };
+    const now = new Date().toISOString();
+    const added: JournalEntry[] = [];
+    const toLines = (operation: OperationEntry): JournalEntryLine[] =>
+      operation.lines.map((line) => ({
+        id: `jel-${crypto.randomUUID()}`,
+        accountCode: line.accountCode,
+        accountName: accountName.get(line.accountCode) ?? line.accountCode,
+        description: line.description,
+        debitCents: line.debitCents,
+        creditCents: line.creditCents,
+        branchId: operation.branchId,
+        costCenterCode: null,
+        thirdPartyRfc: null,
+        cfdiUuid: null,
+      }));
+    const totalOf = (lines: readonly { debitCents: number }[]) =>
+      lines.reduce((sum, l) => sum + l.debitCents, 0);
+    const signature = (date: string, lines: ReadonlyArray<Pick<JournalEntryLine, 'accountCode' | 'debitCents' | 'creditCents'>>) =>
+      `${date}|${lines.map((l) => `${l.accountCode}:${l.debitCents - l.creditCents}`).sort().join('|')}`;
+    const add = (
+      data: Pick<
+        JournalEntry,
+        'type' | 'entryDate' | 'concept' | 'idempotencyKey' | 'originType' | 'originRef' | 'lines' | 'reversalOfEntryId'
+      >,
+    ): JournalEntry => {
+      const total = totalOf(data.lines);
+      const entry: JournalEntry = {
+        ...data,
+        id: `je-${crypto.randomUUID()}`,
+        folio: `${data.type.slice(0, 3).toUpperCase()}-${String(entries.length + added.length + 1).padStart(5, '0')}`,
+        organizationId: orgId,
+        entityId: entity.id,
+        periodId: periodByLabel.get(data.entryDate.slice(0, 7))!.id,
+        status: 'contabilizado',
+        currency: 'MXN',
+        cfdiUuid: null,
+        ruleApplied: 'sincronizacion',
+        evidenceRef: null,
+        totalDebitCents: total,
+        totalCreditCents: total,
+        reversedByEntryId: null,
+        postedBy: 'Restia (automático)',
+        postedAt: now,
+        createdBy: 'Restia (automático)',
+        createdAt: now,
+      };
+      added.push(entry);
+      return entry;
+    };
+    const reverse = (original: JournalEntry) => {
+      const reversal = add({
+        type: 'reversion',
+        entryDate: original.entryDate,
+        concept: `Reversión de ${original.folio}: la operación cambió`,
+        idempotencyKey: `rev:${original.id}`,
+        originType: 'reversion',
+        originRef: original.id,
+        reversalOfEntryId: original.id,
+        lines: original.lines.map((l) => ({
+          ...l,
+          id: `jel-${crypto.randomUUID()}`,
+          debitCents: l.creditCents,
+          creditCents: l.debitCents,
+        })),
+      });
+      original.status = 'revertido';
+      original.reversedByEntryId = reversal.id;
+      result.reversed += 1;
+    };
+
+    const current = new Set<string>();
+    for (const operation of operations) {
+      if (operation.date <= cutoff || operation.date > today) continue;
+      current.add(operation.key);
+      const state = posted.get(operation.key);
+      const active = state?.active ?? null;
+      if (active && signature(active.entryDate, active.lines) === signature(operation.date, operation.lines)) {
+        continue;
+      }
+      if (!active && state?.byHand) {
+        result.manuallyReversed += 1;
+        continue;
+      }
+      if (!isOpen(operation.date) || (active && !isOpen(active.entryDate))) {
+        result.inClosedPeriods += 1;
+        continue;
+      }
+      if (active) {
+        result.updated += 1;
+        // El día en curso sigue abierto: su póliza se completa en lugar de acumular reversiones
+        if (active.entryDate === today && operation.date === today) {
+          active.lines = toLines(operation);
+          active.concept = operation.concept;
+          active.totalDebitCents = totalOf(active.lines);
+          active.totalCreditCents = active.totalDebitCents;
+          active.postedAt = now;
+          continue;
+        }
+        reverse(active);
+      } else {
+        result.created += 1;
+      }
+      add({
+        type: operation.type,
+        entryDate: operation.date,
+        concept: operation.concept,
+        idempotencyKey: `op:${operation.key}#${(state?.revision ?? 0) + 1}`,
+        originType: operation.originType,
+        originRef: operation.originRef,
+        reversalOfEntryId: null,
+        lines: toLines(operation),
+      });
+    }
+    for (const [key, state] of posted) {
+      if (!state.active || current.has(key)) continue;
+      if (isOpen(state.active.entryDate)) reverse(state.active);
+      else result.inClosedPeriods += 1;
+    }
+
+    if (added.length > 0 || result.updated > 0) {
+      entries.unshift(...added.reverse());
+      this.store.persistAndAudit({
+        organizationId: orgId,
+        branchId: 'org',
+        actorUserId: session.user.id,
+        actorName: session.user.fullName,
+        action: 'accounting.operations_synced',
+        targetType: 'accounting_journal_entry',
+        targetId: entity.id,
+        reason: `Pólizas automáticas: ${result.created} nuevas, ${result.updated} actualizadas, ${result.reversed} revertidas`,
+      });
+    }
+    return result;
+  }
+
+  /** Cargos menos abonos por cuenta; sin fechas incluye los saldos iniciales */
+  accountBalances(
+    session: SessionContext,
+    range?: { from: string; to: string },
+    /** Solo lo capturado a mano: ni pólizas automáticas ni ventas y compras del motor */
+    onlyManual = false,
+  ): Map<string, number> {
+    this.assertAccess(session);
+    const orgId = session.organization.id;
+    const entity = this.resolveEntity(session);
+    const balances = new Map<string, number>();
+    if (!range) {
+      for (const account of this.ensureCollections(orgId).accounts) {
+        if (account.entityId !== entity.id) continue;
+        balances.set(account.code, account.openingDebitCents - account.openingCreditCents);
+      }
+    }
+    for (const entry of this.ensureJournalCollections(orgId).entries) {
+      if (entry.entityId !== entity.id) continue;
+      if (entry.status !== 'contabilizado' && entry.status !== 'revertido') continue;
+      if (range && (entry.entryDate < range.from || entry.entryDate > range.to)) continue;
+      if (
+        onlyManual &&
+        (entry.ruleApplied === 'sincronizacion' ||
+          entry.originType === 'venta_cobrada' ||
+          entry.originType === 'compra_credito')
+      ) {
+        continue;
+      }
+      for (const line of entry.lines) {
+        balances.set(
+          line.accountCode,
+          (balances.get(line.accountCode) ?? 0) + line.debitCents - line.creditCents,
+        );
+      }
+    }
+    return balances;
   }
 
   // ── Fase 36 · Libro diario, mayor y auxiliares ────────────────────────────

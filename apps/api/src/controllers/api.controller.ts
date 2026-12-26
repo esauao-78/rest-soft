@@ -2402,6 +2402,21 @@ export class ApiController {
     };
   }
 
+  /** Datos del portal de reservas; acepta la sucursal o el nombre de la tienda en línea */
+  @Get('public/reservations/:ref')
+  publicReservationPortal(@Param('ref') ref: string) {
+    const db = this.store.getRawDatabase();
+    const branch =
+      db.branches.find((b) => b.id === ref) ??
+      db.branches.find((b) => b.id === this.commerce.getPublicStorefront(ref).config.branchId);
+    if (!branch) throw new NotFoundException('Sucursal no encontrada.');
+    return {
+      branchId: branch.id,
+      branchName: branch.name,
+      businessName: db.organizations.find((o) => o.id === branch.organizationId)?.name ?? '',
+    };
+  }
+
   @Post('public/reservations/:branchId')
   createPublicReservation(
     @Param('branchId') branchId: string,

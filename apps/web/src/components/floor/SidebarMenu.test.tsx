@@ -17,7 +17,22 @@ describe('SidebarMenu', () => {
   it('oculta las listas y pantallas que la persona no tiene asignadas', () => {
     render(<SidebarMenu currentHref="/operacion/mesas" views={['mesas', 'pedidos']} />);
     expect(screen.getByRole('link', { name: 'Pedidos y comandas' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Caja y ventas' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Reservas' }).getAttribute('href')).toBe(
+      '/operacion/pedidos?canal=reservas',
+    );
+    expect(screen.queryByRole('button', { name: 'Ventas y cajas' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Finanzas' })).toBeNull();
+  });
+
+  it('separa ventas, monitores, gastos y finanzas', () => {
+    render(<SidebarMenu currentHref="/operacion/mesas" views={['caja', 'cocina', 'finanzas']} />);
+    const linksOf = (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name }));
+      return screen.getAllByRole('link').map((link) => link.textContent);
+    };
+    expect(linksOf('Monitores')).toEqual(['Monitor de cocina', 'Monitor de barra']);
+    expect(linksOf('Gastos')).toEqual(['Historial de gastos', 'Categorías de gastos']);
+    expect(linksOf('Ventas y cajas')).toContain('Arqueos de caja');
+    expect(linksOf('Finanzas')).toContain('Conciliación bancaria');
   });
 });

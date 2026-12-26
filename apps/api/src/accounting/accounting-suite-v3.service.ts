@@ -102,9 +102,13 @@ export class AccountingSuiteV3Service {
 
     const journals = this.accounting.getJournalsOverview(session, entityId);
     const nodes = journals.entries
-      .filter((e) => e.status === 'contabilizado')
+      .filter(
+        (e) =>
+          (e.status === 'contabilizado' || e.status === 'revertido') &&
+          e.entryDate.startsWith(`${year}-${month}`),
+      )
       .map(
-        (e) => `  <PLZ:Poliza NumUnIdenPol="${e.folio}" Fecha="${e.entryDate}" Concepto="${e.concept.replace(/"/g, '')}"/>`,
+        (e) => `  <PLZ:Poliza NumUnIdenPol="${e.folio}" Fecha="${e.entryDate}" Concepto="${e.concept.replace(/["<>]/g, '').replace(/&/g, '&amp;')}"/>`,
       )
       .join('\n');
     return {

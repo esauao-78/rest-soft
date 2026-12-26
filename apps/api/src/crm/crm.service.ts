@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  isIsoDate,
   reservationIntervalsOverlap,
   type CustomerGroup,
   type CustomerRecord,
@@ -16,6 +17,7 @@ import {
   type ReservationRecord,
   type ReservationStatus,
 } from '@mesa-norte/contracts';
+import { localDate } from '../finance/bank-ledger';
 import { OrdersService } from '../orders/orders.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 
@@ -410,6 +412,121 @@ export class CrmService {
     return { customer, duplicateIgnored: false, entry };
   }
 
+  listReservations(organizationId: string, branchId: string): ReservationRecord[] {
+    if (!this.store.findBranchScoped(organizationId, branchId)) {
+      throw new NotFoundException('Sucursal no encontrada.');
+    }
+    return [...(this.store.getRawDatabase().reservationsByBranch[branchId] ?? [])].sort(
+      (a, b) =>
+        a.dateLocal.localeCompare(b.dateLocal) || a.timeLocal.localeCompare(b.timeLocal),
+    );
+  }
+
+  /** Cambia los datos de una reserva que todavía no llega */
+  updateReservation(
+    organizationId: string,
+    branchId: string,
+    reservationId: string,
+    input: CreateReservationInput,
+    actor: { userId: string; fullName: string },
+  ): { reservation: ReservationRecord } {
+    const db = this.store.getRawDatabase();
+    const all = db.reservationsByBranch[branchId] ?? [];
+    const reservation = all.find(
+      (r) => r.id === reservationId && r.organizationId === organizationId,
+    );
+    if (!reservation) throw new NotFoundException('Reserva no encontrada.');
+    if (reservation.status !== 'confirmada' && reservation.status !== 'lista_espera') {
+      throw new ConflictException('Solo se pueden cambiar reservas que no han llegado.');
+    }
+    const customerName = (input.customerName ?? '').trim();
+    if (customerName.length < 2) {
+      throw new BadRequestException('Indica el nombre de quien reserva.');
+    }
+    if (!isIsoDate(input.dateLocal) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.timeLocal)) {
+      throw new BadRequestException('La fecha o la hora de la reserva no es válida.');
+    }
+    const partySize = Math.max(1, Math.round(Number(input.partySize) || 2));
+    const durationMinutes = Math.max(30, Math.round(Number(input.durationMinutes) || 90));
+    const areaId = input.areaId || reservation.areaId;
+    const table = this.findFreeTable(
+      branchId,
+      { ...input, areaId, partySize, durationMinutes },
+      reservation.id,
+    );
+    if (!table && !input.allowWaitlist) {
+      throw new ConflictException(
+        'No hay mesa libre a esa hora. Cambia la hora o la mesa, o mándala a lista de espera.',
+      );
+    }
+    Object.assign(reservation, {
+      dateLocal: input.dateLocal,
+      timeLocal: input.timeLocal,
+      durationMinutes,
+      partySize,
+      areaId: table?.areaId ?? areaId,
+      tableId: table?.id ?? null,
+      tableNumber: table?.number ?? null,
+      customerName,
+      customerPhone: (input.customerPhone ?? '').trim(),
+      notes: (input.notes ?? '').trim(),
+      status: table ? 'confirmada' : 'lista_espera',
+      updatedAt: new Date().toISOString(),
+    } satisfies Partial<ReservationRecord>);
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'crm.reservation_updated',
+      targetType: 'reservation',
+      targetId: reservation.id,
+      reason: `Reserva cambiada: ${reservation.dateLocal} ${reservation.timeLocal} (${partySize} personas)`,
+    });
+    return { reservation };
+  }
+
+  /** Primera mesa libre en ese horario (la pedida, o una del salón donde quepan) */
+  private findFreeTable(
+    branchId: string,
+    wanted: {
+      dateLocal: string;
+      timeLocal: string;
+      durationMinutes: number;
+      partySize: number;
+      areaId: string;
+      tableId?: string | null;
+    },
+    ignoreReservationId?: string,
+  ) {
+    const db = this.store.getRawDatabase();
+    const sameDate = (db.reservationsByBranch[branchId] ?? []).filter(
+      (r) =>
+        r.id !== ignoreReservationId &&
+        r.dateLocal === wanted.dateLocal &&
+        (r.status === 'confirmada' || r.status === 'llegada'),
+    );
+    return (db.floorsByBranch[branchId]?.tables ?? [])
+      .filter((t) =>
+        wanted.tableId
+          ? t.id === wanted.tableId
+          : t.areaId === wanted.areaId && t.capacity >= wanted.partySize,
+      )
+      .find(
+        (t) =>
+          !sameDate.some(
+            (r) =>
+              r.tableId === t.id &&
+              reservationIntervalsOverlap(
+                r.timeLocal,
+                r.durationMinutes,
+                wanted.timeLocal,
+                wanted.durationMinutes,
+              ),
+          ),
+      );
+  }
+
   /**
    * Crea reserva bloqueando traslapes horarios de manera transaccional (409 Conflict).
    */
@@ -426,6 +543,15 @@ export class CrmService {
     if (customerName.length < 2) {
       throw new BadRequestException('Indica el nombre de quien reserva.');
     }
+    if (!isIsoDate(input.dateLocal) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.timeLocal)) {
+      throw new BadRequestException('La fecha o la hora de la reserva no es válida.');
+    }
+    if (
+      input.source === 'portal_web' &&
+      input.dateLocal < localDate(new Date().toISOString(), branch.timezone)
+    ) {
+      throw new BadRequestException('Elige una fecha a partir de hoy.');
+    }
     const partySize = Math.max(1, Math.round(Number(input.partySize) || 2));
     const durationMinutes = Math.max(30, Math.round(Number(input.durationMinutes) || 90));
     const db = this.store.getRawDatabase();
@@ -433,35 +559,12 @@ export class CrmService {
     const reservations = db.reservationsByBranch[branchId] ?? [];
 
     const requestedAreaId = input.areaId || floor?.areas[0]?.id || 'salon';
-    const candidateTables = (floor?.tables ?? []).filter((t) =>
-      input.tableId
-        ? t.id === input.tableId
-        : t.areaId === requestedAreaId && t.capacity >= partySize,
-    );
-
-    const activeSameDate = reservations.filter(
-      (r) =>
-        r.dateLocal === input.dateLocal &&
-        (r.status === 'confirmada' || r.status === 'llegada'),
-    );
-
-    let assignedTable = null;
-    for (const table of candidateTables) {
-      const hasConflict = activeSameDate.some(
-        (r) =>
-          r.tableId === table.id &&
-          reservationIntervalsOverlap(
-            r.timeLocal,
-            r.durationMinutes,
-            input.timeLocal,
-            durationMinutes,
-          ),
-      );
-      if (!hasConflict) {
-        assignedTable = table;
-        break;
-      }
-    }
+    const assignedTable = this.findFreeTable(branchId, {
+      ...input,
+      areaId: requestedAreaId,
+      partySize,
+      durationMinutes,
+    });
 
     let status: ReservationStatus = 'confirmada';
     if (!assignedTable) {

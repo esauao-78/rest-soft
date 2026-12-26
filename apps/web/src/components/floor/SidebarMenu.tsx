@@ -4,8 +4,11 @@ import { useState } from 'react';
 import Link from 'next/link';
 import {
   BarChart3,
+  Banknote,
   ChevronDown,
+  MonitorPlay,
   Package,
+  ReceiptText,
   Settings2,
   ShoppingBag,
   Users,
@@ -31,9 +34,29 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     items: [
       { href: '/operacion/mesas', label: 'Mesas', views: ['mesas'] },
       { href: '/operacion/pedidos', label: 'Pedidos y comandas', views: ['pedidos'] },
+      { href: '/operacion/pedidos?canal=reservas', label: 'Reservas', views: ['pedidos'] },
       { href: '/operacion/cocina', label: 'Cocina', views: ['cocina'] },
-      { href: '/operacion/caja', label: 'Caja y ventas', views: ['caja'] },
       { href: '/mesero', label: 'Tablet de meseros', views: ['pedidos'] },
+    ],
+  },
+  {
+    key: 'ventas',
+    label: 'Ventas y cajas',
+    icon: Banknote,
+    items: [
+      { href: '/operacion/caja', label: 'Cobrar', views: ['caja'] },
+      { href: '/ventas', label: 'Historial de ventas', views: ['caja'] },
+      { href: '/ventas?ver=movimientos', label: 'Movimientos de caja', views: ['caja'] },
+      { href: '/ventas?ver=arqueos', label: 'Arqueos de caja', views: ['caja'] },
+      { href: '/ventas?ver=propinas', label: 'Propinas', views: ['caja'] },
+      { href: '/ventas?ver=descuentos', label: 'Descuentos', views: ['caja'] },
+    ],
+  },
+  {
+    key: 'monitores',
+    label: 'Monitores',
+    icon: MonitorPlay,
+    items: [
       { href: '/cocina-kds', label: 'Monitor de cocina', views: ['cocina'] },
       { href: '/barra-kds', label: 'Monitor de barra', views: ['cocina'] },
     ],
@@ -43,7 +66,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     label: 'Clientes y tienda',
     icon: ShoppingBag,
     items: [
-      { href: '/operacion/clientes', label: 'Clientes y reservas', views: ['clientes'] },
+      { href: '/operacion/clientes', label: 'Clientes', views: ['clientes'] },
       { href: '/operacion/escanear-qr', label: 'Escáner QR Club', views: ['clientes'] },
       { href: '/operacion/qr-mesas', label: 'QR de mesas', views: ['clientes', 'tienda'] },
       { href: '/operacion/reparto', label: 'Tienda y reparto', views: ['tienda'] },
@@ -63,11 +86,26 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     ],
   },
   {
+    key: 'gastos',
+    label: 'Gastos',
+    icon: ReceiptText,
+    items: [
+      { href: '/gastos', label: 'Historial de gastos', views: ['finanzas'] },
+      { href: '/gastos?ver=categorias', label: 'Categorías de gastos', views: ['finanzas'] },
+    ],
+  },
+  {
     key: 'finanzas',
     label: 'Finanzas',
     icon: BarChart3,
     items: [
-      { href: '/administracion/finanzas', label: 'Finanzas y reportes', views: ['finanzas'] },
+      { href: '/administracion/finanzas?ver=cobrar', label: 'Cuentas a cobrar', views: ['finanzas'] },
+      { href: '/administracion/finanzas?ver=resultados', label: 'Estado de resultados', views: ['finanzas'] },
+      { href: '/administracion/finanzas?ver=cuentas', label: 'Cuentas bancarias', views: ['finanzas'] },
+      { href: '/administracion/finanzas?ver=flujo', label: 'Flujo de caja', views: ['finanzas'] },
+      { href: '/administracion/finanzas?ver=conciliacion', label: 'Conciliación bancaria', views: ['finanzas'] },
+      { href: '/administracion/finanzas?ver=otras', label: 'Otras transacciones', views: ['finanzas'] },
+      { href: '/administracion/finanzas?ver=reportes', label: 'Reportes', views: ['finanzas'] },
       { href: '/administracion/contabilidad', label: 'Contabilidad', views: ['finanzas'] },
       { href: '/administracion/pagos-cfdi', label: 'Pagos y facturas', views: ['pagos_cfdi'] },
     ],

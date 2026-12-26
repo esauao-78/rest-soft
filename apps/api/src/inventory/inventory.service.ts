@@ -872,6 +872,8 @@ export class InventoryService {
                 externalHash: null,
                 createdBy: actor.fullName,
                 createdAt: nowIso,
+                sourceType: 'compra',
+                sourceId: purchase.id,
               },
               ...(db.bankMovementsByOrg[organizationId] ?? []),
             ];

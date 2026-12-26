@@ -1011,6 +1011,7 @@ export const apiClient = {
       /** Saldo que vio el cajero, antes de descuentos nuevos; si cambió se rechaza */
       expectedBalanceCents?: number;
       discountCents?: number;
+      discountReason?: string | null;
       appliedBenefit?: AppliedBenefit | null;
       customerId?: string | null;
       managerPin?: string;
@@ -1664,6 +1665,12 @@ export const apiClient = {
     return apiFetch<{ requestId: string; reservation: ReservationRecord }>(
       `/branches/${encodeURIComponent(branchId)}/reservations`,
       { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  getPublicReservationPortal(ref: string) {
+    return apiFetch<{ branchId: string; branchName: string; businessName: string }>(
+      `/public/reservations/${encodeURIComponent(ref)}`,
     );
   },
 

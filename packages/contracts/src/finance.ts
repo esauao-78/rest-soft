@@ -1,3 +1,5 @@
+import type { PaymentMethod } from './cash';
+
 export type ExpenseCategory =
   | 'renta'
   | 'nomina'
@@ -39,6 +41,19 @@ export interface ExpenseRecord {
   bankAccountId: string | null;
   createdBy: string;
   createdAt: string;
+  /** Categoría propia del restaurante; `category` queda para costeo y nómina */
+  categoryId?: string;
+  /** Día en que ocurrió el gasto (YYYY-MM-DD) */
+  expenseDate?: string;
+  supplierId?: string | null;
+  supplierName?: string | null;
+  documentType?: 'sin_comprobante' | 'ticket' | 'nota' | 'factura' | 'recibo';
+  /** IVA acreditable ya incluido en `amountCents` */
+  taxCents?: number;
+  paidOn?: string | null;
+  paymentMethod?: PaymentMethod | null;
+  /** Pagado con efectivo de este turno de caja */
+  cashSessionId?: string | null;
 }
 
 export interface ReceivablePayableRecord {
@@ -65,7 +80,23 @@ export interface BankAccountRecord {
   last4: string;
   balanceCents: number;
   updatedAt: string;
+  /** Sin valor = banco */
+  kind?: 'banco' | 'efectivo';
+  /** Sin valor = activa */
+  active?: boolean;
+  /** Día del saldo inicial (YYYY-MM-DD) */
+  openedOn?: string;
 }
+
+export type BankMovementSource =
+  | 'gasto'
+  | 'compra'
+  | 'por_cobrar_pagar'
+  | 'traspaso'
+  | 'liquidacion'
+  | 'otra_transaccion'
+  | 'movimiento_caja'
+  | 'corte_caja';
 
 export type BankMovementType =
   | 'venta_liquidacion'
@@ -91,6 +122,9 @@ export interface BankMovementRecord {
   externalHash: string | null;
   createdBy: string;
   createdAt: string;
+  /** Operación que lo generó */
+  sourceType?: BankMovementSource;
+  sourceId?: string;
 }
 
 export type FinancePeriodFilter =

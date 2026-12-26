@@ -16,7 +16,8 @@ import {
   type AccountingOverviewResponse,
   type OpeningBalanceValidationResult,
 } from '@mesa-norte/contracts';
-import { apiClient, getStoredToken } from '@/lib/api-client';
+import { apiClient, getStoredBranchId, getStoredToken } from '@/lib/api-client';
+import { suiteApi } from '@/lib/suite-api';
 import { JournalEntriesTab } from '@/components/accounting/JournalEntriesTab';
 import { AccountingBooksTab } from '@/components/accounting/AccountingBooksTab';
 import { TrialBalanceTab } from '@/components/accounting/TrialBalanceTab';
@@ -68,12 +69,16 @@ export default function ContabilidadPage() {
 
   useEffect(() => {
     if (!getStoredToken()) return;
-    void loadAll();
+    // Primero trae las pólizas de lo que se vendió y gastó; si falla, igual abre lo que ya hay
+    const branchId = getStoredBranchId();
+    void (branchId ? suiteApi.syncAccounting(branchId).catch(() => null) : Promise.resolve()).then(
+      loadAll,
+    );
   }, [loadAll]);
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
-      <header className="flex h-16 items-center justify-between bg-[#103D40] px-4 text-white">
+      <header className="flex min-h-16 items-center justify-between gap-3 bg-[#103D40] px-4 py-2 text-white">
         <div className="flex items-center gap-3">
           <Link
             href="/operacion/mesas"

@@ -6,6 +6,7 @@ export * from './cash';
 export * from './printing';
 export * from './inventory';
 export * from './finance';
+export * from './finance-suite';
 export * from './crm';
 export * from './commerce';
 export * from './store-design';

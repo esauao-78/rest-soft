@@ -34,15 +34,24 @@ import {
   type WaiterNotification,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+import { ReservationsPanel } from '@/components/reservations/ReservationsPanel';
 
-const CHANNELS: Array<OrderChannel | 'todos'> = [
+type OrdersTab = OrderChannel | 'todos' | 'reservas';
+
+const CHANNELS: OrdersTab[] = [
   'todos',
   'mesa',
   'mostrador',
   'express',
   'para_llevar',
   'domicilio',
+  'reservas',
 ];
+
+const tabLabel = (tab: OrdersTab, orderCount: number) => {
+  if (tab === 'todos') return `Todos (${orderCount})`;
+  return tab === 'reservas' ? 'Reservas' : ORDER_CHANNEL_LABELS[tab];
+};
 
 export default function PedidosComandasPage() {
   const [session, setSession] = useState<SessionContext | null>(null);
@@ -57,7 +66,19 @@ export default function PedidosComandasPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [channelFilter, setChannelFilter] = useState<OrderChannel | 'todos'>('todos');
+  const [channelFilter, setChannelFilter] = useState<OrdersTab>('todos');
+
+  // El menú enlaza directo a Reservas
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('canal') as OrdersTab | null;
+    if (wanted && CHANNELS.includes(wanted)) setChannelFilter(wanted);
+  }, []);
+  const openTab = (tab: OrdersTab) => {
+    setChannelFilter(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set('canal', tab);
+    window.history.replaceState(window.history.state, '', url);
+  };
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   // Modal Nuevo Pedido
@@ -438,7 +459,7 @@ export default function PedidosComandasPage() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 p-4 sm:p-5">
-        {!cashOpen && (
+        {!cashOpen && channelFilter !== 'reservas' && (
           <div
             role="status"
             className="rounded-xl border border-[#F5C065] bg-[#FFFBF2] px-3 py-2 text-xs text-[#8C4300]"
@@ -511,21 +532,23 @@ export default function PedidosComandasPage() {
               type="button"
               role="tab"
               aria-selected={channelFilter === ch}
-              onClick={() => setChannelFilter(ch)}
+              onClick={() => openTab(ch)}
               className={`min-h-[42px] rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
                 channelFilter === ch
                   ? 'bg-[#103D40] text-white'
                   : 'text-[#162A32] hover:bg-[#F6F7F9]'
               }`}
             >
-              {ch === 'todos' ? `Todos (${orders.length})` : ORDER_CHANNEL_LABELS[ch]}
+              {tabLabel(ch, orders.length)}
             </button>
           ))}
         </div>
 
-        {loading ? (
+        {channelFilter === 'reservas' ? (
+          branchId && <ReservationsPanel branchId={branchId} />
+        ) : loading ? (
           <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
-            Cargando pedidos persistentes...
+            Cargando pedidos…
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

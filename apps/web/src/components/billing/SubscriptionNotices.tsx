@@ -14,6 +14,7 @@ const OPEN_SCREENS = [
   '/operacion/mesas',
   '/operacion/pedidos',
   '/operacion/caja',
+  '/ventas',
   '/operacion/impresion',
   '/mesero',
   '/configuracion/equipo',

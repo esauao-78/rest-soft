@@ -132,6 +132,8 @@ export interface PersistedOrder {
   corrections: OrderCorrectionMovement[];
   discountCents: number;
   appliedBenefit?: AppliedBenefit | null;
+  /** Motivo del descuento elegido al cobrar */
+  discountReason?: string | null;
   /** Costo de envío de la tienda en línea; no recibe descuentos */
   deliveryFeeCents?: number;
   createdAt: string;
