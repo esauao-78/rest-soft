@@ -71,6 +71,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
       { href: '/operacion/qr-mesas', label: 'QR de mesas', views: ['clientes', 'tienda'] },
       { href: '/operacion/reparto', label: 'Tienda y reparto', views: ['tienda'] },
       { href: '/administracion/diseno-tienda', label: 'Diseño de tu tienda', views: ['configuracion'] },
+      { href: '/administracion/app-restia', label: 'App Restia y entregas', views: ['configuracion'] },
       { href: '/operacion/recepcion', label: 'Recepción y despacho', views: ['clientes', 'tienda'] },
       { href: '/operacion/whatsapp-ia', label: 'WhatsApp e IA', views: ['whatsapp'] },
     ],

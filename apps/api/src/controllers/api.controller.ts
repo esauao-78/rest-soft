@@ -36,6 +36,7 @@ import type {
   SalesChannel,
   SessionContext,
   StoreDesign,
+  StoreListingSettings,
   UserViewKey,
   AiProviderId,
 } from '@mesa-norte/contracts';
@@ -68,6 +69,7 @@ import {
   type StorefrontQuoteInput,
 } from '../commerce/commerce.service';
 import { StoreDesignService } from '../commerce/store-design.service';
+import { StoreDirectoryService } from '../commerce/store-directory.service';
 import { StorePaymentsService } from '../commerce/store-payments.service';
 import {
   CrmService,
@@ -259,6 +261,7 @@ export class ApiController {
     @Inject(CommerceService) private readonly commerce: CommerceService,
     @Inject(StorePaymentsService) private readonly storePayments: StorePaymentsService,
     @Inject(StoreDesignService) private readonly storeDesign: StoreDesignService,
+    @Inject(StoreDirectoryService) private readonly storeDirectory: StoreDirectoryService,
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
     @Inject(AiProviderService) private readonly aiProvider: AiProviderService,
     @Inject(MercadoPagoBillingService) private readonly mpBilling: MercadoPagoBillingService,
@@ -2498,6 +2501,30 @@ export class ApiController {
   }
 
   // ---------- Fase 11 · Tienda en línea, Carta QR y Reparto ----------
+
+  @Get('public/restaurants')
+  searchRestaurants(@Query('q') q: string | undefined, @Query('cp') cp: string | undefined) {
+    return { restaurants: this.storeDirectory.search({ q, cp }) };
+  }
+
+  @Get('branches/:branchId/store-listing')
+  getStoreListing(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+  ) {
+    const session = this.designSession(auth, branchId);
+    return { listing: this.storeDirectory.overview(session, branchId) };
+  }
+
+  @Put('branches/:branchId/store-listing')
+  saveStoreListing(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: Partial<StoreListingSettings>,
+  ) {
+    const session = this.designSession(auth, branchId);
+    return { listing: this.storeDirectory.save(session, branchId, body ?? {}) };
+  }
 
   @Get('public/storefront/:slug')
   getPublicStorefront(@Param('slug') slug: string, @Req() req: RequestWithId) {

@@ -102,7 +102,7 @@ it('al volver muestra el resultado y abre el seguimiento solo si está pagado', 
 it('la tienda abre Mercado Pago sin crear el pedido, y no lo ofrece si está apagado', async () => {
   window.history.replaceState(null, '', '/tienda?slug=brisa');
   const storefront = {
-    config: { slug: 'brisa', brandTitle: 'Brisa', scheduleLabel: '', subdomain: '' },
+    config: { slug: 'brisa', brandTitle: 'Brisa', scheduleLabel: '', subdomain: '', pickupEnabled: true, deliveryZones: [] },
     categories: [],
     products: [
       { id: 'p1', name: 'Taco', description: '', basePriceCents: 5000, variants: [], modifierGroups: [] },

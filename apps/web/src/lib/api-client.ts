@@ -201,6 +201,10 @@ import type {
   SessionContext,
   SpecialistAgentResponse,
   SplitPart,
+  RestaurantCard,
+  StoreListingOverview,
+  StoreListingSettings,
+  StoreOpenState,
   StorefrontConfig,
   StorefrontPaymentMethod,
   StorefrontPaymentMethodsInfo,
@@ -1727,7 +1731,27 @@ export const apiClient = {
       categories: CatalogCategory[];
       products: CatalogProduct[];
       paymentMethods?: StorefrontPaymentMethodsInfo;
+      openState?: StoreOpenState;
     }>(`/public/storefront/${encodeURIComponent(slug)}`);
+  },
+
+  searchRestaurants(q: string, cp: string) {
+    return apiFetch<{ restaurants: RestaurantCard[] }>(
+      `/public/restaurants?${new URLSearchParams({ q, cp })}`,
+    );
+  },
+
+  getStoreListing(branchId: string) {
+    return apiFetch<{ listing: StoreListingOverview }>(
+      `/branches/${encodeURIComponent(branchId)}/store-listing`,
+    );
+  },
+
+  saveStoreListing(branchId: string, listing: StoreListingSettings) {
+    return apiFetch<{ listing: StoreListingOverview }>(
+      `/branches/${encodeURIComponent(branchId)}/store-listing`,
+      { method: 'PUT', body: JSON.stringify(listing) },
+    );
   },
 
   getPublicClub(slug: string, params?: { phone?: string; code?: string }) {

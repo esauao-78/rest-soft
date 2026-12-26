@@ -28,6 +28,8 @@ const storefront = (published: StoreDesign | null) =>
       brandTitle: 'Brisa',
       scheduleLabel: 'Lun a Dom',
       slug: 'brisa',
+      pickupEnabled: true,
+      deliveryZones: [],
       design: published,
     },
     categories: [],

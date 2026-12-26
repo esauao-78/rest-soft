@@ -14,6 +14,7 @@ import { SalesHistoryService } from './cash/sales-history.service';
 import { DeliveryLogisticsService } from './delivery/delivery-logistics.service';
 import { CommerceService } from './commerce/commerce.service';
 import { StoreDesignService } from './commerce/store-design.service';
+import { StoreDirectoryService } from './commerce/store-directory.service';
 import { StorePaymentsService } from './commerce/store-payments.service';
 import { CostingService } from './costing/costing.service';
 import { ApiController } from './controllers/api.controller';
@@ -68,6 +69,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     CommerceService,
     StorePaymentsService,
     StoreDesignService,
+    StoreDirectoryService,
     AiProviderService,
     AiWhatsappService,
     PaymentsCfdiService,

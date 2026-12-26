@@ -10,6 +10,7 @@ export * from './finance-suite';
 export * from './crm';
 export * from './commerce';
 export * from './store-design';
+export * from './store-directory';
 export * from './ai-whatsapp';
 export * from './payments-cfdi';
 export * from './saas-billing';

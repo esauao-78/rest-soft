@@ -11,6 +11,7 @@ import {
   buildLoyaltyCardCode,
   evaluateProductSelection,
   resolveProductBasePriceCents,
+  storeOpenState,
   type DeliveryAssignmentRecord,
   type ExternalDeliveryProvider,
   type OwnDriverRecord,
@@ -50,6 +51,10 @@ export interface StorefrontCheckoutInput extends StorefrontQuoteInput {
   scheduledFor?: string | null;
 }
 
+/** «Precio Plataformas» es para apps externas: la tienda propia cobra el precio normal que muestra */
+export const storePriceChannel = (fulfillment: StorefrontQuoteInput['fulfillment']) =>
+  fulfillment === 'mesa' ? 'mesa' : 'mostrador';
+
 export const ONLINE_PAYMENT_UNAVAILABLE =
   'El pago en línea todavía no está disponible. Elige pagar al recibir.';
 
@@ -79,7 +84,7 @@ export class CommerceService {
     const db = this.store.getRawDatabase();
     const categories = db.categoriesByOrg[config.organizationId] ?? [];
     const products = (db.productsByOrg[config.organizationId] ?? []).filter(
-      (p) => p.available,
+      (p) => p.available && p.onlineVisibility !== 'hidden',
     );
     const merchantPay = db.merchantPaymentConfigByBranch[config.branchId];
     // Stripe aún no llega a la pasarela: solo se ofrece en pruebas locales
@@ -99,7 +104,13 @@ export class CommerceService {
       categories,
       products,
       paymentMethods,
+      openState: this.openState(config),
     };
+  }
+
+  private openState(config: StorefrontConfig) {
+    const branch = this.store.getRawDatabase().branches.find((b) => b.id === config.branchId);
+    return storeOpenState(config.listing, branch?.timezone ?? 'America/Mexico_City');
   }
 
   getPublicClub(slug: string, query?: { phone?: string; code?: string }) {
@@ -247,12 +258,7 @@ export class CommerceService {
         unavailableProducts.push(prod?.name ?? item.productId);
         continue;
       }
-      const priceChannel =
-        input.fulfillment === 'domicilio'
-          ? 'domicilio'
-          : input.fulfillment === 'mesa'
-            ? 'mesa'
-            : 'mostrador';
+      const priceChannel = storePriceChannel(input.fulfillment);
       let unitPriceCents = resolveProductBasePriceCents(
         prod,
         config.branchId,
@@ -340,8 +346,22 @@ export class CommerceService {
   }
 
   /** Precios, existencias y cobertura calculados en el servidor; no crea nada */
-  prepareCheckout(slug: string, input: StorefrontCheckoutInput) {
+  prepareCheckout(
+    slug: string,
+    input: StorefrontCheckoutInput,
+    /** Quien ya pagó recibe su pedido aunque la tienda acabe de cerrar */
+    paid = false,
+  ) {
     const config = this.findStorefrontBySlug(slug);
+    if (!paid && input.fulfillment !== 'mesa') {
+      const state = this.openState(config);
+      if (!state.open) {
+        throw new ConflictException(`${config.brandTitle} está cerrado. ${state.message}.`);
+      }
+      if (input.fulfillment === 'recoleccion' && !config.pickupEnabled) {
+        throw new BadRequestException('Este restaurante solo entrega a domicilio.');
+      }
+    }
     const quote = this.quoteStorefront(slug, input);
     if (quote.unavailableProducts.length > 0) {
       throw new ConflictException(
@@ -383,7 +403,7 @@ export class CommerceService {
     prepaid?: { trackingToken: string; test: boolean },
   ) {
     const { config, quote, isTableOrder, matchedTable, cleanCustomerName } =
-      this.prepareCheckout(slug, input);
+      this.prepareCheckout(slug, input, Boolean(prepaid));
     const db = this.store.getRawDatabase();
 
     const chosenPaymentMethod: StorefrontPaymentMethod =
@@ -446,6 +466,7 @@ export class CommerceService {
         fullName: isTableOrder ? `QR Mesa #${input.tableNumber}` : 'Tienda en línea',
       },
       idempotencyKey,
+      storePriceChannel(input.fulfillment),
     );
     // El cliente aceptó un total con envío: la cuenta debe cobrar lo mismo
     created.order.deliveryFeeCents ??= quote.deliveryFeeCents;

@@ -1,4 +1,5 @@
 import type { StoreDesign } from './store-design';
+import type { StoreListing } from './store-directory';
 
 export interface DeliveryZoneConfig {
   id: string;
@@ -113,6 +114,8 @@ export interface StorefrontConfig {
   connectors: ExternalDeliveryConnectorState[];
   /** Aspecto publicado; sin él se muestra el diseño de Restia */
   design?: StoreDesign | null;
+  /** App de restaurantes y horario; sin él no aparece y recibe pedidos a cualquier hora */
+  listing?: StoreListing;
   updatedAt: string;
 }
 

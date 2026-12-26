@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  ArrowLeft,
   Banknote,
   CheckCircle2,
   CreditCard,
@@ -18,6 +19,7 @@ import {
   formatMxn,
   type CatalogCategory,
   type CatalogProduct,
+  type StoreOpenState,
   type StorefrontConfig,
   type StorefrontPaymentMethod,
   type StorefrontPaymentMethodsInfo,
@@ -29,6 +31,7 @@ import {
   getStoredToken,
 } from '@/lib/api-client';
 import { leaveTo } from '@/lib/leave-page';
+import { readProfile, rememberOrder, saveProfile, visitingFromApp } from '@/lib/restia-app';
 import { STORE_TITLES, storeThemeStyle } from '@/lib/store-theme';
 import { StoreHero } from '@/components/store/StoreHero';
 import { hasExtras, StoreProductCard } from '@/components/store/StoreProductCard';
@@ -52,6 +55,8 @@ interface StoreCartLine {
 export default function TiendaPublicaPage() {
   const [storeSlug, setStoreSlug] = useState<string>('');
   const [config, setConfig] = useState<StorefrontConfig | null>(null);
+  const [openState, setOpenState] = useState<StoreOpenState>({ open: true, message: '' });
+  const [fromApp, setFromApp] = useState(false);
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [products, setProducts] = useState<CatalogProduct[]>([]);
@@ -101,6 +106,15 @@ export default function TiendaPublicaPage() {
     const track = params?.get('track');
     const urlSlug = params?.get('slug')?.trim();
     const urlMesa = Number.parseInt(params?.get('mesa') ?? '', 10);
+    const inApp = visitingFromApp(params);
+    setFromApp(inApp);
+    if (inApp) {
+      const profile = readProfile();
+      setCustomerName(profile.name);
+      setCustomerPhone(profile.phone);
+      setAddress(profile.address);
+      setZipCode(profile.zip);
+    }
     if (Number.isInteger(urlMesa) && urlMesa > 0) {
       setTableNumber(urlMesa);
       setFulfillment('mesa');
@@ -153,6 +167,16 @@ export default function TiendaPublicaPage() {
         setConfig(res.config);
         setCategories(res.categories ?? []);
         setProducts(res.products);
+        // Una api anterior no lo envía: la tienda sigue recibiendo pedidos
+        if (res.openState) setOpenState(res.openState);
+        if (!(urlMesa > 0)) {
+          const { deliveryZones, pickupEnabled } = res.config;
+          const zip = inApp ? readProfile().zip : '';
+          const covered = deliveryZones.some((z) => z.zipCodes.includes(zip));
+          setFulfillment(
+            deliveryZones.length && (covered || !pickupEnabled) ? 'domicilio' : 'recoleccion',
+          );
+        }
         if (res.paymentMethods) {
           setPaymentMethods(res.paymentMethods);
         }
@@ -313,6 +337,16 @@ export default function TiendaPublicaPage() {
     ? chosenMethod
     : 'efectivo_entrega';
 
+  const remember = (token: string) => {
+    if (fromApp && storeSlug) {
+      rememberOrder({ token, slug: storeSlug, restaurant: config?.brandTitle ?? 'Restaurante' });
+    }
+  };
+
+  const closed = !openState.open && !tableNumber;
+  const pickupEnabled = config?.pickupEnabled !== false;
+  const deliveryEnabled = Boolean(config?.deliveryZones.length);
+
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!storeSlug || cartItems.length === 0) return;
@@ -332,6 +366,13 @@ export default function TiendaPublicaPage() {
         loyaltyCardCode: loyaltyCardCode.trim() || undefined,
         items: cartItems,
       };
+      if (fromApp) {
+        saveProfile({
+          name: customerName.trim(),
+          phone: customerPhone.trim(),
+          ...(fulfillment === 'domicilio' ? { address: address.trim(), zip: zipCode.trim() } : {}),
+        });
+      }
       if (paymentMethod === 'mercadopago') {
         const { payment } = await apiClient.payPublicStorefront(
           storeSlug,
@@ -342,6 +383,7 @@ export default function TiendaPublicaPage() {
       }
       const res = await apiClient.checkoutPublicStorefront(storeSlug, payload, `sf-${Date.now()}`);
       setTrackingToken(res.trackingToken);
+      remember(res.trackingToken);
       setCartLines([]);
       setNotes('');
       setQuote(res.quote);
@@ -375,7 +417,7 @@ export default function TiendaPublicaPage() {
     >
       <StoreHero
         title={config?.brandTitle ?? 'Tienda en línea'}
-        schedule={config?.scheduleLabel}
+        schedule={(openState.open && openState.message) || config?.scheduleLabel}
         design={config?.design}
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -414,11 +456,31 @@ export default function TiendaPublicaPage() {
           </div>
         )}
 
-        {paymentReturn && (
+        {fromApp && (
+          <Link
+            href="/restaurantes"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#C3CDD2] bg-white px-4 text-sm font-semibold"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Todos los restaurantes
+          </Link>
+        )}
+        {closed && (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-xl border border-[#F5C26B] bg-[#FFFBEB] p-3 text-sm font-semibold text-[#8C4300]"
+          >
+            <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>Cerrado. {openState.message}. Puedes ver el menú.</span>
+          </div>
+        )}
+
+        {paymentReturn && !loading && (
           <StorePaymentReturn
             {...paymentReturn}
             onPaid={(track) => {
               setTrackingToken(track);
+              remember(track);
               apiClient
                 .trackPublicOrder(track)
                 .then((res) => setTrackingInfo(res.tracking))
@@ -676,7 +738,7 @@ export default function TiendaPublicaPage() {
                 )}
 
                 {/* MODALIDAD (oculta cuando se escanea QR fijo de mesa) */}
-                {!tableNumber && (
+                {!tableNumber && pickupEnabled && deliveryEnabled && (
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -718,6 +780,9 @@ export default function TiendaPublicaPage() {
                         type="text"
                         value={zipCode}
                         onChange={(e) => setZipCode(e.target.value)}
+                        required
+                        inputMode="numeric"
+                        aria-label="Código postal"
                         placeholder="Código Postal (ej. 82000)"
                         className="h-10 flex-1 rounded-lg border border-[#DFE5E8] px-3 text-xs font-bold"
                       />
@@ -733,16 +798,18 @@ export default function TiendaPublicaPage() {
                       type="text"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
+                      required
+                      aria-label="Dirección de entrega"
                       placeholder="Dirección de entrega (calle, número, colonia)"
                       className="h-10 w-full rounded-lg border border-[#DFE5E8] px-3 text-xs"
                     />
                   </div>
                 )}
 
-                {quote && !quote.inCoverage && (
+                {quote && (!quote.inCoverage || !quote.meetsMinimum) && (
                   <div className="rounded-xl border border-[#F5C26B] bg-[#FFFBEB] p-3 text-xs text-[#8C4300]">
                     <div className="font-bold">{quote.message}</div>
-                    {quote.offerPickup && (
+                    {!quote.inCoverage && quote.offerPickup && (
                       <button
                         type="button"
                         onClick={() => {
@@ -845,10 +912,12 @@ export default function TiendaPublicaPage() {
 
                 <button
                   type="submit"
-                  disabled={busy || detailedCartItems.length === 0}
+                  disabled={busy || closed || detailedCartItems.length === 0}
                   className="min-h-[46px] w-full rounded-xl bg-[var(--sf-accent)] text-sm font-extrabold text-[var(--sf-on-accent)] hover:opacity-90 disabled:opacity-50"
                 >
-                  {busy
+                  {closed
+                    ? 'Cerrado por ahora'
+                    : busy
                     ? 'Confirmando...'
                     : detailedCartItems.length > 0
                       ? `${paymentMethod === 'mercadopago' ? 'Pagar' : 'Confirmar pedido'} · ${formatMxn(displayTotalCents)}`

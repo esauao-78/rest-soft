@@ -122,12 +122,12 @@ export class OrdersService {
     branchId: string,
     channel: OrderChannel,
     inputs: readonly OrderItemRequestInput[],
+    priceChannel: SalesChannel = CHANNEL_TO_PRICE_CHANNEL[channel],
   ): OrderLineItem[] {
     const db = this.store.getRawDatabase();
     const products = db.productsByOrg[organizationId] ?? [];
     const prepAreas = this.store.getBranchConfig(organizationId, branchId).prepAreas;
     const prepMap = new Map(prepAreas.map((p) => [p.id, p.name]));
-    const priceChannel = CHANNEL_TO_PRICE_CHANNEL[channel];
 
     return inputs.map((req, idx) => {
       if (!Number.isInteger(req.quantity) || req.quantity <= 0) {
@@ -251,6 +251,8 @@ export class OrdersService {
     input: CreateOrderInput,
     actor: { userId: string; fullName: string },
     idempotencyKey?: string,
+    /** La tienda en línea cobra el precio que muestra, también a domicilio */
+    priceChannel?: SalesChannel,
   ): { order: PersistedOrder; createdTickets: KitchenTicket[] } {
     return this.executeIdempotent(
       organizationId,
@@ -298,6 +300,7 @@ export class OrdersService {
           branchId,
           input.channel,
           input.items ?? [],
+          priceChannel,
         );
 
         const order: PersistedOrder = {

@@ -249,6 +249,12 @@ export default function TiendaQrRepartoAdminPage() {
                     Subdominio: <strong>{config.subdomain}</strong> · Horario:{' '}
                     {config.scheduleLabel}
                   </p>
+                  <Link
+                    href="/administracion/app-restia"
+                    className="inline-flex min-h-[44px] items-center rounded-lg border border-[#C3CDD2] px-3 text-sm font-semibold"
+                  >
+                    Editar horario y zonas de entrega
+                  </Link>
                   <div className="space-y-1.5 pt-1">
                     {config.deliveryZones.map((z) => (
                       <div

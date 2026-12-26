@@ -32,6 +32,7 @@ import { TenantStoreService } from '../store/tenant-store.service';
 import {
   CommerceService,
   ONLINE_PAYMENT_UNAVAILABLE,
+  storePriceChannel,
   type StorefrontCheckoutInput,
 } from './commerce.service';
 import type { StorePaymentRecord } from './store-payment-record';
@@ -417,6 +418,7 @@ export class StorePaymentsService implements OnModuleInit, OnModuleDestroy {
       branchId,
       delivery ? 'domicilio' : 'para_llevar',
       input.items ?? [],
+      storePriceChannel(input.fulfillment),
     );
     const subtotal = lines.reduce((sum, l) => sum + l.unitPriceCents * l.quantity, 0);
     const amountCents = quote.totalServerCents;
@@ -631,7 +633,7 @@ export class StorePaymentsService implements OnModuleInit, OnModuleDestroy {
     const { organizationId, branchId, input } = record;
     if (!input) return 'el carrito ya no está disponible.';
     try {
-      if (this.commerce.prepareCheckout(record.slug, input).quote.totalServerCents !== record.amountCents) {
+      if (this.commerce.prepareCheckout(record.slug, input, true).quote.totalServerCents !== record.amountCents) {
         return 'los precios cambiaron mientras pagabas.';
       }
       const cashSessionId = this.cash.sessionForOnlinePayments(organizationId, branchId, STORE_ACTOR);

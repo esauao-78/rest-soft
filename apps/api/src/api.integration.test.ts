@@ -1370,7 +1370,8 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
     expect(chk1.body.order.id).toBe(chk2.body.order.id);
     expect(chk1.body.order.channel).toBe('domicilio');
     expect(chk1.body.createdTickets.length).toBe(1);
-    expect(chk1.body.quote.subtotalServerCents).toBe(19500); // Precio plataformas/domicilio recalculado en servidor
+    expect(chk1.body.quote.subtotalServerCents).toBe(15000); // El precio que muestra la tienda, no el de plataformas
+    expect(chk1.body.order.items[0].unitPriceCents).toBe(15000);
 
     // 4. Seguimiento público con enlace protegido funciona
     const track = await request(app.getHttpServer())
