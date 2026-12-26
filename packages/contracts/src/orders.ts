@@ -46,6 +46,17 @@ export function isOrderSettled(order: { paymentStatus: string }): boolean {
   return order.paymentStatus === 'pagado' || order.paymentStatus === 'reembolsado';
 }
 
+/** Cuenta con productos que todavía se debe cobrar */
+export function isOpenAccount(
+  order: Pick<PersistedOrder, 'paymentStatus' | 'elaborationStatus' | 'items'>,
+): boolean {
+  return (
+    !isOrderSettled(order) &&
+    order.elaborationStatus !== 'cancelado' &&
+    order.items.some((item) => item.elaborationStatus !== 'cancelado')
+  );
+}
+
 export interface OrderLineItem {
   id: string;
   productId: string;

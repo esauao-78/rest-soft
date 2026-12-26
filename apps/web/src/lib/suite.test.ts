@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { movePeriod, newPeriod, parseMoney, periodRange, toCsv, matchesText } from './suite';
+import { isPastDay, movePeriod, newPeriod, parseMoney, periodRange, toCsv, matchesText } from './suite';
 
 describe('periodos', () => {
   it('calcula semana de lunes a domingo, mes y aÃ±o', () => {
@@ -32,5 +32,12 @@ describe('importes, bÃºsqueda y CSV', () => {
     expect(toCsv(['a', 'b'], [['=1+1', -5], ['x, "y"', null]])).toBe(
       '\uFEFFa,b\r\n\'=1+1,-5\r\n"x, ""y""",',
     );
+  });
+
+  it('un pedido pasa a días anteriores al siguiente día, no al cruzar la medianoche', () => {
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour);
+    expect(isPastDay(at(25, 23).toISOString(), at(26, 1))).toBe(false);
+    expect(isPastDay(at(25, 20).toISOString(), at(26, 10))).toBe(true);
+    expect(isPastDay(at(26, 1).toISOString(), at(26, 23))).toBe(false);
   });
 });

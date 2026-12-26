@@ -106,6 +106,7 @@ import {
   OrdersService,
   type AddRoundInput,
   type CancelLineInput,
+  type CancelOrderInput,
   type CreateOrderInput,
   type TransferTableInput,
 } from '../orders/orders.service';
@@ -921,6 +922,33 @@ export class ApiController {
       requestId: req.requestId ?? 'req-order-cancel-line',
       order,
     };
+  }
+
+  @Post('branches/:branchId/orders/:orderId/cancel')
+  cancelOrder(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: CancelOrderInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const order = this.orders.cancelOrder(
+      session.organization.id,
+      branchId,
+      orderId,
+      body,
+      this.toActor(session),
+      () =>
+        this.auth.authorizeProtectedAction(
+          session,
+          branchId,
+          'comandas.cancelar_enviada',
+          body.managerPin,
+        ),
+    );
+    return { requestId: req.requestId ?? 'req-order-cancel', order };
   }
 
   @Post('branches/:branchId/orders/:orderId/split')

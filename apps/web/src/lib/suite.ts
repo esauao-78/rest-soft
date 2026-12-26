@@ -27,6 +27,12 @@ export function todayIso(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/** De un día anterior; una cuenta que cruza la medianoche sigue siendo de hoy */
+export function isPastDay(iso: string, now = new Date()): boolean {
+  const date = new Date(iso);
+  return todayIso(date) < todayIso(now) && now.getTime() - date.getTime() > 12 * 3_600_000;
+}
+
 export function newPeriod(kind: PeriodKind, date = todayIso()): Period {
   return { kind, date, from: date, to: date };
 }

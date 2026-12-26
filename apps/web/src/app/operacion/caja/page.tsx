@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowLeftRight,
+  Ban,
   CheckCircle2,
   History,
   Lock,
@@ -17,6 +18,7 @@ import {
   calculatePersistedOrderDiscountCents,
   calculatePersistedOrderTotalCents,
   formatMxn,
+  isOpenAccount,
   isOrderSettled,
   sessionHasAction,
   type CashRegisterConfig,
@@ -36,9 +38,10 @@ import { CheckoutPanel, type CheckoutSubmit } from '@/components/cash/CheckoutPa
 import { TicketPanel, type RefundSubmit } from '@/components/cash/TicketPanel';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 import { suiteApi } from '@/lib/suite-api';
-import { todayIso } from '@/lib/suite';
+import { dayLabel, isPastDay, todayIso } from '@/lib/suite';
 import { CloseCashDialog, MovementDialog, OpenCashDialog } from '@/components/cash/CashDialogs';
-import { HEADER_LINK } from '@/components/suite/kit';
+import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
+import { BUTTON, HEADER_LINK } from '@/components/suite/kit';
 
 interface LastSale {
   orderId: string;
@@ -82,7 +85,7 @@ export default function CajaVentasPage() {
   // Ticket y reembolso
   const [activeTicket, setActiveTicket] = useState<SaleTicketView | null>(null);
 
-  const [dialog, setDialog] = useState<'open' | 'movement' | 'close' | null>(null);
+  const [dialog, setDialog] = useState<'open' | 'movement' | 'close' | 'cancel' | null>(null);
 
 
   const loadAll = useCallback(async (targetBranchId: string) => {
@@ -198,12 +201,7 @@ export default function CajaVentasPage() {
     const wantsBill = (o: PersistedOrder) =>
       !!o.tableId && billRequestedTableIds.includes(o.tableId);
     return orders
-      .filter(
-        (o) =>
-          !isOrderSettled(o) &&
-          o.elaborationStatus !== 'cancelado' &&
-          o.items.some((i) => i.elaborationStatus !== 'cancelado'),
-      )
+      .filter(isOpenAccount)
       .sort((a, b) => Number(wantsBill(b)) - Number(wantsBill(a)));
   }, [orders, billRequestedTableIds]);
   const settledAccounts = useMemo(
@@ -216,12 +214,13 @@ export default function CajaVentasPage() {
   const visibleAccounts = useMemo(() => {
     const list = accountFilter === 'abiertas' ? openAccounts : settledAccounts;
     const query = accountSearch.trim().toLowerCase();
-    if (!query) return list;
-    return list.filter((o) =>
+    const found = list.filter((o) =>
       `${ORDER_CHANNEL_LABELS[o.channel]} ${o.tableNumber ?? ''} ${o.folio} ${o.waiterName} ${o.customer?.name ?? ''}`
         .toLowerCase()
         .includes(query),
     );
+    const past = found.filter((o) => isPastDay(o.createdAt));
+    return [...found.filter((o) => !past.includes(o)), ...past];
   }, [accountFilter, accountSearch, openAccounts, settledAccounts]);
 
   const selectAccount = (orderId: string | null) => {
@@ -521,7 +520,10 @@ export default function CajaVentasPage() {
                 </p>
               )}
               <ul className="space-y-2">
-                {visibleAccounts.map((order) => {
+                {visibleAccounts.map((order, index) => {
+                  const past = isPastDay(order.createdAt);
+                  const firstPast =
+                    past && (index === 0 || !isPastDay(visibleAccounts[index - 1]!.createdAt));
                   const settled = isOrderSettled(order);
                   const wantsBill =
                     !settled && !!order.tableId && billRequestedTableIds.includes(order.tableId);
@@ -534,6 +536,11 @@ export default function CajaVentasPage() {
                         : null;
                   return (
                     <li key={order.id}>
+                      {firstPast && (
+                        <h2 className="pb-2 pt-3 text-sm font-bold text-[#8C4300]">
+                          De días anteriores
+                        </h2>
+                      )}
                       <button
                         type="button"
                         aria-current={order.id === selectedOrderId}
@@ -550,6 +557,7 @@ export default function CajaVentasPage() {
                             {order.tableNumber ? ` ${order.tableNumber}` : ''}
                           </span>
                           <span className="block truncate text-sm text-[#48606A]">
+                            {past && `${dayLabel(todayIso(new Date(order.createdAt)))} · `}
                             {order.folio} · {order.customer?.name ?? order.waiterName}
                           </span>
                           {status && (
@@ -675,6 +683,19 @@ export default function CajaVentasPage() {
                 />
               )}
 
+              {selectedOrder &&
+                isOpenAccount(selectedOrder) &&
+                selectedOrder.paymentStatus === 'pendiente' && (
+                  <button
+                    type="button"
+                    onClick={() => setDialog('cancel')}
+                    className={`${BUTTON.danger} w-full sm:w-auto`}
+                  >
+                    <Ban className="h-4 w-4" aria-hidden="true" />
+                    Cancelar pedido
+                  </button>
+                )}
+
               {activeTicket && activeTicket.orderId === selectedOrderId && (
                 <TicketPanel
                   key={`${activeTicket.orderId}-${activeTicket.refundedCents}-${activeTicket.paidAppliedCents}`}
@@ -707,6 +728,18 @@ export default function CajaVentasPage() {
             categories={history?.expenseCategories ?? []}
             onClose={() => setDialog(null)}
             onDone={onCashDone}
+          />
+        )}
+        {branchId && dialog === 'cancel' && selectedOrder && (
+          <CancelOrderDialog
+            branchId={branchId}
+            order={selectedOrder}
+            canCancelSent={sessionHasAction(session, 'comandas.cancelar_enviada')}
+            onClose={() => setDialog(null)}
+            onDone={async (message) => {
+              await onCashDone(message);
+              selectAccount(null);
+            }}
           />
         )}
         {branchId && dialog === 'close' && activeSession && (

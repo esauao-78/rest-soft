@@ -732,6 +732,7 @@ export function FormDialog({
   onClose,
   children,
   danger = false,
+  dismissLabel = 'Cancelar',
 }: {
   title: string;
   submitLabel: string;
@@ -739,6 +740,7 @@ export function FormDialog({
   onClose: () => void;
   children: ReactNode;
   danger?: boolean;
+  dismissLabel?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -788,7 +790,7 @@ export function FormDialog({
           {error && <Notice kind="error">{error}</Notice>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} disabled={busy} className={BUTTON.plain}>
-              Cancelar
+              {dismissLabel}
             </button>
             <button type="submit" disabled={busy} className={danger ? BUTTON.danger : BUTTON.primary}>
               {busy ? 'Guardando…' : submitLabel}

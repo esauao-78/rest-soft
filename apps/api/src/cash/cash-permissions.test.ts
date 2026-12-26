@@ -204,6 +204,33 @@ describe('Permisos de caja y PIN de gerencia', () => {
     await post(employee, path, { ...body, managerPin: MANAGER_PIN }).expect(201);
   });
 
+  it('cancelar el pedido completo pide PIN, libera la mesa y no acepta cuentas con pagos', async () => {
+    await setPin('roberto@brisadelpuerto.mx', MANAGER_PIN).expect(200);
+    order().items[0]!.isDraft = false;
+    const tableId = order().tableId;
+    const path = `/orders/${ORDER_ID}/cancel`;
+    const body = () => ({ expectedVersion: order().version, reason: 'Pedido de ayer' });
+    await post(employee, path, body()).expect(403);
+    expect(order().elaborationStatus).not.toBe('cancelado');
+
+    order().paymentStatus = 'parcial';
+    await post(manager, path, body()).expect(400);
+    order().paymentStatus = 'pendiente';
+
+    await post(employee, path, { ...body(), managerPin: MANAGER_PIN }).expect(201);
+    expect(order().elaborationStatus).toBe('cancelado');
+    expect(order().items.every((i) => i.elaborationStatus === 'cancelado')).toBe(true);
+    const { body: floor } = await request(app.getHttpServer())
+      .get(`${BRANCH}/floor`)
+      .set('Authorization', `Bearer ${manager}`)
+      .expect(200);
+    expect((floor.floor as FloorState).tables.find((t) => t.id === tableId)).toMatchObject({
+      status: 'libre',
+      orderItems: [],
+    });
+    await post(manager, path, body()).expect(400);
+  });
+
   it('el mesero guarda la mesa, pero no descuentos manuales ni promociones propias', async () => {
     const get = await request(app.getHttpServer())
       .get(`${BRANCH}/floor`)

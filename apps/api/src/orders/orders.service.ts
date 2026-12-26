@@ -62,6 +62,8 @@ export interface CancelLineInput {
   managerPin?: string;
 }
 
+export type CancelOrderInput = Omit<CancelLineInput, 'lineItemId'>;
+
 const CHANNEL_TO_PRICE_CHANNEL: Record<OrderChannel, SalesChannel> = {
   mesa: 'mesa',
   mostrador: 'mostrador',
@@ -721,6 +723,105 @@ export class OrdersService {
     });
 
     return order;
+  }
+
+  /** Cancela todo lo pendiente del pedido y libera su mesa */
+  cancelOrder(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    input: CancelOrderInput,
+    actor: { userId: string; fullName: string },
+    authorizeSentLine: () => string,
+  ): PersistedOrder {
+    const order = this.getOrder(organizationId, branchId, orderId);
+    if (input.expectedVersion !== order.version) {
+      throw new ConflictException('El pedido cambió. Actualiza la pantalla e inténtalo de nuevo.');
+    }
+    if (order.elaborationStatus === 'cancelado') {
+      throw new BadRequestException('Este pedido ya está cancelado.');
+    }
+    if (order.paymentStatus !== 'pendiente') {
+      throw new BadRequestException(
+        'Este pedido ya tiene pagos. Reembolsa el dinero en Caja antes de cancelarlo.',
+      );
+    }
+    const reason = (input.reason ?? '').trim();
+    if (reason.length < 3) {
+      throw new BadRequestException('Indica el motivo de la cancelación (mínimo 3 caracteres).');
+    }
+
+    const lines = order.items.filter((i) => i.elaborationStatus !== 'cancelado');
+    const totalCents = calculatePersistedOrderTotalCents(order);
+    const authorizedBy = lines.some((i) => !i.isDraft) ? authorizeSentLine() : actor.fullName;
+    const now = new Date().toISOString();
+    for (const line of lines) {
+      line.elaborationStatus = 'cancelado';
+      line.canceledAt = now;
+      line.cancelReason = reason;
+      line.canceledBy = actor.fullName;
+      order.corrections.push({
+        id: `corr-${Date.now().toString(36)}-${line.id}`,
+        orderId: order.id,
+        lineItemId: line.id,
+        lineName: line.name,
+        type: 'cancelacion',
+        quantityDelta: -line.quantity,
+        amountDeltaCents: -(line.unitPriceCents * line.quantity),
+        reason,
+        authorizedBy,
+        createdAt: now,
+      });
+      this.kds.syncCanceledLine(order, line.id, reason);
+    }
+    order.elaborationStatus = 'cancelado';
+    order.version += 1;
+    order.updatedAt = now;
+    this.releaseTable(branchId, order, now);
+
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'order.canceled',
+      targetType: 'order',
+      targetId: order.id,
+      reason: `Pedido ${order.folio} cancelado ($${(totalCents / 100).toFixed(2)}): ${reason}${authorizedBy !== actor.fullName ? ` · Autorizó: ${authorizedBy}` : ''}`,
+    });
+    return order;
+  }
+
+  private releaseTable(branchId: string, order: PersistedOrder, now: string): void {
+    if (order.channel !== 'mesa') return;
+    const db = this.store.getRawDatabase();
+    const table = db.floorsByBranch[branchId]?.tables.find((t) =>
+      order.tableId ? t.id === order.tableId : t.number === order.tableNumber,
+    );
+    if (!table) return;
+    const canceledIds = new Set(order.items.map((i) => i.id));
+    // Si hay otra cuenta abierta en la mesa, solo se quitan los productos de esta
+    const hasOtherOpenOrder = (db.ordersByBranch[branchId] ?? []).some(
+      (o) =>
+        o.id !== order.id &&
+        o.channel === 'mesa' &&
+        (o.tableId ? o.tableId === table.id : o.tableNumber === table.number) &&
+        o.elaborationStatus !== 'cancelado' &&
+        !isOrderSettled(o),
+    );
+    table.updatedAt = now;
+    if (hasOtherOpenOrder) {
+      table.orderItems = table.orderItems.filter((i) => !canceledIds.has(i.id));
+      return;
+    }
+    table.status = 'libre';
+    table.guests = 0;
+    table.waiterName = null;
+    table.elapsedMinutes = null;
+    table.orderItems = [];
+    table.discountCents = 0;
+    table.appliedBenefit = null;
+    table.tipCents = 0;
   }
 
   splitOrder(

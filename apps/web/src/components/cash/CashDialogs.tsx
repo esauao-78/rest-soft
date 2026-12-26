@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CASH_MOVEMENT_LABELS,
+  calculatePersistedOrderTotalCents,
   formatMxn,
+  isOpenAccount,
   type CashMovementType,
   type CashRegisterConfig,
   type CashSessionView,
@@ -11,7 +13,7 @@ import {
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
 import { suiteApi } from '@/lib/suite-api';
-import { parseMoney } from '@/lib/suite';
+import { parseMoney, sumBy } from '@/lib/suite';
 import {
   Facts,
   Field,
@@ -226,6 +228,26 @@ export function CloseCashDialog({
 }: DialogProps & { session: CashSessionView }) {
   const [cash, setCash] = useState('');
   const [note, setNote] = useState('');
+  const [open, setOpen] = useState<{ count: number; cents: number } | null>(null);
+  useEffect(() => {
+    let active = true;
+    // Es solo un aviso: si falla, la caja se puede cerrar igual
+    apiClient
+      .listOrders(branchId)
+      .then(({ orders }) => {
+        const pending = orders.filter(isOpenAccount);
+        if (active) {
+          setOpen({
+            count: pending.length,
+            cents: sumBy(pending, calculatePersistedOrderTotalCents),
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [branchId]);
   return (
     <FormDialog
       title={`Cerrar ${session.registerName}`}
@@ -257,6 +279,13 @@ export function CloseCashDialog({
         Cuenta todo el efectivo del cajón, con el fondo inicial incluido. Al cerrar verás lo que el
         sistema esperaba.
       </p>
+      {open !== null && open.count > 0 && (
+        <Notice kind="warn">
+          {open.count === 1 ? 'Queda 1 cuenta' : `Quedan ${open.count} cuentas`} sin cobrar por{' '}
+          {formatMxn(open.cents)}. Cóbralas o cancélalas en Caja; si cierras así, mañana seguirán
+          pendientes.
+        </Notice>
+      )}
       {session.totals.cashTipsCents !== 0 && (
         <Notice kind="warn">
           El conteo incluye las propinas en efectivo. Si ya las entregaste, regístralas antes como

@@ -847,6 +847,17 @@ export const apiClient = {
     );
   },
 
+  cancelOrder(
+    branchId: string,
+    orderId: string,
+    payload: { expectedVersion: number; reason: string; managerPin?: string },
+  ) {
+    return apiFetch<{ requestId: string; order: PersistedOrder }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/cancel`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
   splitOrder(
     branchId: string,
     orderId: string,

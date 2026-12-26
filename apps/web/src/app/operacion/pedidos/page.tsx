@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -24,6 +24,7 @@ import {
   PAYMENT_STATUS_LABELS,
   calculatePersistedOrderTotalCents,
   formatMxn,
+  isOpenAccount,
   sessionHasAction,
   type CatalogProduct,
   type DiningTable,
@@ -34,6 +35,8 @@ import {
   type WaiterNotification,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+import { dayLabel, isPastDay, todayIso } from '@/lib/suite';
+import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
 import { ReservationsPanel } from '@/components/reservations/ReservationsPanel';
 
 type OrdersTab = OrderChannel | 'todos' | 'reservas';
@@ -112,6 +115,7 @@ export default function PedidosComandasPage() {
   const [cancelLineId, setCancelLineId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelPin, setCancelPin] = useState('');
+  const [cancelingOrder, setCancelingOrder] = useState(false);
 
   const loadAll = useCallback(async (targetBranchId: string) => {
     const [ordersRes, catRes, floorRes, kdsRes] = await Promise.all([
@@ -185,17 +189,25 @@ export default function PedidosComandasPage() {
     };
   }, [branchId, loadAll]);
 
+  // Los de hoy y, al final, los atrasados que siguen sin cobrar. Lo demás vive en el historial
+  const currentOrders = useMemo(
+    () => [
+      ...orders.filter((o) => !isPastDay(o.createdAt)),
+      ...orders.filter((o) => isPastDay(o.createdAt) && isOpenAccount(o)),
+    ],
+    [orders],
+  );
   const filteredOrders = useMemo(
     () =>
       channelFilter === 'todos'
-        ? orders
-        : orders.filter((o) => o.channel === channelFilter),
-    [orders, channelFilter],
+        ? currentOrders
+        : currentOrders.filter((o) => o.channel === channelFilter),
+    [currentOrders, channelFilter],
   );
 
   const selectedOrder = useMemo(
-    () => orders.find((o) => o.id === selectedOrderId) ?? null,
-    [orders, selectedOrderId],
+    () => currentOrders.find((o) => o.id === selectedOrderId) ?? currentOrders[0] ?? null,
+    [currentOrders, selectedOrderId],
   );
 
   const selectedAddProduct = useMemo(
@@ -539,7 +551,7 @@ export default function PedidosComandasPage() {
                   : 'text-[#162A32] hover:bg-[#F6F7F9]'
               }`}
             >
-              {tabLabel(ch, orders.length)}
+              {tabLabel(ch, currentOrders.length)}
             </button>
           ))}
         </div>
@@ -556,15 +568,23 @@ export default function PedidosComandasPage() {
             <section className="space-y-2.5 lg:col-span-5">
               {filteredOrders.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#DFE5E8] bg-white p-6 text-center text-sm text-[#48606A]">
-                  No hay pedidos en este canal. Pulsa «Nuevo pedido» para crear uno.
+                  No hay pedidos de hoy en este canal. Pulsa «Nuevo pedido» para crear uno.
                 </div>
               ) : (
-                filteredOrders.map((order) => {
+                filteredOrders.map((order, index) => {
+                  const past = isPastDay(order.createdAt);
+                  const firstPast =
+                    past && (index === 0 || !isPastDay(filteredOrders[index - 1]!.createdAt));
                   const total = calculatePersistedOrderTotalCents(order);
-                  const isSel = order.id === selectedOrderId;
+                  const isSel = order.id === selectedOrder?.id;
                   return (
+                    <Fragment key={order.id}>
+                    {firstPast && (
+                      <h2 className="pt-2 text-sm font-bold text-[#8C4300]">
+                        De días anteriores, sin cobrar
+                      </h2>
+                    )}
                     <button
-                      key={order.id}
                       type="button"
                       onClick={() => {
                         setSelectedOrderId(order.id);
@@ -617,11 +637,14 @@ export default function PedidosComandasPage() {
                             {formatMxn(total)}
                           </div>
                           <div className="text-[11px] text-[#48606A]">
-                            {order.roundsSent} ronda(s)
+                            {past
+                              ? dayLabel(todayIso(new Date(order.createdAt)))
+                              : `${order.roundsSent} ronda(s)`}
                           </div>
                         </div>
                       </div>
                     </button>
+                    </Fragment>
                   );
                 })
               )}
@@ -761,6 +784,16 @@ export default function PedidosComandasPage() {
                       <Split className="h-4 w-4" aria-hidden="true" />
                       <span>Dividir cuenta</span>
                     </button>
+                    {isOpenAccount(selectedOrder) && selectedOrder.paymentStatus === 'pendiente' && (
+                      <button
+                        type="button"
+                        onClick={() => setCancelingOrder(true)}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#F5B5B5] bg-white px-3.5 py-2 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                      >
+                        <Ban className="h-4 w-4" aria-hidden="true" />
+                        <span>Cancelar pedido</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Panel Trasladar / Unir */}
@@ -1331,6 +1364,19 @@ export default function PedidosComandasPage() {
             </form>
           </div>
         </div>
+      )}
+      {cancelingOrder && branchId && selectedOrder && (
+        <CancelOrderDialog
+          branchId={branchId}
+          order={selectedOrder}
+          canCancelSent={canCancelSent}
+          onClose={() => setCancelingOrder(false)}
+          onDone={async (message) => {
+            await loadAll(branchId);
+            setError(null);
+            setNotice(message);
+          }}
+        />
       )}
     </div>
   );
