@@ -183,6 +183,12 @@ export default function ConfiguracionOperacionPage() {
                     Nombre del Restaurante, Sucursal y Tienda en Línea
                   </h2>
                 </div>
+                <Link
+                  href="/administracion/diseno-tienda"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#BD400D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#9F350A]"
+                >
+                  Diseñar mi tienda con IA
+                </Link>
                 {storeSlug && (
                   <Link
                     href={`/tienda?slug=${encodeURIComponent(storeSlug)}`}

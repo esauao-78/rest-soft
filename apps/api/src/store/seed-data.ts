@@ -131,6 +131,7 @@ import type {
   PlatformSupportAccessGrant,
   StoreMercadoPagoConnection,
 } from '@mesa-norte/contracts';
+import type { StoreDesignState } from '../commerce/store-design.service';
 import type { StorePaymentRecord } from '../commerce/store-payment-record';
 import {
   createInitialCategoriesByOrg,
@@ -210,6 +211,7 @@ export interface PersistedTenantDatabase {
   globalPaymentConfig?: GlobalPaymentGatewayConfig;
   storeMercadoPagoByOrg?: Record<string, StoreMercadoPagoConnection>;
   storePayments?: Record<string, StorePaymentRecord>;
+  storeDesignByBranch?: Record<string, StoreDesignState>;
   encryptedPaymentSecrets?: Record<string, string>;
   /** Claves de IA: `global:<proveedor>` o `org:<id>:<proveedor>` */
   encryptedProviderSecrets?: Record<string, string>;

@@ -8,6 +8,7 @@ export * from './inventory';
 export * from './finance';
 export * from './crm';
 export * from './commerce';
+export * from './store-design';
 export * from './ai-whatsapp';
 export * from './payments-cfdi';
 export * from './saas-billing';

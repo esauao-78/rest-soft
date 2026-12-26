@@ -16,10 +16,11 @@ import {
   Put,
   Query,
   Req,
+  Res,
   Sse,
   type MessageEvent,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { map, type Observable } from 'rxjs';
 import type {
   BranchFloorResponse,
@@ -34,6 +35,7 @@ import type {
   OrderChannel,
   SalesChannel,
   SessionContext,
+  StoreDesign,
   UserViewKey,
   AiProviderId,
 } from '@mesa-norte/contracts';
@@ -65,6 +67,7 @@ import {
   type StorefrontCheckoutInput,
   type StorefrontQuoteInput,
 } from '../commerce/commerce.service';
+import { StoreDesignService } from '../commerce/store-design.service';
 import { StorePaymentsService } from '../commerce/store-payments.service';
 import {
   CrmService,
@@ -254,6 +257,7 @@ export class ApiController {
     @Inject(CrmService) private readonly crm: CrmService,
     @Inject(CommerceService) private readonly commerce: CommerceService,
     @Inject(StorePaymentsService) private readonly storePayments: StorePaymentsService,
+    @Inject(StoreDesignService) private readonly storeDesign: StoreDesignService,
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
     @Inject(AiProviderService) private readonly aiProvider: AiProviderService,
     @Inject(MercadoPagoBillingService) private readonly mpBilling: MercadoPagoBillingService,
@@ -2466,6 +2470,77 @@ export class ApiController {
         mercadoPagoTest: mercadoPagoEnabled && this.storePayments.isTest(organizationId),
       },
     };
+  }
+
+  @Get('public/store-image/:imageId')
+  getStoreImage(@Param('imageId') imageId: string, @Res() res: Response) {
+    const { mime, data } = this.storeDesign.readImage(imageId);
+    // Cada imagen nueva tiene otro identificador: el navegador puede guardarla para siempre
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.type(mime).send(data);
+  }
+
+  @Get('branches/:branchId/store-design')
+  getStoreDesign(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+  ) {
+    return { storeDesign: this.storeDesign.overview(this.designSession(auth, branchId), branchId) };
+  }
+
+  @Post('branches/:branchId/store-design/images')
+  addStoreImage(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { kind?: unknown; data?: unknown },
+  ) {
+    const session = this.designSession(auth, branchId);
+    return { storeDesign: this.storeDesign.addImage(session, branchId, body) };
+  }
+
+  @Delete('branches/:branchId/store-design/images/:imageId')
+  removeStoreImage(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('imageId') imageId: string,
+  ) {
+    const session = this.designSession(auth, branchId);
+    return { storeDesign: this.storeDesign.removeImage(session, branchId, imageId) };
+  }
+
+  @Post('branches/:branchId/store-design/generate')
+  async generateStoreDesign(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { brief?: unknown },
+  ) {
+    const session = this.designSession(auth, branchId);
+    return { storeDesign: await this.storeDesign.generate(session, branchId, body) };
+  }
+
+  @Put('branches/:branchId/store-design')
+  publishStoreDesign(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { design?: Partial<StoreDesign> },
+  ) {
+    const session = this.designSession(auth, branchId);
+    return { storeDesign: this.storeDesign.publish(session, branchId, body?.design ?? {}) };
+  }
+
+  @Post('branches/:branchId/store-design/restore')
+  restoreStoreDesign(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+  ) {
+    return { storeDesign: this.storeDesign.restore(this.designSession(auth, branchId), branchId) };
+  }
+
+  private designSession(auth: string | undefined, branchId: string): SessionContext {
+    const session = this.requireSession(auth);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return session;
   }
 
   @Get('public/club/:slug')

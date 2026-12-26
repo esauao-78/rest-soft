@@ -1,4 +1,17 @@
 import '@testing-library/jest-dom/vitest';
+import { vi } from 'vitest';
+
+// Next descarga las letras al compilar; en las pruebas basta con su nombre
+vi.mock('next/font/google', () => {
+  const font = (name: string) => () => ({ className: name, style: { fontFamily: name } });
+  return {
+    Bebas_Neue: font('Bebas Neue'),
+    Inter: font('Inter'),
+    Lora: font('Lora'),
+    Nunito: font('Nunito'),
+    Playfair_Display: font('Playfair Display'),
+  };
+});
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();

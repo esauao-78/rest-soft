@@ -6,15 +6,12 @@ import {
   AlertCircle,
   Banknote,
   CheckCircle2,
-  Clock,
   CreditCard,
   MapPin,
   Search,
   ShoppingBag,
-  Store,
   Trash2,
   Truck,
-  UtensilsCrossed,
 } from 'lucide-react';
 import {
   ELABORATION_LABELS,
@@ -32,6 +29,9 @@ import {
   getStoredToken,
 } from '@/lib/api-client';
 import { leaveTo } from '@/lib/leave-page';
+import { STORE_TITLES, storeThemeStyle } from '@/lib/store-theme';
+import { StoreHero } from '@/components/store/StoreHero';
+import { hasExtras, StoreProductCard } from '@/components/store/StoreProductCard';
 import { StorePaymentReturn } from '@/components/store/StorePaymentReturn';
 import {
   ProductExtrasModal,
@@ -202,10 +202,7 @@ export default function TiendaPublicaPage() {
   };
 
   const handleAddProductClick = (p: CatalogProduct) => {
-    const hasCustomizations =
-      p.variants.length > 0 ||
-      p.modifierGroups.some((g) => g.options.some((o) => o.available !== false));
-    if (hasCustomizations) {
+    if (hasExtras(p)) {
       setExtrasModalProduct(p);
       return;
     }
@@ -372,35 +369,30 @@ export default function TiendaPublicaPage() {
     fulfillment === 'domicilio' && quote ? quote.deliveryFeeCents : 0;
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
-      <header className="bg-[#103D40] px-4 py-4 text-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2 text-xs text-white/80">
-              <Store className="h-4 w-4" aria-hidden="true" />
-              <span>{config?.subdomain ?? 'tienda.restia.mx'}</span>
-            </div>
-            <h1 className="text-xl font-extrabold">
-              {config?.brandTitle ?? 'Tienda en línea'}
-            </h1>
-            {config && <p className="text-xs text-white/80">{config.scheduleLabel}</p>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href={storeSlug ? `/mi-club?slug=${encodeURIComponent(storeSlug)}` : '/mi-club'}
-              className="rounded-xl bg-[#BD400D] px-3 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
-            >
-              Mi Club / QR Puntos
-            </Link>
-            <Link
-              href="/reservar"
-              className="rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
-            >
-              Reservar mesa
-            </Link>
-          </div>
+    <div
+      className={`min-h-screen text-[#162A32] ${STORE_TITLES}`}
+      style={storeThemeStyle(config?.design)}
+    >
+      <StoreHero
+        title={config?.brandTitle ?? 'Tienda en línea'}
+        schedule={config?.scheduleLabel}
+        design={config?.design}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={storeSlug ? `/mi-club?slug=${encodeURIComponent(storeSlug)}` : '/mi-club'}
+            className="rounded-xl bg-[var(--sf-accent)] px-3 py-2 text-xs font-bold text-[var(--sf-on-accent)] hover:opacity-90"
+          >
+            Mi Club / QR Puntos
+          </Link>
+          <Link
+            href="/reservar"
+            className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#162A32] hover:opacity-90"
+          >
+            Reservar mesa
+          </Link>
         </div>
-      </header>
+      </StoreHero>
 
       <main className="mx-auto max-w-6xl space-y-4 p-4">
         {error && (
@@ -436,9 +428,9 @@ export default function TiendaPublicaPage() {
         )}
 
         {trackingInfo && trackingToken && (
-          <section className="space-y-2 rounded-2xl border-2 border-[#103D40] bg-white p-5">
+          <section className="space-y-2 rounded-2xl border-2 border-[var(--sf-ink)] bg-white p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-extrabold text-[#103D40]">
+              <h2 className="text-base font-extrabold text-[var(--sf-ink)]">
                 Seguimiento en vivo · Pedido {trackingInfo.folio}
               </h2>
               <span className="rounded-full bg-[#E8F7F0] px-3 py-1 text-xs font-bold text-[#0B6640]">
@@ -496,8 +488,8 @@ export default function TiendaPublicaPage() {
                     onClick={() => setSelectedCategoryId('all')}
                     className={`rounded-full px-3 py-1.5 text-xs font-bold ${
                       selectedCategoryId === 'all'
-                        ? 'bg-[#103D40] text-white'
-                        : 'border border-[#DFE5E8] bg-white text-[#48606A] hover:bg-[#EEF4F4]'
+                        ? 'bg-[var(--sf-primary)] text-[var(--sf-on-primary)]'
+                        : 'border border-[#DFE5E8] bg-white text-[#48606A] hover:bg-[var(--sf-soft)]'
                     }`}
                   >
                     Todos ({products.length})
@@ -509,8 +501,8 @@ export default function TiendaPublicaPage() {
                       onClick={() => setSelectedCategoryId(cat.id)}
                       className={`rounded-full px-3 py-1.5 text-xs font-bold ${
                         selectedCategoryId === cat.id
-                          ? 'bg-[#103D40] text-white'
-                          : 'border border-[#DFE5E8] bg-white text-[#48606A] hover:bg-[#EEF4F4]'
+                          ? 'bg-[var(--sf-primary)] text-[var(--sf-on-primary)]'
+                          : 'border border-[#DFE5E8] bg-white text-[#48606A] hover:bg-[var(--sf-soft)]'
                       }`}
                     >
                       {cat.name}
@@ -526,66 +518,16 @@ export default function TiendaPublicaPage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {filteredProducts.map((p) => {
-                    const qty = cartLines
-                      .filter((l) => l.productId === p.id)
-                      .reduce((s, l) => s + l.quantity, 0);
-                    const hasExtras =
-                      p.variants.length > 0 ||
-                      p.modifierGroups.some((g) => g.options.some((o) => o.available !== false));
-                    return (
-                      <div
-                        key={p.id}
-                        className="flex flex-col justify-between overflow-hidden rounded-xl border border-[#DFE5E8] bg-white shadow-2xs"
-                      >
-                        <div className="relative h-36 w-full bg-gradient-to-br from-[#EEF4F4] to-[#DCE8E8]">
-                          {p.imageUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={p.imageUrl}
-                              alt={p.name}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[#48606A]/70">
-                              <UtensilsCrossed className="h-7 w-7" aria-hidden="true" />
-                              <span className="text-[11px] font-semibold">Sin imagen</span>
-                            </div>
-                          )}
-                          {p.prepTimeMinutes && p.prepTimeMinutes > 0 ? (
-                            <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[#103D40] shadow-xs backdrop-blur-xs">
-                              <Clock className="h-3 w-3" aria-hidden="true" />~{p.prepTimeMinutes} min
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="flex flex-1 flex-col justify-between p-4">
-                          <div>
-                            <h3 className="text-sm font-extrabold text-[#162A32]">{p.name}</h3>
-                            <p className="mt-1 text-xs text-[#48606A]">{p.description}</p>
-                          </div>
-                          <div className="mt-3 flex items-center justify-between">
-                            <span className="font-mono text-sm font-extrabold text-[#103D40]">
-                              {formatMxn(p.basePriceCents)}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              {qty > 0 && (
-                                <span className="rounded-md bg-[#EBF4F4] px-2 py-1 font-mono text-xs font-extrabold text-[#103D40]">
-                                  {qty} en carrito
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleAddProductClick(p)}
-                                className="h-8 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white"
-                              >
-                                {hasExtras ? '+ Elegir extras' : '+ Agregar'}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {filteredProducts.map((p) => (
+                    <StoreProductCard
+                      key={p.id}
+                      product={p}
+                      inCart={cartLines
+                        .filter((l) => l.productId === p.id)
+                        .reduce((s, l) => s + l.quantity, 0)}
+                      onAdd={() => handleAddProductClick(p)}
+                    />
+                  ))}
                 </div>
               )}
             </section>
@@ -598,7 +540,7 @@ export default function TiendaPublicaPage() {
               >
                 <div className="flex items-center justify-between border-b border-[#DFE5E8] pb-3">
                   <div className="flex items-center gap-2">
-                    <ShoppingBag className="h-4 w-4 text-[#103D40]" aria-hidden="true" />
+                    <ShoppingBag className="h-4 w-4 text-[var(--sf-ink)]" aria-hidden="true" />
                     <h2 className="text-base font-extrabold">
                       Tu pedido ({totalUnits})
                     </h2>
@@ -638,7 +580,7 @@ export default function TiendaPublicaPage() {
                               {item.product.name}
                             </div>
                             {item.summaryLabel && (
-                              <div className="text-[10px] font-semibold text-[#103D40]">
+                              <div className="text-[10px] font-semibold text-[var(--sf-ink)]">
                                 Extras: {item.summaryLabel}
                               </div>
                             )}
@@ -688,7 +630,7 @@ export default function TiendaPublicaPage() {
                               +
                             </button>
                           </div>
-                          <div className="w-16 text-right font-mono text-xs font-extrabold text-[#103D40]">
+                          <div className="w-16 text-right font-mono text-xs font-extrabold text-[var(--sf-ink)]">
                             {formatMxn(item.lineTotalCents)}
                           </div>
                           <button
@@ -725,7 +667,7 @@ export default function TiendaPublicaPage() {
                       </div>
                       <div className="flex justify-between border-t border-[#DFE5E8] pt-1.5 text-sm font-extrabold text-[#162A32]">
                         <span>Total a pagar:</span>
-                        <span className="font-mono text-[#103D40]">
+                        <span className="font-mono text-[var(--sf-ink)]">
                           {formatMxn(displayTotalCents)}
                         </span>
                       </div>
@@ -744,7 +686,7 @@ export default function TiendaPublicaPage() {
                       }}
                       className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold ${
                         fulfillment === 'domicilio'
-                          ? 'bg-[#103D40] text-white'
+                          ? 'bg-[var(--sf-primary)] text-[var(--sf-on-primary)]'
                           : 'border border-[#DFE5E8] bg-[#F6F7F9]'
                       }`}
                     >
@@ -759,7 +701,7 @@ export default function TiendaPublicaPage() {
                       }}
                       className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold ${
                         fulfillment === 'recoleccion'
-                          ? 'bg-[#103D40] text-white'
+                          ? 'bg-[var(--sf-primary)] text-[var(--sf-on-primary)]'
                           : 'border border-[#DFE5E8] bg-[#F6F7F9]'
                       }`}
                     >
@@ -782,7 +724,7 @@ export default function TiendaPublicaPage() {
                       <button
                         type="button"
                         onClick={() => void handleQuote('domicilio', zipCode)}
-                        className="h-10 rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white"
+                        className="h-10 rounded-lg bg-[var(--sf-primary)] px-3 text-xs font-bold text-[var(--sf-on-primary)]"
                       >
                         Validar CP
                       </button>
@@ -807,7 +749,7 @@ export default function TiendaPublicaPage() {
                           setFulfillment('recoleccion');
                           void handleQuote('recoleccion', zipCode);
                         }}
-                        className="mt-2 rounded-lg bg-[#103D40] px-3 py-1.5 text-xs font-bold text-white"
+                        className="mt-2 rounded-lg bg-[var(--sf-primary)] px-3 py-1.5 text-xs font-bold text-[var(--sf-on-primary)]"
                       >
                         Cambiar a Recolección en sucursal
                       </button>
@@ -824,7 +766,7 @@ export default function TiendaPublicaPage() {
                     <label
                       className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-bold ${
                         paymentMethod === 'efectivo_entrega'
-                          ? 'border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                          ? 'border-[var(--sf-ink)] bg-[var(--sf-soft)] text-[var(--sf-ink)]'
                           : 'border-[#DFE5E8] bg-white text-[#48606A]'
                       }`}
                     >
@@ -834,7 +776,7 @@ export default function TiendaPublicaPage() {
                           name="paymentMethod"
                           checked={paymentMethod === 'efectivo_entrega'}
                           onChange={() => setPaymentMethod('efectivo_entrega')}
-                          className="accent-[#103D40]"
+                          className="accent-[var(--sf-ink)]"
                         />
                         <Banknote className="h-4 w-4" aria-hidden="true" />
                         <span>Pagar al recibir (Efectivo / Terminal)</span>
@@ -846,7 +788,7 @@ export default function TiendaPublicaPage() {
                         key={option.id}
                         className={`flex cursor-pointer items-center rounded-xl border px-3 py-2.5 text-xs font-bold ${
                           paymentMethod === option.id
-                            ? 'border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                            ? 'border-[var(--sf-ink)] bg-[var(--sf-soft)] text-[var(--sf-ink)]'
                             : 'border-[#DFE5E8] bg-white text-[#48606A]'
                         }`}
                       >
@@ -856,7 +798,7 @@ export default function TiendaPublicaPage() {
                             name="paymentMethod"
                             checked={paymentMethod === option.id}
                             onChange={() => setPaymentMethod(option.id)}
-                            className="accent-[#103D40]"
+                            className="accent-[var(--sf-ink)]"
                           />
                           <CreditCard className="h-4 w-4" aria-hidden="true" />
                           <span>{option.label}</span>
@@ -904,7 +846,7 @@ export default function TiendaPublicaPage() {
                 <button
                   type="submit"
                   disabled={busy || detailedCartItems.length === 0}
-                  className="min-h-[46px] w-full rounded-xl bg-[#BD400D] text-sm font-extrabold text-white hover:bg-[#9F350A] disabled:opacity-50"
+                  className="min-h-[46px] w-full rounded-xl bg-[var(--sf-accent)] text-sm font-extrabold text-[var(--sf-on-accent)] hover:opacity-90 disabled:opacity-50"
                 >
                   {busy
                     ? 'Confirmando...'

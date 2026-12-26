@@ -1,3 +1,5 @@
+import type { StoreDesign } from './store-design';
+
 export interface DeliveryZoneConfig {
   id: string;
   name: string;
@@ -109,6 +111,8 @@ export interface StorefrontConfig {
   pickupEnabled: boolean;
   deliveryZones: DeliveryZoneConfig[];
   connectors: ExternalDeliveryConnectorState[];
+  /** Aspecto publicado; sin él se muestra el diseño de Restia */
+  design?: StoreDesign | null;
   updatedAt: string;
 }
 

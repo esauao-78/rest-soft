@@ -221,6 +221,9 @@ import type {
   MercadoPagoPaymentStatus,
   MercadoPagoReconciliationSummary,
   StorePaymentPublicState,
+  StoreDesign,
+  StoreDesignOverview,
+  StoreImageKind,
   StorePaymentsOverview,
   MercadoPagoWebhookLog,
   CfdiCancellationReason,
@@ -324,6 +327,9 @@ function syncSession(sentToken: string, response: Response, code: string | undef
     }
   }
 }
+
+const storeDesignPath = (branchId: string) =>
+  `/branches/${encodeURIComponent(branchId)}/store-design`;
 
 /** La API responde 402 cuando la suscripción venció y el módulo quedó bloqueado */
 export const PAYMENT_REQUIRED_EVENT = 'restia:payment-required';
@@ -1834,6 +1840,48 @@ export const apiClient = {
     return apiFetch<{ payment: StorePaymentPublicState }>(
       `/public/storefront-payment/${encodeURIComponent(token)}${query}`,
     );
+  },
+
+  storeImageUrl(imageId: string) {
+    return `${API_BASE}/public/store-image/${encodeURIComponent(imageId)}`;
+  },
+
+  getStoreDesign(branchId: string) {
+    return apiFetch<{ storeDesign: StoreDesignOverview }>(storeDesignPath(branchId));
+  },
+
+  addStoreImage(branchId: string, kind: StoreImageKind, data: string) {
+    return apiFetch<{ storeDesign: StoreDesignOverview }>(`${storeDesignPath(branchId)}/images`, {
+      method: 'POST',
+      body: JSON.stringify({ kind, data }),
+    });
+  },
+
+  removeStoreImage(branchId: string, imageId: string) {
+    return apiFetch<{ storeDesign: StoreDesignOverview }>(
+      `${storeDesignPath(branchId)}/images/${encodeURIComponent(imageId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  generateStoreDesign(branchId: string, brief: string) {
+    return apiFetch<{ storeDesign: StoreDesignOverview }>(`${storeDesignPath(branchId)}/generate`, {
+      method: 'POST',
+      body: JSON.stringify({ brief }),
+    });
+  },
+
+  publishStoreDesign(branchId: string, design: StoreDesign) {
+    return apiFetch<{ storeDesign: StoreDesignOverview }>(storeDesignPath(branchId), {
+      method: 'PUT',
+      body: JSON.stringify({ design }),
+    });
+  },
+
+  restoreStoreDesign(branchId: string) {
+    return apiFetch<{ storeDesign: StoreDesignOverview }>(`${storeDesignPath(branchId)}/restore`, {
+      method: 'POST',
+    });
   },
 
   getStorePayments() {

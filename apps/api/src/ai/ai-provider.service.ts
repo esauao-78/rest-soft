@@ -37,6 +37,9 @@ export interface AiRequest {
   prompt: string;
   /** Esquema JSON que debe cumplir la respuesta */
   schema: Record<string, unknown>;
+  images?: Array<{ mime: 'image/jpeg' | 'image/png' | 'image/webp'; base64: string }>;
+  timeoutMs?: number;
+  maxOutputTokens?: number;
 }
 
 export interface AiSuccess {
@@ -388,15 +391,26 @@ export class AiProviderService {
       apiKey,
       authToken: null,
       baseURL: 'https://api.anthropic.com',
-      timeout: REQUEST_TIMEOUT_MS,
+      timeout: request.timeoutMs ?? REQUEST_TIMEOUT_MS,
       maxRetries: 0,
       fetch: (url, init) => globalThis.fetch(url, init),
     });
     const params = {
       model,
-      max_tokens: MAX_OUTPUT_TOKENS,
+      max_tokens: request.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
       system: request.system,
-      messages: [{ role: 'user' as const, content: request.prompt }],
+      messages: [
+        {
+          role: 'user' as const,
+          content: [
+            ...(request.images ?? []).map((image) => ({
+              type: 'image' as const,
+              source: { type: 'base64' as const, media_type: image.mime, data: image.base64 },
+            })),
+            { type: 'text' as const, text: request.prompt },
+          ],
+        },
+      ],
       output_config: {
         effort: 'low' as const,
         format: { type: 'json_schema' as const, schema: request.schema },
@@ -434,19 +448,28 @@ export class AiProviderService {
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: price.openRouterId,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        max_tokens: request.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
         reasoning: { effort: 'low' },
         provider: { require_parameters: true },
         messages: [
           { role: 'system', content: request.system },
-          { role: 'user', content: request.prompt },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: request.prompt },
+              ...(request.images ?? []).map((image) => ({
+                type: 'image_url',
+                image_url: { url: `data:${image.mime};base64,${image.base64}` },
+              })),
+            ],
+          },
         ],
         response_format: {
           type: 'json_schema',
           json_schema: { name: 'respuesta', strict: true, schema: request.schema },
         },
       }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(request.timeoutMs ?? REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
       throw Object.assign(new Error('openrouter'), { status: response.status });

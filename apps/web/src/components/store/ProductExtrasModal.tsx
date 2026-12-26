@@ -142,7 +142,7 @@ export function ProductExtrasModal({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
           {product.variants.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-xs font-extrabold uppercase tracking-wide text-[#103D40]">
+              <div className="text-xs font-extrabold uppercase tracking-wide text-[var(--sf-ink,#103D40)]">
                 Tamaño / Variante
               </div>
               <div className="space-y-1.5">
@@ -155,7 +155,7 @@ export function ProductExtrasModal({
                       onClick={() => setVariantId(v.id)}
                       className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${
                         active
-                          ? 'border-[#103D40] bg-[#EBF4F4] text-[#103D40]'
+                          ? 'border-[var(--sf-ink,#103D40)] bg-[var(--sf-soft,#EBF4F4)] text-[var(--sf-ink,#103D40)]'
                           : 'border-[#DFE5E8] bg-white text-[#162A32]'
                       }`}
                     >
@@ -179,7 +179,7 @@ export function ProductExtrasModal({
             return (
               <div key={grp.id} className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold uppercase tracking-wide text-[#103D40]">
+                  <span className="text-xs font-extrabold uppercase tracking-wide text-[var(--sf-ink,#103D40)]">
                     {grp.name}
                   </span>
                   <span className="rounded bg-[#F6F7F9] px-2 py-0.5 text-[10px] font-bold text-[#48606A]">
@@ -201,7 +201,7 @@ export function ProductExtrasModal({
                         onClick={() => toggleOption(grp.id, opt.id, grp.maxSelect || 1)}
                         className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition ${
                           active
-                            ? 'border-[#103D40] bg-[#EBF4F4] font-bold text-[#103D40]'
+                            ? 'border-[var(--sf-ink,#103D40)] bg-[var(--sf-soft,#EBF4F4)] font-bold text-[var(--sf-ink,#103D40)]'
                             : 'border-[#DFE5E8] bg-white font-medium text-[#162A32] disabled:opacity-40'
                         }`}
                       >
@@ -209,7 +209,7 @@ export function ProductExtrasModal({
                           <span
                             className={`flex h-4 w-4 items-center justify-center rounded border ${
                               active
-                                ? 'border-[#103D40] bg-[#103D40] text-white'
+                                ? 'border-[var(--sf-ink,#103D40)] bg-[var(--sf-primary,#103D40)] text-[var(--sf-on-primary,#FFFFFF)]'
                                 : 'border-[#CBD5E1] bg-white'
                             }`}
                           >
@@ -269,7 +269,7 @@ export function ProductExtrasModal({
           <button
             type="button"
             onClick={handleConfirm}
-            className="h-11 flex-1 rounded-xl bg-[#BD400D] px-4 text-xs font-extrabold text-white hover:bg-[#9F350A]"
+            className="h-11 flex-1 rounded-xl bg-[var(--sf-accent,#BD400D)] px-4 text-xs font-extrabold text-[var(--sf-on-accent,#FFFFFF)] hover:opacity-90"
           >
             Agregar · {formatMxn(unitPriceCents * qty)}
           </button>

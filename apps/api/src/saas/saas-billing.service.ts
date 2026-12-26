@@ -31,6 +31,7 @@ import {
 } from '@mesa-norte/contracts';
 import { testShortcutsAllowed } from '../common/runtime-env';
 import { decryptValue, encryptValue } from '../common/data-cipher';
+import { storeImageFiles } from '../store/store-images';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface SelfServiceRegisterInput {
@@ -1728,6 +1729,8 @@ export class SaasBillingService {
       delete db.purchasesByBranch[bId];
       delete db.expensesByBranch[bId];
       delete db.storefrontByBranch[bId];
+      db.storeDesignByBranch?.[bId]?.images.forEach((image) => storeImageFiles.remove(image.id));
+      delete db.storeDesignByBranch?.[bId];
     }
 
     this.store.persistAndAudit({
