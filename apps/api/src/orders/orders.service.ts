@@ -64,12 +64,13 @@ export interface CancelLineInput {
 
 export type CancelOrderInput = Omit<CancelLineInput, 'lineItemId'>;
 
+/** Todo pedido de Restia lleva el precio normal; el de plataformas ('domicilio') es solo para apps externas */
 const CHANNEL_TO_PRICE_CHANNEL: Record<OrderChannel, SalesChannel> = {
   mesa: 'mesa',
   mostrador: 'mostrador',
   express: 'mostrador',
   para_llevar: 'mostrador',
-  domicilio: 'domicilio',
+  domicilio: 'mesa',
 };
 
 @Injectable()

@@ -114,6 +114,30 @@ describe('App de restaurantes de Restia', () => {
     expect(delivery.body.quote.totalServerCents).toBe(18000);
   });
 
+  it('ningún pedido de Restia usa el precio de las plataformas externas', async () => {
+    for (const channel of ['mostrador', 'express', 'para_llevar', 'domicilio']) {
+      const { body } = await api
+        .post(`/api/v1/branches/${BRANCH}/orders`)
+        .set('Authorization', `Bearer ${owner}`)
+        .send({
+          channel,
+          customer: { name: 'Camila', address: 'Olas Altas 1' },
+          items: [{ productId: 'prod-california', quantity: 1 }],
+        })
+        .expect(201);
+      expect([channel, body.order.items[0].unitPriceCents]).toEqual([channel, 15000]);
+      const added = await api
+        .post(`/api/v1/branches/${BRANCH}/orders/${body.order.id}/rounds`)
+        .set('Authorization', `Bearer ${owner}`)
+        .send({
+          expectedVersion: body.order.version,
+          items: [{ productId: 'prod-california', quantity: 1 }],
+        });
+      expect(added.status, JSON.stringify(added.body)).toBeLessThan(300);
+      expect(added.body.order.items[1].unitPriceCents).toBe(15000);
+    }
+  });
+
   it('oculta los productos marcados como ocultos en línea', async () => {
     const org = db().storefrontByBranch[BRANCH]!.organizationId;
     db().productsByOrg[org]!.find((p) => p.id === 'prod-california')!.onlineVisibility = 'hidden';
