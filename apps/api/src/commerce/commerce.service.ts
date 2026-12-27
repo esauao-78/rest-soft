@@ -411,6 +411,8 @@ export class CommerceService {
     idempotencyKey?: string,
     /** Solo lo pasa StorePaymentsService, con el pago ya confirmado por Mercado Pago */
     prepaid?: { trackingToken: string; test: boolean },
+    /** Quién lo tomó, cuando no fue la propia tienda */
+    takenBy?: { userId: string; fullName: string },
   ) {
     const { config, quote, isTableOrder, matchedTable, cleanCustomerName } =
       this.prepareCheckout(slug, input, Boolean(prepaid));
@@ -471,7 +473,7 @@ export class CommerceService {
         ),
         sendRound: true, // Llega UNA SOLA VEZ a cocina KDS (idempotente)
       },
-      {
+      takenBy ?? {
         userId: 'public-storefront',
         fullName: isTableOrder ? `QR Mesa #${input.tableNumber}` : 'Tienda en línea',
       },

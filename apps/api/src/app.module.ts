@@ -8,6 +8,7 @@ import { FixedAssetsService } from './accounting/fixed-assets.service';
 import { AccountingSuiteV3Service } from './accounting/accounting-suite-v3.service';
 import { AiProviderService } from './ai/ai-provider.service';
 import { AiWhatsappService } from './ai/ai-whatsapp.service';
+import { WhatsappInboxService } from './ai/whatsapp-inbox.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
 import { SalesHistoryService } from './cash/sales-history.service';
@@ -77,6 +78,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     StoreDirectoryService,
     AiProviderService,
     AiWhatsappService,
+    WhatsappInboxService,
     PaymentsCfdiService,
     SaasBillingService,
     MercadoPagoBillingService,

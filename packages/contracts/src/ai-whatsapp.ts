@@ -107,6 +107,8 @@ export interface WhatsAppQrSession {
   connectedDeviceLabel: string | null;
   expiresAt: string | null;
   connectedAt: string | null;
+  /** Evolution API ya envía a Restia los mensajes que llegan */
+  receivesMessages?: boolean;
   updatedAt: string;
 }
 
@@ -132,8 +134,29 @@ export interface WhatsAppBotConfig {
   metaTemplateName?: string;
   metaTemplateLanguage?: string;
   metaTokenConfigured?: boolean;
+  /** Clave secreta de la app de Meta guardada: sin ella no se aceptan mensajes */
+  metaAppSecretConfigured?: boolean;
+  /** Identificador de la cuenta de WhatsApp Business */
+  metaBusinessId?: string;
+  /** El asistente contesta solo. Apagado, los mensajes llegan a la bandeja sin respuesta */
+  autoReply?: boolean;
+  /** Lo que el negocio quiere que el asistente sepa: ubicación, promociones, formas de pago… */
+  knowledge?: string;
+  /** Dirección de la web para los enlaces que se envían al cliente */
+  webOrigin?: string;
+  /** Último mensaje de un cliente recibido desde WhatsApp */
+  lastInboundAt?: string;
   updatedAt: string;
 }
+
+/** Datos para que Meta entregue los mensajes a Restia; solo para dueño y gerente */
+export interface WhatsAppReceptionSetup {
+  callbackUrl: string | null;
+  verifyToken: string;
+}
+
+/** Horas sin respuesta del equipo para que el asistente retome la conversación */
+export const BOT_RESUME_HOURS = 12;
 
 export interface WhatsAppDraftCartItem {
   productId: string;
@@ -141,7 +164,11 @@ export interface WhatsAppDraftCartItem {
   quantity: number;
   unitPriceCents: number;
   note: string;
+  variantId?: string | null;
+  selectedOptionIds?: string[];
 }
+
+export type WhatsAppFulfillment = 'domicilio' | 'recoleccion';
 
 export interface ConversationMessage {
   id: string;
@@ -150,9 +177,14 @@ export interface ConversationMessage {
   sequence: number;
   direction: 'inbound' | 'outbound';
   sender: 'customer' | 'bot' | 'human_agent';
-  kind: 'text' | 'audio_transcript' | 'image_receipt';
+  kind: 'text' | 'audio_transcript' | 'image_receipt' | 'audio' | 'archivo';
   content: string;
   agentRole: AiAgentRole | null;
+  /** Identificador en WhatsApp de un mensaje enviado */
+  providerMessageId?: string;
+  /** Ausente mientras se envía y en mensajes que no salieron de Restia */
+  delivery?: 'enviado' | 'fallido';
+  deliveryDetail?: string;
   createdAt: string;
 }
 
@@ -167,6 +199,14 @@ export interface WhatsAppConversation {
   humanOwnerName: string | null;
   draftCart: WhatsAppDraftCartItem[];
   draftSubtotalCents: number;
+  /** Dirección técnica de WhatsApp a la que se responde */
+  replyAddress?: string;
+  pausedAt?: string;
+  draftFulfillment?: WhatsAppFulfillment | null;
+  draftAddress?: string;
+  draftZipCode?: string;
+  /** Total que vio el cliente, con envío */
+  draftTotalCents?: number;
   awaitingConfirmation: boolean;
   confirmedOrderId: string | null;
   confirmedOrderFolio: string | null;

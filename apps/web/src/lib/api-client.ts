@@ -207,6 +207,7 @@ import type {
   WhatsAppConversation,
   WhatsAppProviderKind,
   WhatsAppQrSession,
+  WhatsAppReceptionSetup,
   MerchantPaymentConfig,
   MercadoPagoChannel,
   MercadoPagoIntentRecord,
@@ -2067,6 +2068,7 @@ export const apiClient = {
       conversations: WhatsAppConversation[];
       metrics: AiUsageMetric[];
       account: AiAccountState;
+      reception?: WhatsAppReceptionSetup | null;
     }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp`);
   },
 
@@ -2091,6 +2093,10 @@ export const apiClient = {
       metaPhoneNumberId?: string;
       metaTemplateName?: string;
       metaTemplateLanguage?: string;
+      metaAppSecret?: string;
+      metaBusinessId?: string;
+      autoReply?: boolean;
+      knowledge?: string;
     },
   ) {
     return apiFetch<{ requestId: string; config: WhatsAppBotConfig }>(
@@ -2099,30 +2105,11 @@ export const apiClient = {
     );
   },
 
-  sendInboundWhatsApp(
-    branchId: string,
-    payload: {
-      eventId: string;
-      customerPhone: string;
-      customerName?: string;
-      kind: 'text' | 'audio_transcript' | 'image_receipt';
-      content: string;
-      simulateProviderFailure?: boolean;
-    },
-  ) {
-    return apiFetch<{
-      requestId: string;
-      duplicateIgnored: boolean;
-      botReplied: boolean;
-      handedOffToHuman: boolean;
-      conversation: WhatsAppConversation;
-      replyText: string | null;
-      createdOrderId: string | null;
-      requiresRequote: boolean;
-    }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp/inbound`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+  activateWhatsAppMeta(branchId: string) {
+    return apiFetch<{ phone: string; name: string }>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/meta/activate`,
+      { method: 'POST' },
+    );
   },
 
   toggleWhatsAppBotPause(branchId: string, conversationId: string, paused: boolean) {
@@ -2160,20 +2147,6 @@ export const apiClient = {
       qrSession: WhatsAppQrSession;
     }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp/qr/generate`, {
       method: 'POST',
-    });
-  },
-
-  confirmWhatsAppQr(
-    branchId: string,
-    payload: { phoneNumber?: string; deviceLabel?: string },
-  ) {
-    return apiFetch<{
-      requestId: string;
-      config: WhatsAppBotConfig;
-      qrSession: WhatsAppQrSession;
-    }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp/qr/confirm`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
     });
   },
 

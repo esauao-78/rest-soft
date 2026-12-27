@@ -6,6 +6,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpCode,
   Inject,
@@ -51,6 +52,7 @@ import {
   type RunSpecialistAgentInput,
   type UpdateWhatsAppConfigInput,
 } from '../ai/ai-whatsapp.service';
+import { WhatsappInboxService } from '../ai/whatsapp-inbox.service';
 import { AuthService } from '../auth/auth.service';
 import {
   MercadoPagoBillingService,
@@ -273,6 +275,7 @@ export class ApiController {
     @Inject(StoreDesignService) private readonly storeDesign: StoreDesignService,
     @Inject(StoreDirectoryService) private readonly storeDirectory: StoreDirectoryService,
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
+    @Inject(WhatsappInboxService) private readonly whatsappInbox: WhatsappInboxService,
     @Inject(AiProviderService) private readonly aiProvider: AiProviderService,
     @Inject(MercadoPagoBillingService) private readonly mpBilling: MercadoPagoBillingService,
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
@@ -302,6 +305,15 @@ export class ApiController {
 
   private requireSession(authHeader?: string): SessionContext {
     return this.auth.authenticateHeader(authHeader);
+  }
+
+  /** Dirección pública del servidor, a la que avisan Mercado Pago y WhatsApp */
+  private apiOrigin(req: RequestWithId): string | null {
+    const host = req.get('host') ?? '';
+    return (
+      process.env.RESTIA_API_ORIGIN?.trim().replace(/\/+$/, '') ||
+      (host && !/^(localhost|127\.)/.test(host) ? `https://${host}` : null)
+    );
   }
 
   private assertPublicOrdersOpen(organizationId: string): void {
@@ -2910,11 +2922,11 @@ export class ApiController {
     @Req() req: RequestWithId,
   ) {
     this.assertPublicOrdersOpen(this.commerce.storefrontOrganizationId(slug));
-    const host = req.get('host') ?? '';
-    const apiOrigin =
-      process.env.RESTIA_API_ORIGIN?.trim().replace(/\/+$/, '') ||
-      (host && !/^(localhost|127\.)/.test(host) ? `https://${host}` : null);
-    return this.storePayments.start(slug, body, { requestKey, webOrigin, apiOrigin });
+    return this.storePayments.start(slug, body, {
+      requestKey,
+      webOrigin,
+      apiOrigin: this.apiOrigin(req),
+    });
   }
 
   @Get('public/storefront-payment/:token')
@@ -3116,9 +3128,16 @@ export class ApiController {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
     this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
+    const state = await this.aiWhatsapp.getBranchAiState(session.organization.id, branchId);
+    await this.whatsappInbox.ensureEvolution(branchId, this.apiOrigin(req));
+    const isAdmin = ADMIN_ROLES.includes(session.role);
     return {
       requestId: req.requestId ?? 'req-ai-state',
-      ...(await this.aiWhatsapp.getBranchAiState(session.organization.id, branchId)),
+      ...state,
+      // Con estos datos se podrían simular mensajes: solo los ve quien administra
+      reception: isAdmin
+        ? this.whatsappInbox.receptionSetup(branchId, this.apiOrigin(req))
+        : null,
     };
   }
 
@@ -3127,11 +3146,17 @@ export class ApiController {
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Body() body: UpdateWhatsAppConfigInput,
+    @Headers('origin') origin: string | undefined,
     @Req() req: RequestWithId,
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
     this.assertBranchAccess(session, branchId);
+    if (origin) {
+      // Los enlaces que el asistente envía llevan a la web desde la que se configura
+      const config = this.aiWhatsapp.getOrInitConfig(session.organization.id, branchId);
+      if (/^https:\/\/[a-z0-9.-]+$/i.test(origin)) config.webOrigin = origin;
+    }
     return {
       requestId: req.requestId ?? 'req-ai-cfg',
       ...this.aiWhatsapp.updateConfig(
@@ -3141,6 +3166,63 @@ export class ApiController {
         this.toActor(session),
       ),
     };
+  }
+
+  /** Comprueba el número de Meta y activa la entrega de mensajes a Restia */
+  @Post('branches/:branchId/ai-whatsapp/meta/activate')
+  activateWhatsAppMeta(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
+    return this.whatsappInbox.activateMeta(
+      session.organization.id,
+      branchId,
+      this.apiOrigin(req),
+      this.toActor(session),
+    );
+  }
+
+  @Get('webhooks/whatsapp/meta/:branchId')
+  @Header('Content-Type', 'text/plain')
+  verifyWhatsAppMeta(@Param('branchId') branchId: string, @Req() req: RequestWithId) {
+    const query = req.query as Record<string, unknown>;
+    const text = (value: unknown) => (typeof value === 'string' ? value : '');
+    return this.whatsappInbox.verifyMeta(
+      branchId,
+      text(query['hub.mode']),
+      text(query['hub.verify_token']),
+      text(query['hub.challenge']),
+    );
+  }
+
+  /** Mensajes de clientes firmados por Meta */
+  @Post('webhooks/whatsapp/meta/:branchId')
+  @HttpCode(200)
+  receiveWhatsAppMeta(
+    @Param('branchId') branchId: string,
+    @Headers('x-hub-signature-256') signature: string | undefined,
+    @Req() req: RequestWithId & { rawBody?: Buffer },
+    @Body() body: unknown,
+  ) {
+    this.whatsappInbox.receiveMeta(branchId, req.rawBody, signature ?? '', body);
+    return { received: true };
+  }
+
+  /** Mensajes del celular vinculado por QR; la clave va en la dirección */
+  @Post('webhooks/whatsapp/evolution/:branchId/:token')
+  @HttpCode(200)
+  receiveWhatsAppEvolution(
+    @Param('branchId') branchId: string,
+    @Param('token') token: string,
+    @Body() body: unknown,
+  ) {
+    this.whatsappInbox.receiveEvolution(branchId, token, body);
+    return { received: true };
   }
 
   @Patch('branches/:branchId/ai-whatsapp/provider-key')
@@ -3204,7 +3286,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/ai-whatsapp/conversations/:conversationId/human-reply')
-  sendWhatsAppHumanReply(
+  async sendWhatsAppHumanReply(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Param('conversationId') conversationId: string,
@@ -3215,13 +3297,12 @@ export class ApiController {
     this.assertBranchAccess(session, branchId);
     return {
       requestId: req.requestId ?? 'req-ai-hum',
-      ...this.aiWhatsapp.sendHumanReply(
-        session.organization.id,
+      ...(await this.whatsappInbox.sendHumanReply(
+        session,
         branchId,
         conversationId,
-        body?.content ?? '',
-        this.toActor(session),
-      ),
+        body?.content,
+      )),
     };
   }
 
@@ -3261,6 +3342,8 @@ export class ApiController {
         session.organization.id,
         branchId,
         this.toActor(session),
+        (instanceName) =>
+          this.whatsappInbox.registerEvolution(branchId, instanceName, this.apiOrigin(req)),
       )),
     };
   }

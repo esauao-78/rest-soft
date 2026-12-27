@@ -8,7 +8,15 @@ const DAY_MS = 86_400_000;
 /** Un mismo teléfono no recibe más avisos que estos al día */
 const MAX_PER_PHONE = 3;
 
+/** Tiempo en que WhatsApp puede devolver como eco un mensaje enviado por Restia */
+const ECHO_MS = 5 * 60_000;
+
 export const metaTokenKey = (branchId: string) => `whatsapp:${branchId}`;
+export const metaAppSecretKey = (branchId: string) => `whatsapp-app:${branchId}`;
+export const metaGraphUrl = (path: string) =>
+  `https://graph.facebook.com/${process.env.META_GRAPH_VERSION?.trim() || 'v23.0'}/${path}`;
+
+type SendResult = Omit<WhatsappDelivery, 'at'> & { messageId?: string };
 
 /** Teléfono con lada de país y sin signos; un número de 10 dígitos se toma como de México */
 export function whatsappNumber(phone: string): string | null {
@@ -30,13 +38,42 @@ const spokenDate = (dateLocal: string) =>
 export class WhatsappSenderService {
   private readonly logger = new Logger(WhatsappSenderService.name);
 
+  private readonly recentlySent = new Map<string, Array<{ text: string; at: number }>>();
+
   constructor(@Inject(TenantStoreService) private readonly store: TenantStoreService) {}
+
+  /** Mensaje libre a quien ya escribió. Nunca lanza */
+  async sendText(cfg: WhatsAppBotConfig, address: string, text: string): Promise<SendResult> {
+    try {
+      return cfg.whatsappProvider === 'evolution_api'
+        ? await this.viaEvolution(cfg, address, text)
+        : await this.postMeta(cfg, address, { type: 'text', text: { body: text } });
+    } catch (error) {
+      this.logger.warn(`Mensaje de WhatsApp sin enviar: ${(error as Error).name}`);
+      return { status: 'fallido', detail: 'WhatsApp no respondió.' };
+    }
+  }
+
+  /** Distingue lo que envió Restia de lo que el equipo escribe desde el celular */
+  wasSentByRestia(branchId: string, text: string): boolean {
+    return (this.recentlySent.get(branchId) ?? []).some(
+      (sent) => sent.text === text.trim() && Date.now() - sent.at < ECHO_MS,
+    );
+  }
+
+  private remember(branchId: string, text: string): void {
+    const fresh = (this.recentlySent.get(branchId) ?? []).filter(
+      (sent) => Date.now() - sent.at < ECHO_MS,
+    );
+    this.recentlySent.set(branchId, [...fresh, { text: text.trim(), at: Date.now() }]);
+  }
 
   /** Avisa al cliente de su reserva. Nunca lanza: la reserva vale aunque el aviso falle */
   async confirmReservation(reservation: ReservationRecord): Promise<void> {
     let result: Omit<WhatsappDelivery, 'at'>;
     try {
-      result = await this.sendReservation(reservation);
+      const { status, detail } = await this.sendReservation(reservation);
+      result = { status, ...(detail ? { detail } : {}) };
     } catch (error) {
       this.logger.warn(`Aviso de reserva sin enviar: ${(error as Error).name}`);
       result = { status: 'fallido', detail: 'WhatsApp no respondió.' };
@@ -45,7 +82,7 @@ export class WhatsappSenderService {
     this.store.persistAndAudit();
   }
 
-  private async sendReservation(r: ReservationRecord): Promise<Omit<WhatsappDelivery, 'at'>> {
+  private async sendReservation(r: ReservationRecord): Promise<SendResult> {
     const db = this.store.getRawDatabase();
     const cfg = db.whatsappConfigByBranch[r.branchId];
     if (!cfg || cfg.organizationId !== r.organizationId) return { status: 'sin_conexion' };
@@ -84,6 +121,7 @@ export class WhatsappSenderService {
     if (!baseUrl || !apikey || qr?.mode !== 'evolution_live' || qr.status !== 'connected') {
       return { status: 'sin_conexion' as const };
     }
+    this.remember(cfg.branchId, text);
     return this.post(
       `${baseUrl}/message/sendText/${encodeURIComponent(qr.instanceName)}`,
       { apikey },
@@ -98,34 +136,39 @@ export class WhatsappSenderService {
     r: ReservationRecord,
     values: string[],
   ) {
+    // La plantilla dice que la reserva está confirmada: no sirve para la lista de espera
+    const template = r.status === 'lista_espera' ? '' : cfg.metaTemplateName;
+    return this.postMeta(
+      cfg,
+      to,
+      template
+        ? {
+            type: 'template',
+            template: {
+              name: template,
+              language: { code: cfg.metaTemplateLanguage || 'es_MX' },
+              components: [
+                {
+                  type: 'body',
+                  parameters: values.map((value) => ({ type: 'text', text: value })),
+                },
+              ],
+            },
+          }
+        : { type: 'text', text: { body: text } },
+    );
+  }
+
+  private async postMeta(cfg: WhatsAppBotConfig, address: string, message: object) {
     const stored =
       this.store.getRawDatabase().encryptedProviderSecrets?.[metaTokenKey(cfg.branchId)];
     if (!stored || !cfg.metaPhoneNumberId) return { status: 'sin_conexion' as const };
-    // La plantilla dice que la reserva está confirmada: no sirve para la lista de espera
-    const template = r.status === 'lista_espera' ? '' : cfg.metaTemplateName;
-    const version = process.env.META_GRAPH_VERSION?.trim() || 'v23.0';
+    // Quien oculta su número con un nombre de usuario se atiende por su identificador
+    const target = /^\d+$/.test(address) ? { to: address } : { recipient: address };
     return this.post(
-      `https://graph.facebook.com/${version}/${encodeURIComponent(cfg.metaPhoneNumberId)}/messages`,
+      metaGraphUrl(`${encodeURIComponent(cfg.metaPhoneNumberId)}/messages`),
       { Authorization: `Bearer ${decryptValue('providers', stored)}` },
-      {
-        messaging_product: 'whatsapp',
-        to,
-        ...(template
-          ? {
-              type: 'template',
-              template: {
-                name: template,
-                language: { code: cfg.metaTemplateLanguage || 'es_MX' },
-                components: [
-                  {
-                    type: 'body',
-                    parameters: values.map((value) => ({ type: 'text', text: value })),
-                  },
-                ],
-              },
-            }
-          : { type: 'text', text: { body: text } }),
-      },
+      { messaging_product: 'whatsapp', recipient_type: 'individual', ...target, ...message },
     );
   }
 
@@ -133,15 +176,24 @@ export class WhatsappSenderService {
     url: string,
     headers: Record<string, string>,
     body: unknown,
-  ): Promise<Omit<WhatsappDelivery, 'at'>> {
+  ): Promise<SendResult> {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (res.ok) return { status: 'enviado' };
-    this.logger.warn(`WhatsApp rechazó un aviso de reserva (${res.status})`);
+    if (res.ok) {
+      const data = (await Promise.resolve()
+        .then(() => res.json())
+        .catch(() => null)) as {
+        messages?: Array<{ id?: string }>;
+        key?: { id?: string };
+      } | null;
+      const messageId = data?.messages?.[0]?.id ?? data?.key?.id;
+      return { status: 'enviado', ...(messageId ? { messageId } : {}) };
+    }
+    this.logger.warn(`WhatsApp rechazó un mensaje (${res.status})`);
     return {
       status: 'fallido',
       detail:
