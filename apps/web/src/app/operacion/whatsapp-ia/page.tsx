@@ -8,6 +8,7 @@ import {
   type AiAccountState,
   type AiAgentRole,
   type AiUsageMetric,
+  type MetaSignupOffer,
   type SpecialistAgentResponse,
   type WhatsAppBotConfig,
   type WhatsAppConversation,
@@ -32,6 +33,7 @@ interface State {
   metrics: AiUsageMetric[];
   account: AiAccountState;
   reception?: WhatsAppReceptionSetup | null;
+  metaSignup?: MetaSignupOffer | null;
 }
 
 /** El número está listo para recibir y contestar mensajes */
@@ -39,7 +41,9 @@ function isConnected(config: WhatsAppBotConfig): boolean {
   return config.whatsappProvider === 'evolution_api'
     ? config.qrSession?.status === 'connected' && config.qrSession.mode === 'evolution_live'
     : Boolean(
-        config.metaTokenConfigured && config.metaAppSecretConfigured && config.metaPhoneNumberId,
+        config.metaTokenConfigured &&
+          (config.metaAppSecretConfigured || config.metaViaRestia) &&
+          config.metaPhoneNumberId,
       );
 }
 
@@ -195,6 +199,7 @@ export default function WhatsappIaPage() {
             <Connection
               branchId={branchId}
               config={state.config}
+              metaSignup={state.metaSignup ?? null}
               reception={state.reception ?? null}
               busy={busy}
               run={run}

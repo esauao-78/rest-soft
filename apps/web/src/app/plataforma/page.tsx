@@ -24,6 +24,7 @@ import {
 
 const ALL_SAAS_MODULES = SAAS_MODULE_CATALOG;
 import { PlatformInvoicingCard } from '@/components/invoicing/PlatformInvoicingCard';
+import { PlatformMetaCard } from '@/components/whatsapp/PlatformMetaCard';
 import { PlatformAiCard } from '@/components/ai/PlatformAiCard';
 import { StorePaymentsSettings } from '@/components/billing/StorePaymentsSettings';
 import { PLATFORM_TOKEN_KEY } from '@/lib/platform-token';
@@ -1127,6 +1128,9 @@ export default function PlataformaOwnerPage() {
         {platformToken && <PlatformAiCard platformToken={platformToken} />}
         {platformToken && (
           <PlatformInvoicingCard platformToken={platformToken} tenants={overview.tenants} />
+        )}
+        {platformToken && (
+          <PlatformMetaCard platformToken={platformToken} tenants={overview.tenants} />
         )}
 
         {/* Accesos de soporte temporales y auditados */}

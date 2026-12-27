@@ -148,7 +148,7 @@ export class WhatsappInboxService {
 
   // ---------- Claves ----------
 
-  private readSecret(name: string): string | null {
+  readSecret(name: string): string | null {
     const stored = this.store.getRawDatabase().encryptedProviderSecrets?.[name];
     if (!stored) return null;
     try {
@@ -159,7 +159,7 @@ export class WhatsappInboxService {
   }
 
   /** Clave de la dirección a la que WhatsApp avisa; se crea la primera vez */
-  private hookToken(branchId: string): string {
+  hookToken(branchId: string): string {
     const saved = this.readSecret(hookKey(branchId));
     if (saved) return saved;
     const token = crypto.randomBytes(24).toString('hex');
@@ -196,20 +196,48 @@ export class WhatsappInboxService {
   }
 
   receiveMeta(branchId: string, rawBody: Buffer | undefined, signature: string, body: unknown): void {
-    const appSecret = this.readSecret(metaAppSecretKey(branchId));
-    if (!appSecret || !rawBody) throw new ForbiddenException('Aviso no autorizado.');
-    const expected = `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
-    if (!safeEqual(expected, signature)) throw new ForbiddenException('Aviso no autorizado.');
-
+    this.assertMetaSignature(branchId, rawBody, signature);
     const organizationId =
       this.store.getRawDatabase().whatsappConfigByBranch[branchId]?.organizationId;
     if (!organizationId) return;
+    this.readMetaBody(body, (phoneNumberId) => this.metaConfig(organizationId, phoneNumberId));
+  }
+
+  /** Comprueba que el aviso lo firmó Meta con la clave guardada con ese nombre */
+  assertMetaSignature(owner: string, rawBody: Buffer | undefined, signature: string): void {
+    const appSecret = this.readSecret(metaAppSecretKey(owner));
+    if (!appSecret || !rawBody) throw new ForbiddenException('Aviso no autorizado.');
+    const expected = `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
+    if (!safeEqual(expected, signature)) throw new ForbiddenException('Aviso no autorizado.');
+  }
+
+  /** Cuentas de WhatsApp Business que retiraron el permiso */
+  removedAccounts(body: unknown): string[] {
+    return list(obj(body).entry).flatMap((entry) =>
+      list(entry.changes).flatMap((change) => {
+        const value = obj(change.value);
+        if (change.field !== 'account_update' || value.event !== 'PARTNER_REMOVED') return [];
+        const id = str(obj(value.waba_info).waba_id) || str(entry.id);
+        return id ? [id] : [];
+      }),
+    );
+  }
+
+  /** Reparte los mensajes de un aviso ya comprobado entre los números que atiende Restia */
+  readMetaBody(
+    body: unknown,
+    find: (phoneNumberId: string) => WhatsAppBotConfig | null | undefined,
+  ): void {
     for (const entry of list(obj(body).entry)) {
       for (const change of list(entry.changes)) {
-        if (change.field !== 'messages') continue;
+        if (change.field !== 'messages' && change.field !== 'smb_message_echoes') continue;
         const value = obj(change.value);
-        const cfg = this.metaConfig(organizationId, str(obj(value.metadata).phone_number_id));
+        const cfg = find(str(obj(value.metadata).phone_number_id));
         if (!cfg) continue;
+        if (change.field === 'smb_message_echoes') {
+          this.readEchoes(cfg, list(value.message_echoes));
+          continue;
+        }
         for (const status of list(value.statuses)) this.applyStatus(cfg, status);
         const contacts = list(value.contacts);
         for (const message of list(value.messages)) {
@@ -231,6 +259,23 @@ export class WhatsappInboxService {
           });
         }
       }
+    }
+  }
+
+  /** Mensajes que el equipo escribió desde el celular del negocio */
+  private readEchoes(cfg: WhatsAppBotConfig, echoes: Json[]): void {
+    for (const echo of echoes) {
+      const content = readMetaContent(echo);
+      const to = str(echo.to);
+      if (!content || !to || !str(echo.id)) continue;
+      this.acceptFromPhone(cfg, {
+        ...content,
+        id: str(echo.id),
+        address: to,
+        phone: to,
+        name: '',
+        sentAtMs: Number(echo.timestamp) * 1000,
+      });
     }
   }
 
@@ -315,7 +360,7 @@ export class WhatsappInboxService {
     return { phone: str(number.display_phone_number), name: str(number.verified_name) };
   }
 
-  private async askMeta(url: string, init: RequestInit, problem: string): Promise<Json> {
+  async askMeta(url: string, init: RequestInit, problem: string): Promise<Json> {
     let res: Response;
     try {
       res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });

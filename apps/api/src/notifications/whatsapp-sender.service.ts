@@ -13,8 +13,9 @@ const ECHO_MS = 5 * 60_000;
 
 export const metaTokenKey = (branchId: string) => `whatsapp:${branchId}`;
 export const metaAppSecretKey = (branchId: string) => `whatsapp-app:${branchId}`;
+export const metaGraphVersion = () => process.env.META_GRAPH_VERSION?.trim() || 'v23.0';
 export const metaGraphUrl = (path: string) =>
-  `https://graph.facebook.com/${process.env.META_GRAPH_VERSION?.trim() || 'v23.0'}/${path}`;
+  `https://graph.facebook.com/${metaGraphVersion()}/${path}`;
 
 type SendResult = Omit<WhatsappDelivery, 'at'> & { messageId?: string };
 

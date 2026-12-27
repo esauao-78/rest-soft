@@ -52,6 +52,11 @@ import {
   type RunSpecialistAgentInput,
   type UpdateWhatsAppConfigInput,
 } from '../ai/ai-whatsapp.service';
+import {
+  MetaSignupService,
+  type MetaSignupInput,
+  type UpdateMetaSignupInput,
+} from '../ai/meta-signup.service';
 import { WhatsappInboxService } from '../ai/whatsapp-inbox.service';
 import { AuthService } from '../auth/auth.service';
 import {
@@ -276,6 +281,7 @@ export class ApiController {
     @Inject(StoreDirectoryService) private readonly storeDirectory: StoreDirectoryService,
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
     @Inject(WhatsappInboxService) private readonly whatsappInbox: WhatsappInboxService,
+    @Inject(MetaSignupService) private readonly metaSignup: MetaSignupService,
     @Inject(AiProviderService) private readonly aiProvider: AiProviderService,
     @Inject(MercadoPagoBillingService) private readonly mpBilling: MercadoPagoBillingService,
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
@@ -3167,6 +3173,7 @@ export class ApiController {
       reception: isAdmin
         ? this.whatsappInbox.receptionSetup(branchId, this.apiOrigin(req))
         : null,
+      metaSignup: isAdmin ? this.metaSignup.offer(session.organization.id) : null,
     };
   }
 
@@ -3214,6 +3221,61 @@ export class ApiController {
       this.apiOrigin(req),
       this.toActor(session),
     );
+  }
+
+  /** Termina la conexión hecha en la ventana de Meta */
+  @Post('branches/:branchId/ai-whatsapp/meta/connect')
+  connectWhatsAppMeta(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: MetaSignupInput,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
+    return this.metaSignup.connect(
+      session.organization.id,
+      branchId,
+      body,
+      this.toActor(session),
+    );
+  }
+
+  @Post('branches/:branchId/ai-whatsapp/meta/disconnect')
+  async disconnectWhatsAppMeta(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    await this.metaSignup.disconnect(session.organization.id, branchId, this.toActor(session));
+    return { disconnected: true };
+  }
+
+  @Get('webhooks/whatsapp/restia')
+  @Header('Content-Type', 'text/plain')
+  verifyRestiaMeta(@Req() req: RequestWithId) {
+    const query = req.query as Record<string, unknown>;
+    const text = (value: unknown) => (typeof value === 'string' ? value : '');
+    return this.metaSignup.verify(
+      text(query['hub.mode']),
+      text(query['hub.verify_token']),
+      text(query['hub.challenge']),
+    );
+  }
+
+  /** Mensajes de todos los restaurantes conectados con la app de Meta de Restia */
+  @Post('webhooks/whatsapp/restia')
+  @HttpCode(200)
+  receiveRestiaMeta(
+    @Headers('x-hub-signature-256') signature: string | undefined,
+    @Req() req: RequestWithId & { rawBody?: Buffer },
+    @Body() body: unknown,
+  ) {
+    this.metaSignup.receive(req.rawBody, signature ?? '', body);
+    return { received: true };
   }
 
   @Get('webhooks/whatsapp/meta/:branchId')
@@ -3936,6 +3998,23 @@ export class ApiController {
       requestId: req.requestId ?? 'req-plat-ai',
       ai: await this.aiProvider.updatePlatform(authHeader, body),
     };
+  }
+
+  @Get('platform/meta-signup')
+  getPlatformMetaSignup(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    return this.metaSignup.platformState(authHeader, this.apiOrigin(req));
+  }
+
+  @Patch('platform/meta-signup')
+  updatePlatformMetaSignup(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: UpdateMetaSignupInput,
+    @Req() req: RequestWithId,
+  ) {
+    return this.metaSignup.updatePlatform(authHeader, body, this.apiOrigin(req));
   }
 
   @Patch('platform/payment-gateways')

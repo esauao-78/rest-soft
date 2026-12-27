@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   Inject,
@@ -299,6 +300,12 @@ export class AiWhatsappService {
     actor: { userId: string; fullName: string },
   ): { config: WhatsAppBotConfig } {
     const cfg = this.getOrInitConfig(organizationId, branchId);
+    if (
+      cfg.metaViaRestia &&
+      (input.rawSecret || input.metaAppSecret || input.metaPhoneNumberId || input.metaBusinessId)
+    ) {
+      throw new ConflictException('Desconecta WhatsApp de Meta antes de escribir otros datos.');
+    }
     if (input.whatsappProvider) cfg.whatsappProvider = input.whatsappProvider;
     if (input.llmProvider) cfg.llmProvider = input.llmProvider;
     if (input.phoneNumber?.trim()) cfg.phoneNumber = input.phoneNumber.trim();

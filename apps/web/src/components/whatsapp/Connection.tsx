@@ -1,14 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Copy, QrCode, Unplug } from 'lucide-react';
+import { QrCode, Unplug } from 'lucide-react';
 import type {
+  MetaSignupOffer,
   WhatsAppBotConfig,
   WhatsAppProviderKind,
   WhatsAppReceptionSetup,
 } from '@mesa-norte/contracts';
 import { Badge, BUTTON, Field, INPUT, Notice, Tabs } from '@/components/suite/kit';
 import { apiClient } from '@/lib/api-client';
+import { CopyRow } from './CopyRow';
+import { MetaSignup } from './MetaSignup';
 
 type Run = (action: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
@@ -18,12 +21,14 @@ export function Connection({
   branchId,
   config,
   reception,
+  metaSignup,
   busy,
   run,
 }: {
   branchId: string;
   config: WhatsAppBotConfig;
   reception: WhatsAppReceptionSetup | null;
+  metaSignup: MetaSignupOffer | null;
   busy: boolean;
   run: Run;
 }) {
@@ -43,13 +48,40 @@ export function Connection({
       {mode === 'evolution_api' ? (
         <QrConnection branchId={branchId} config={config} busy={busy} run={run} />
       ) : (
-        <MetaConnection
-          branchId={branchId}
-          config={config}
-          reception={reception}
-          busy={busy}
-          run={run}
-        />
+        <>
+          {reception && (metaSignup || config.metaViaRestia) && (
+            <MetaSignup
+              branchId={branchId}
+              config={config}
+              offer={metaSignup}
+              busy={busy}
+              run={run}
+            />
+          )}
+          {!config.metaViaRestia &&
+            (metaSignup && reception ? (
+              <details className="space-y-4">
+                <summary className="cursor-pointer text-sm font-semibold">
+                  Conectar con las claves de mi propia app de Meta
+                </summary>
+                <MetaConnection
+                  branchId={branchId}
+                  config={config}
+                  reception={reception}
+                  busy={busy}
+                  run={run}
+                />
+              </details>
+            ) : (
+              <MetaConnection
+                branchId={branchId}
+                config={config}
+                reception={reception}
+                busy={busy}
+                run={run}
+              />
+            ))}
+        </>
       )}
     </div>
   );
@@ -159,37 +191,6 @@ function QrConnection({
         </p>
       </div>
     </section>
-  );
-}
-
-function CopyRow({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div>
-      <p className="text-sm font-semibold">{label}</p>
-      <div className="mt-1 flex gap-2">
-        <input
-          readOnly
-          value={value}
-          aria-label={label}
-          onFocus={(e) => e.target.select()}
-          className={`${INPUT} font-mono text-xs`}
-        />
-        <button
-          type="button"
-          className={BUTTON.plain}
-          onClick={() =>
-            void navigator.clipboard.writeText(value).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            )
-          }
-        >
-          <Copy className="h-4 w-4" aria-hidden="true" />
-          {copied ? 'Copiado' : 'Copiar'}
-        </button>
-      </div>
-    </div>
   );
 }
 

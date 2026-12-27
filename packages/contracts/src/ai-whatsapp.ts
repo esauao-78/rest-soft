@@ -138,6 +138,12 @@ export interface WhatsAppBotConfig {
   metaAppSecretConfigured?: boolean;
   /** Identificador de la cuenta de WhatsApp Business */
   metaBusinessId?: string;
+  /** Conectado con la ventana de Meta y la app de Restia, sin claves propias */
+  metaViaRestia?: boolean;
+  /** El número también sigue en la app de WhatsApp Business del celular */
+  metaCoexistence?: boolean;
+  /** Ausente si el permiso no vence */
+  metaTokenExpiresAt?: string;
   /** El asistente contesta solo. Apagado, los mensajes llegan a la bandeja sin respuesta */
   autoReply?: boolean;
   /** Lo que el negocio quiere que el asistente sepa: ubicación, promociones, formas de pago… */
@@ -153,6 +159,30 @@ export interface WhatsAppBotConfig {
 export interface WhatsAppReceptionSetup {
   callbackUrl: string | null;
   verifyToken: string;
+}
+
+/** Datos públicos para abrir la ventana de registro de Meta */
+export interface MetaSignupOffer {
+  appId: string;
+  configId: string;
+  graphVersion: string;
+}
+
+/** `pilot`: solo lo ve el restaurante elegido, para probar antes de que Meta apruebe la app */
+export type MetaSignupMode = 'off' | 'pilot' | 'live';
+
+export interface MetaSignupSettings {
+  mode: MetaSignupMode;
+  appId: string;
+  configId: string;
+  pilotOrganizationId: string;
+}
+
+export interface MetaSignupPlatformState extends MetaSignupSettings {
+  hasAppSecret: boolean;
+  callbackUrl: string | null;
+  verifyToken: string;
+  connectedBranches: number;
 }
 
 /** Horas sin respuesta del equipo para que el asistente retome la conversación */

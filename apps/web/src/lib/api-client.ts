@@ -203,6 +203,9 @@ import type {
   TestAccountSummary,
   UserViewKey,
   WaiterNotification,
+  MetaSignupMode,
+  MetaSignupOffer,
+  MetaSignupPlatformState,
   WhatsAppBotConfig,
   WhatsAppConversation,
   WhatsAppProviderKind,
@@ -2082,6 +2085,7 @@ export const apiClient = {
       metrics: AiUsageMetric[];
       account: AiAccountState;
       reception?: WhatsAppReceptionSetup | null;
+      metaSignup?: MetaSignupOffer | null;
     }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp`);
   },
 
@@ -2121,6 +2125,23 @@ export const apiClient = {
   activateWhatsAppMeta(branchId: string) {
     return apiFetch<{ phone: string; name: string }>(
       `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/meta/activate`,
+      { method: 'POST' },
+    );
+  },
+
+  connectWhatsAppMeta(
+    branchId: string,
+    payload: { code: string; wabaId: string; phoneNumberId?: string; coexistence: boolean },
+  ) {
+    return apiFetch<{ phone: string; pin: string | null }>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/meta/connect`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  disconnectWhatsAppMeta(branchId: string) {
+    return apiFetch<{ disconnected: boolean }>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/meta/disconnect`,
       { method: 'POST' },
     );
   },
@@ -2667,6 +2688,27 @@ export const apiClient = {
       globalPaymentConfig: GlobalPaymentGatewayConfig;
     }>(
       '/platform/payment-gateways',
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      platformToken,
+    );
+  },
+
+  getPlatformMetaSignup(platformToken: string) {
+    return apiFetch<MetaSignupPlatformState>('/platform/meta-signup', {}, platformToken);
+  },
+
+  updatePlatformMetaSignup(
+    platformToken: string,
+    payload: {
+      mode: MetaSignupMode;
+      appId: string;
+      configId: string;
+      pilotOrganizationId: string;
+      appSecret?: string;
+    },
+  ) {
+    return apiFetch<MetaSignupPlatformState>(
+      '/platform/meta-signup',
       { method: 'PATCH', body: JSON.stringify(payload) },
       platformToken,
     );
