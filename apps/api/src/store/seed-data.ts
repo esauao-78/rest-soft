@@ -121,6 +121,7 @@ import type {
   WhatsAppConversation,
   MerchantPaymentConfig,
   MetaSignupSettings,
+  OwnerAssistantRecord,
   MercadoPagoIntentRecord,
   MercadoPagoWebhookLog,
   CfdiTaxpayerConfig,
@@ -236,6 +237,7 @@ export interface PersistedTenantDatabase {
   /** Modelo elegido en /plataforma */
   aiModel?: string;
   metaSignup?: MetaSignupSettings;
+  ownerAssistantByBranch?: Record<string, OwnerAssistantRecord>;
   encryptionKeyState?: { keyId: string; since: string };
   saasModuleEntitlements?: SaasModuleEntitlement[];
   hrEmployersByOrg?: Record<string, HrEmployer[]>;

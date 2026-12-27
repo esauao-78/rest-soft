@@ -9,6 +9,7 @@ import {
   type AiAgentRole,
   type AiUsageMetric,
   type MetaSignupOffer,
+  type OwnerAssistantState,
   type SpecialistAgentResponse,
   type WhatsAppBotConfig,
   type WhatsAppConversation,
@@ -20,12 +21,19 @@ import { Badge, BUTTON, HEADER_LINK, Notice, SuiteShell, Tabs } from '@/componen
 import { AssistantSettings } from '@/components/whatsapp/AssistantSettings';
 import { Connection } from '@/components/whatsapp/Connection';
 import { Inbox } from '@/components/whatsapp/Inbox';
+import { OwnerAssistant } from '@/components/whatsapp/OwnerAssistant';
 import { needsPerson } from '@/components/whatsapp/conversations';
 import { apiClient } from '@/lib/api-client';
 
-const TABS = ['bandeja', 'conexion', 'asistente', 'agentes'] as const;
+const TABS = ['bandeja', 'conexion', 'asistente', 'propietario', 'agentes'] as const;
 type Tab = (typeof TABS)[number];
 const POLL_MS = 8000;
+const AGENT_HINT = {
+  gerencia: 'Ventas de hoy, de ayer y de los últimos 30 días',
+  compras: 'Ingredientes que están bajo su mínimo',
+  marketing: 'Clientes a los que puedes escribir',
+  auditoria: 'Diferencias de caja y correcciones',
+};
 
 interface State {
   config: WhatsAppBotConfig;
@@ -34,6 +42,7 @@ interface State {
   account: AiAccountState;
   reception?: WhatsAppReceptionSetup | null;
   metaSignup?: MetaSignupOffer | null;
+  ownerAssistant?: OwnerAssistantState | null;
 }
 
 /** El número está listo para recibir y contestar mensajes */
@@ -183,6 +192,7 @@ export default function WhatsappIaPage() {
               ['bandeja', waiting > 0 ? `Bandeja (${waiting} por atender)` : 'Bandeja'],
               ['conexion', 'Conexión'],
               ['asistente', 'Asistente'],
+              ...(state.ownerAssistant ? [['propietario', 'Propietario'] as const] : []),
               ['agentes', 'Análisis del negocio'],
             ]}
           />
@@ -225,6 +235,21 @@ export default function WhatsappIaPage() {
               />
             </div>
           )}
+          {tab === 'propietario' &&
+            (state.ownerAssistant ? (
+              <OwnerAssistant
+                branchId={branchId}
+                state={state.ownerAssistant}
+                connected={connected}
+                botOn={botOn}
+                aiStopped={aiStopped}
+                usesMeta={state.config.whatsappProvider === 'whatsapp_cloud_api'}
+                busy={busy}
+                run={run}
+              />
+            ) : (
+              <Notice kind="warn">Solo el Dueño puede ver y configurar esta sección.</Notice>
+            ))}
           {tab === 'agentes' && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -239,7 +264,7 @@ export default function WhatsappIaPage() {
                     <Bot className="h-5 w-5 text-[#103D40]" aria-hidden="true" />
                     <strong className="text-sm">{AI_AGENT_ROLE_LABELS[role]}</strong>
                     <span className="text-xs text-[#48606A]">
-                      Analizar los datos de hoy
+                      {AGENT_HINT[role]}
                     </span>
                   </button>
                 ))}

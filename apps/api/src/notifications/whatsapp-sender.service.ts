@@ -55,6 +55,41 @@ export class WhatsappSenderService {
     }
   }
 
+  /** Plantilla aprobada por Meta, para quien no ha escrito en 24 horas. Nunca lanza */
+  async sendTemplate(
+    cfg: WhatsAppBotConfig,
+    address: string,
+    template: { name: string; language: string },
+    values: string[],
+  ): Promise<SendResult> {
+    try {
+      return await this.postMeta(cfg, address, this.templateMessage(template, values));
+    } catch (error) {
+      this.logger.warn(`Plantilla de WhatsApp sin enviar: ${(error as Error).name}`);
+      return { status: 'fallido', detail: 'WhatsApp no respondió.' };
+    }
+  }
+
+  private templateMessage(template: { name: string; language: string }, values: string[]) {
+    return {
+      type: 'template',
+      template: {
+        name: template.name,
+        language: { code: template.language || 'es_MX' },
+        components: [
+          {
+            type: 'body',
+            // Meta rechaza saltos de línea y espacios seguidos dentro de un dato
+            parameters: values.map((value) => ({
+              type: 'text',
+              text: value.replace(/\s+/g, ' ').trim(),
+            })),
+          },
+        ],
+      },
+    };
+  }
+
   /** Distingue lo que envió Restia de lo que el equipo escribe desde el celular */
   wasSentByRestia(branchId: string, text: string): boolean {
     return (this.recentlySent.get(branchId) ?? []).some(
@@ -143,19 +178,10 @@ export class WhatsappSenderService {
       cfg,
       to,
       template
-        ? {
-            type: 'template',
-            template: {
-              name: template,
-              language: { code: cfg.metaTemplateLanguage || 'es_MX' },
-              components: [
-                {
-                  type: 'body',
-                  parameters: values.map((value) => ({ type: 'text', text: value })),
-                },
-              ],
-            },
-          }
+        ? this.templateMessage(
+            { name: template, language: cfg.metaTemplateLanguage ?? '' },
+            values,
+          )
         : { type: 'text', text: { body: text } },
     );
   }

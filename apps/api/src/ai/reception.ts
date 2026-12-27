@@ -25,6 +25,9 @@ export interface ReceptionAnswer {
   items: ReceptionLine[];
   reply: string;
   needsPerson: boolean;
+  complaint: boolean;
+  /** Para el equipo, no para el cliente */
+  caseSummary: string;
   fulfillment: WhatsAppFulfillment | null;
   address: string;
   zipCode: string;
@@ -56,6 +59,8 @@ export const RECEPTION_SCHEMA = {
     nombre: text,
     respuesta: text,
     necesitaPersona: { type: 'boolean' },
+    esQueja: { type: 'boolean' },
+    resumenParaEquipo: text,
   },
   required: [
     'items',
@@ -65,6 +70,8 @@ export const RECEPTION_SCHEMA = {
     'nombre',
     'respuesta',
     'necesitaPersona',
+    'esQueja',
+    'resumenParaEquipo',
   ],
   additionalProperties: false,
 };
@@ -95,7 +102,9 @@ export function readReceptionAnswer(data: unknown): ReceptionAnswer {
   return {
     items,
     reply: clean(raw.respuesta, 1500),
-    needsPerson: raw.necesitaPersona === true,
+    needsPerson: raw.necesitaPersona === true || raw.esQueja === true,
+    complaint: raw.esQueja === true,
+    caseSummary: clean(raw.resumenParaEquipo, 400),
     fulfillment:
       raw.entrega === 'domicilio'
         ? 'domicilio'
@@ -205,5 +214,12 @@ export function isOrderConfirmation(message: string): boolean {
     plain.length <= 60 &&
     /\b(confirmo|confirmado|confirmar|dale|adelante)\b/.test(plain) &&
     !/[?¿]|\b(no|cancel\w*|antes|pero|agreg\w*|cambi\w*|quit\w*|falta\w*|espera\w*|sin|tambien)\b/.test(plain)
+  );
+}
+
+/** Respaldo para cuando la conversación pasa a una persona sin que la IA la haya leído */
+export function soundsLikeComplaint(message: string): boolean {
+  return /\bquej|\breclam|p[eé]simo|p[eé]sima|mal[ao] (servicio|atenci[oó]n)|\bfr[ií][ao]s?\b.*\blleg|\blleg.*\bfr[ií][ao]s?\b|equivocad|incomplet|nunca lleg|no (me )?ha llegado|devu[eé]lv|reembols/i.test(
+    message,
   );
 }

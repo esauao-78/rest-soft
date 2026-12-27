@@ -185,6 +185,64 @@ export interface MetaSignupPlatformState extends MetaSignupSettings {
   connectedBranches: number;
 }
 
+/** Qué conversaciones de clientes se le avisan al dueño */
+export type OwnerAlertLevel = 'todas' | 'quejas' | 'ninguna';
+
+/** Número del dueño que recibe el resumen diario y puede preguntar por el negocio */
+export interface OwnerAssistantRecord {
+  organizationId: string;
+  branchId: string;
+  /** Identificador de quien envió el código; vacío mientras no haya número */
+  phone: string;
+  /** A dónde se le escribe en WhatsApp */
+  address: string;
+  verifiedAt: string | null;
+  verifiedBy: string;
+  lastMessageAt: string | null;
+  dailyEnabled: boolean;
+  /** Hora local de la sucursal, de 0 a 23 */
+  hour: number;
+  alerts: OwnerAlertLevel;
+  /** Plantilla aprobada por Meta para escribirle después de 24 horas sin mensajes suyos */
+  templateName: string;
+  templateLanguage: string;
+  /** Último día cuyo resumen ya se atendió */
+  lastSummaryOn?: string;
+  summaryAttempts?: number;
+  lastDelivery?: {
+    kind: 'resumen' | 'aviso' | 'respuesta';
+    ok: boolean;
+    detail?: string;
+    at: string;
+  };
+}
+
+export interface OwnerAssistantState
+  extends Pick<
+    OwnerAssistantRecord,
+    | 'phone'
+    | 'verifiedAt'
+    | 'dailyEnabled'
+    | 'hour'
+    | 'alerts'
+    | 'templateName'
+    | 'templateLanguage'
+    | 'lastDelivery'
+  > {
+  /** Código que el dueño envía desde su celular para dar de alta su número */
+  pending: { code: string; expiresAt: string; link: string | null } | null;
+  /** Meta exige plantilla cuando pasan 24 horas sin mensajes del dueño */
+  needsTemplate: boolean;
+}
+
+export interface UpdateOwnerAssistantInput {
+  dailyEnabled?: boolean;
+  hour?: number;
+  alerts?: OwnerAlertLevel;
+  templateName?: string;
+  templateLanguage?: string;
+}
+
 /** Horas sin respuesta del equipo para que el asistente retome la conversación */
 export const BOT_RESUME_HOURS = 12;
 

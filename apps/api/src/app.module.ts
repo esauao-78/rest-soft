@@ -9,6 +9,8 @@ import { AccountingSuiteV3Service } from './accounting/accounting-suite-v3.servi
 import { AiProviderService } from './ai/ai-provider.service';
 import { AiWhatsappService } from './ai/ai-whatsapp.service';
 import { MetaSignupService } from './ai/meta-signup.service';
+import { OwnerAssistantService } from './ai/owner-assistant.service';
+import { OwnerReportService } from './ai/owner-report.service';
 import { WhatsappInboxService } from './ai/whatsapp-inbox.service';
 import { AuthService } from './auth/auth.service';
 import { CashService } from './cash/cash.service';
@@ -81,6 +83,8 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     StoreDirectoryService,
     AiProviderService,
     AiWhatsappService,
+    OwnerReportService,
+    OwnerAssistantService,
     WhatsappInboxService,
     MetaSignupService,
     PaymentsCfdiService,

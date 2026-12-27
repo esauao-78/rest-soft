@@ -24,6 +24,7 @@ import {
 import type { Request, Response } from 'express';
 import { map, type Observable } from 'rxjs';
 import type {
+  UpdateOwnerAssistantInput,
   BranchFloorResponse,
   BranchOperationalConfig,
   CatalogProduct,
@@ -52,6 +53,7 @@ import {
   type RunSpecialistAgentInput,
   type UpdateWhatsAppConfigInput,
 } from '../ai/ai-whatsapp.service';
+import { OwnerAssistantService } from '../ai/owner-assistant.service';
 import {
   MetaSignupService,
   type MetaSignupInput,
@@ -282,6 +284,7 @@ export class ApiController {
     @Inject(AiWhatsappService) private readonly aiWhatsapp: AiWhatsappService,
     @Inject(WhatsappInboxService) private readonly whatsappInbox: WhatsappInboxService,
     @Inject(MetaSignupService) private readonly metaSignup: MetaSignupService,
+    @Inject(OwnerAssistantService) private readonly ownerAssistant: OwnerAssistantService,
     @Inject(AiProviderService) private readonly aiProvider: AiProviderService,
     @Inject(MercadoPagoBillingService) private readonly mpBilling: MercadoPagoBillingService,
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
@@ -3174,7 +3177,73 @@ export class ApiController {
         ? this.whatsappInbox.receptionSetup(branchId, this.apiOrigin(req))
         : null,
       metaSignup: isAdmin ? this.metaSignup.offer(session.organization.id) : null,
+      ownerAssistant:
+        session.role === 'owner'
+          ? this.ownerAssistant.state(session.organization.id, branchId)
+          : null,
     };
+  }
+
+  /** Quien reciba estos avisos ve las finanzas: solo el Dueño decide a qué número llegan */
+  private requireOwnerAssistant(authHeader: string | undefined, branchId: string): SessionContext {
+    const session = this.requireSession(authHeader);
+    if (session.role !== 'owner') {
+      throw new ForbiddenException('Solo el Dueño puede configurar su asistente de WhatsApp.');
+    }
+    this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
+    return session;
+  }
+
+  @Post('branches/:branchId/ai-whatsapp/owner/code')
+  createOwnerCode(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+  ) {
+    const session = this.requireOwnerAssistant(authHeader, branchId);
+    return this.ownerAssistant.createCode(
+      session.organization.id,
+      branchId,
+      this.toActor(session),
+    );
+  }
+
+  @Patch('branches/:branchId/ai-whatsapp/owner')
+  updateOwnerAssistant(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: UpdateOwnerAssistantInput,
+  ) {
+    const session = this.requireOwnerAssistant(authHeader, branchId);
+    return this.ownerAssistant.update(
+      session.organization.id,
+      branchId,
+      body ?? {},
+      this.toActor(session),
+    );
+  }
+
+  @Post('branches/:branchId/ai-whatsapp/owner/remove')
+  removeOwnerNumber(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+  ) {
+    const session = this.requireOwnerAssistant(authHeader, branchId);
+    return this.ownerAssistant.removeNumber(
+      session.organization.id,
+      branchId,
+      this.toActor(session),
+    );
+  }
+
+  @Post('branches/:branchId/ai-whatsapp/owner/summary')
+  ownerSummary(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { send?: boolean },
+  ) {
+    const session = this.requireOwnerAssistant(authHeader, branchId);
+    return this.ownerAssistant.summaryNow(session.organization.id, branchId, body?.send === true);
   }
 
   @Patch('branches/:branchId/ai-whatsapp/config')

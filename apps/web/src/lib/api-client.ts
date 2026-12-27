@@ -205,6 +205,8 @@ import type {
   WaiterNotification,
   MetaSignupMode,
   MetaSignupOffer,
+  OwnerAssistantState,
+  UpdateOwnerAssistantInput,
   MetaSignupPlatformState,
   WhatsAppBotConfig,
   WhatsAppConversation,
@@ -2086,6 +2088,7 @@ export const apiClient = {
       account: AiAccountState;
       reception?: WhatsAppReceptionSetup | null;
       metaSignup?: MetaSignupOffer | null;
+      ownerAssistant?: OwnerAssistantState | null;
     }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp`);
   },
 
@@ -2143,6 +2146,34 @@ export const apiClient = {
     return apiFetch<{ disconnected: boolean }>(
       `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/meta/disconnect`,
       { method: 'POST' },
+    );
+  },
+
+  createOwnerCode(branchId: string) {
+    return apiFetch<OwnerAssistantState>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/owner/code`,
+      { method: 'POST' },
+    );
+  },
+
+  updateOwnerAssistant(branchId: string, payload: UpdateOwnerAssistantInput) {
+    return apiFetch<OwnerAssistantState>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/owner`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  removeOwnerNumber(branchId: string) {
+    return apiFetch<OwnerAssistantState>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/owner/remove`,
+      { method: 'POST' },
+    );
+  },
+
+  ownerSummary(branchId: string, send: boolean) {
+    return apiFetch<{ text: string; state: OwnerAssistantState }>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/owner/summary`,
+      { method: 'POST', body: JSON.stringify({ send }) },
     );
   },
 

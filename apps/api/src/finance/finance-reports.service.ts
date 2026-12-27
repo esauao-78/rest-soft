@@ -55,6 +55,12 @@ interface FlowEvent {
   isTransfer: boolean;
 }
 
+/** Negocio y sucursales cuyo dinero se suma */
+export interface MoneyScope {
+  organization: { id: string };
+  allowedBranches: ReadonlyArray<{ id: string; name: string; timezone: string }>;
+}
+
 @Injectable()
 export class FinanceReportsService {
   constructor(
@@ -95,7 +101,7 @@ export class FinanceReportsService {
     return total;
   }
 
-  private moneyAccounts(session: SessionContext) {
+  private moneyAccounts(session: MoneyScope) {
     return [
       ...session.allowedBranches.map((b) => ({
         id: drawerId(b.id),
@@ -108,7 +114,7 @@ export class FinanceReportsService {
   }
 
   cashFlow(
-    session: SessionContext,
+    session: MoneyScope,
     input: {
       mode: 'realizado' | 'previsto';
       from: string;
@@ -224,7 +230,7 @@ export class FinanceReportsService {
 
   /** Lo que falta por cobrar y por pagar; lo vencido se espera hoy */
   private expectedEvents(
-    session: SessionContext,
+    session: MoneyScope,
     to: string,
     today: string,
     accountId?: string,

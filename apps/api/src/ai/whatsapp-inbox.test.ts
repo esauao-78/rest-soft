@@ -5,7 +5,9 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { createConfiguredApp } from '../main';
 import { TenantStoreService } from '../store/tenant-store.service';
-import { isOrderConfirmation } from './reception';
+import { localHour } from '../finance/bank-ledger';
+import { OwnerAssistantService } from './owner-assistant.service';
+import { isOrderConfirmation, soundsLikeComplaint } from './reception';
 
 const BRANCH_ID = 'branch-brisa-centro';
 const BRANCH = `/api/v1/branches/${BRANCH_ID}`;
@@ -318,6 +320,158 @@ describe('WhatsApp: recibe a los clientes y les contesta', () => {
     expect(conversations()[0]!.botPaused).toBe(false);
   });
 
+  describe('asistente del propietario', () => {
+    const BOSS = '5216699998877';
+    const from = (phone: string, body: string, id = `wamid.o${++counter}`) => {
+      const payload = metaPayload({ type: 'text', text: { body }, from: phone, id });
+      payload.entry[0]!.changes[0]!.value.contacts = [{ wa_id: phone, profile: { name: 'Ana' } }];
+      return postMeta(payload).expect(200);
+    };
+    const sentTo = (to: string) => sent.filter((s) => s.body.to === to);
+    const bossText = () => (sentTo('526699998877').at(-1)?.body.text as unknown as { body?: string } | undefined)?.body;
+    const record = () => db().ownerAssistantByBranch![BRANCH_ID]!;
+    const register = async () => {
+      const { pending } = (await as(owner, 'post', '/ai-whatsapp/owner/code').expect(201)).body;
+      await from(BOSS, pending.code);
+      await settled(() => expect(bossText()).toContain('quedó registrado'));
+    };
+    const pay = (daysAgo: number, amountAppliedCents: number, orderId: string) => {
+      (db().paymentsByBranch[BRANCH_ID] ??= []).push({
+        id: `pay-${orderId}`,
+        organizationId: cfg().organizationId,
+        branchId: BRANCH_ID,
+        orderId,
+        orderFolio: orderId,
+        cashSessionId: 'cs-x',
+        method: 'efectivo',
+        confirmationSource: 'manual',
+        externalReference: null,
+        amountAppliedCents,
+        tenderedCents: amountAppliedCents,
+        changeCents: 0,
+        tipCents: 500,
+        createdBy: 'x',
+        createdAt: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+      } as never);
+    };
+
+    it('solo el Dueño da de alta el número, con un código de un solo uso', async () => {
+      const manager = (await api.post('/api/v1/auth/login').send({ email: 'carlos@brisadelpuerto.mx' }))
+        .body.token;
+      await as(manager, 'post', '/ai-whatsapp/owner/code').expect(403);
+      await as(manager, 'post', '/ai-whatsapp/owner/summary', { send: false }).expect(403);
+      expect((await as(waiter, 'get', '/ai-whatsapp').expect(200)).body.ownerAssistant).toBeNull();
+
+      const { pending } = (await as(owner, 'post', '/ai-whatsapp/owner/code').expect(201)).body;
+      expect(pending.code).toMatch(/^RESTIA \d{8}$/);
+      const digits = Number(pending.code.slice(7));
+      await from(CLIENT, `RESTIA ${digits === 10_000_000 ? digits + 1 : digits - 1}`);
+      await settled(() => expect(sent).toHaveLength(1));
+      expect(record().phone).toBe('');
+
+      await from(BOSS, pending.code.toLowerCase());
+      await settled(() => expect(bossText()).toContain('quedó registrado'));
+      expect(record().phone).toBe('+526699998877');
+      // Otro número con el mismo código ya no entra
+      await from(CLIENT, pending.code);
+      await settled(() => expect(sentTo('526691234567')).toHaveLength(2));
+      expect(record().phone).toBe('+526699998877');
+      expect(conversations().some((c) => c.customerPhone === '+526699998877')).toBe(false);
+    });
+
+    it('contesta al dueño con cifras del negocio y a un cliente se las niega', async () => {
+      await register();
+      pay(1, 123_400, 'o-ayer');
+      let prompt = '';
+      const real = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        if (String(input).startsWith('https://openrouter.ai/')) prompt = String(init?.body);
+        return real(input, init);
+      });
+      model = () => ({ respuesta: 'Ayer vendiste $1,234.00.' });
+      const id = 'wamid.repetido';
+      await from(BOSS, '¿Cuánto vendí ayer?', id);
+      await from(BOSS, '¿Cuánto vendí ayer?', id);
+      await settled(() => expect(bossText()).toBe('Ayer vendiste $1,234.00.'));
+      expect(sentTo('526699998877')).toHaveLength(2);
+      expect(prompt).toContain('$1,234.00');
+      expect(db().aiUsageMetricsByBranch[BRANCH_ID]![0]).toMatchObject({ agentRole: 'gerencia' });
+
+      await from(CLIENT, '¿Cuánto vendieron ayer?');
+      await settled(() => expect(sentTo('526691234567')).toHaveLength(1));
+      expect(JSON.stringify(sentTo('526691234567'))).toContain('no puedo compartir ventas');
+    });
+
+    it('manda un resumen al día, a su hora, y nunca dos', async () => {
+      await register();
+      const service = app.get(OwnerAssistantService);
+      const { timezone } = db().branches.find((b) => b.id === BRANCH_ID)!;
+      // Primer instante de hoy cuya hora local sea la pedida
+      const at = (hour: number) => {
+        const base = new Date();
+        base.setUTCMinutes(10, 0, 0);
+        const now = localHour(base.toISOString(), timezone);
+        return new Date(base.getTime() + (hour - now) * 3_600_000);
+      };
+      pay(0, 50_000, 'o-hoy');
+      const count = sent.length;
+      await service.sweep(at(7));
+      expect(sent).toHaveLength(count);
+      await service.sweep(at(8));
+      expect(bossText()).toContain('Resumen del');
+      expect(bossText()).toContain('*Faltantes*');
+      await service.sweep(at(9));
+      expect(sent).toHaveLength(count + 1);
+      delete record().lastSummaryOn;
+      await service.sweep(at(15));
+      expect(sent).toHaveLength(count + 1);
+    });
+
+    it('después de 24 horas Meta exige plantilla: la usa o explica por qué no salió', async () => {
+      await register();
+      record().lastMessageAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+      const now = () => as(owner, 'post', '/ai-whatsapp/owner/summary', { send: true }).expect(201);
+      const count = sent.length;
+      expect((await now()).body.state.lastDelivery).toMatchObject({ ok: false });
+      expect(sent).toHaveLength(count);
+      await as(owner, 'patch', '/ai-whatsapp/owner', { templateName: 'aviso_propietario' }).expect(200);
+      expect((await now()).body.state.lastDelivery).toMatchObject({ ok: true });
+      const template = sent.at(-1)!.body.template as unknown as {
+        name: string;
+        components: Array<{ parameters: Array<{ text: string }> }>;
+      };
+      expect(template.name).toBe('aviso_propietario');
+      expect(template.components[0]!.parameters).toHaveLength(2);
+      expect(template.components[0]!.parameters.every((p) => !p.text.includes('\n'))).toBe(true);
+      await as(owner, 'patch', '/ai-whatsapp/owner', { hour: 30 }).expect(400);
+    });
+
+    it('avisa de una queja una sola vez, con el teléfono del cliente', async () => {
+      await register();
+      await as(owner, 'patch', '/ai-whatsapp/owner', { alerts: 'quejas' }).expect(200);
+      const count = sentTo('526699998877').length;
+      model = () => answer('', { necesitaPersona: true, esQueja: false, resumenParaEquipo: 'Quiere hablar.' });
+      await from('5216690000001', 'Quiero hablar con alguien');
+      await settled(() => expect(sentTo('526690000001')).toHaveLength(1));
+      model = () =>
+        answer('', { necesitaPersona: true, esQueja: true, resumenParaEquipo: 'Su pedido llegó frío.' });
+      await from(CLIENT, 'Mi pedido llegó frío, qué mal');
+      await settled(() => expect(bossText()).toContain('*Queja de un cliente*'));
+      expect(bossText()).toContain('+526691234567');
+      expect(bossText()).toContain('Su pedido llegó frío.');
+      await from(CLIENT, '¿Hola?');
+      await settled(() => expect(conversations()[0]!.messages.at(-1)!.content).toBe('¿Hola?'));
+      expect(sentTo('526699998877')).toHaveLength(count + 1);
+    });
+
+    it('al quitar el número deja de recibir datos', async () => {
+      await register();
+      await as(owner, 'post', '/ai-whatsapp/owner/remove').expect(201);
+      await from(BOSS, 'resumen');
+      await settled(() => expect(bossText()).toBe('Hola, ¿qué te preparo?'));
+    });
+  });
+
   it('la respuesta de una persona se envía de verdad o avisa que no salió', async () => {
     await say('Hola');
     const id = conversations()[0]!.id;
@@ -446,4 +600,13 @@ describe('WhatsApp: recibe a los clientes y les contesta', () => {
       expect(isOrderConfirmation(no)).toBe(false);
     }
   });
+});
+
+it('reconoce quejas y no confunde pedidos', () => {
+  for (const text of ['Quiero poner una queja', 'La comida llegó fría', 'Mi pedido está incompleto', 'Pésimo servicio']) {
+    expect(soundsLikeComplaint(text)).toBe(true);
+  }
+  for (const text of ['Quiero dos california', '¿Tienen té frío?', '¿A qué hora cierran?']) {
+    expect(soundsLikeComplaint(text)).toBe(false);
+  }
 });

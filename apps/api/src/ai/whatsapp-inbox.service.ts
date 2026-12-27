@@ -25,6 +25,7 @@ import {
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { AiWhatsappService } from './ai-whatsapp.service';
+import { OwnerAssistantService } from './owner-assistant.service';
 
 const hookKey = (branchId: string) => `whatsapp-hook:${branchId}`;
 /** Un mensaje más viejo se guarda, pero contestarlo confundiría al cliente */
@@ -144,6 +145,7 @@ export class WhatsappInboxService {
     @Inject(AiWhatsappService) private readonly assistant: AiWhatsappService,
     @Inject(WhatsappSenderService) private readonly sender: WhatsappSenderService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
+    @Inject(OwnerAssistantService) private readonly owner: OwnerAssistantService,
   ) {}
 
   // ---------- Claves ----------
@@ -505,6 +507,7 @@ export class WhatsappInboxService {
   private accept(cfg: WhatsAppBotConfig, message: IncomingMessage): void {
     if (!message.content.trim()) return;
     cfg.lastInboundAt = new Date().toISOString();
+    if (this.owner.intercept(cfg, { ...message, phone: this.identity(message) })) return;
     void this.answer(cfg, message).catch((error: unknown) => {
       this.logger.error(`Mensaje de WhatsApp sin atender: ${(error as Error)?.name ?? 'error'}`);
     });
@@ -532,9 +535,17 @@ export class WhatsappInboxService {
         (m) => m.eventId === `${message.id}::reply`,
       );
       if (reply) await this.deliver(cfg, result.conversation, reply);
+      if (result.handOff) await this.owner.notifyHandOff(result.conversation, result.handOff);
     } catch (error) {
       const conv = this.conversationOf(cfg, customerPhone);
-      if (conv) this.assistant.handOffAfterError(conv);
+      if (conv) {
+        this.assistant.handOffAfterError(conv);
+        await this.owner.notifyHandOff(conv, {
+          reason: conv.humanOwnerName ?? '',
+          complaint: false,
+          summary: '',
+        });
+      }
       throw error;
     }
   }
