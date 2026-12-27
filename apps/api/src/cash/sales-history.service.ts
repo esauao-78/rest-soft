@@ -35,6 +35,12 @@ import type { Actor } from '../finance/expenses.service';
 import { expenseCategories } from '../finance/operation-entries';
 import { TenantStoreService } from '../store/tenant-store.service';
 
+const RECONCILED_LOCK =
+  'Este corte ya está conciliado. Deshaz la conciliación en Arqueos de caja para eliminar sus movimientos.';
+const DEPOSIT_LOCK =
+  'Este depósito viene de la conciliación del corte. Para quitarlo, deshaz la conciliación en Arqueos de caja.';
+const EXPENSE_LOCK = 'Este movimiento viene de un gasto. Elimina el gasto en la sección Gastos.';
+
 @Injectable()
 export class SalesHistoryService {
   constructor(@Inject(TenantStoreService) private readonly store: TenantStoreService) {}
@@ -209,6 +215,7 @@ export class SalesHistoryService {
         registerName: session.registerName,
       });
       const deposit = session.reconciliation?.depositCents ?? 0;
+      const locked = session.reconciliation ? { lockedReason: RECONCILED_LOCK } : {};
       return [
         ...session.movements.map((m) => ({
           ...base(m.createdAt),
@@ -218,6 +225,7 @@ export class SalesHistoryService {
           comment: m.reason,
           accountName: accountName.get(m.bankAccountId ?? '') ?? null,
           createdBy: m.createdBy,
+          ...(m.expenseId ? { lockedReason: EXPENSE_LOCK } : locked),
         })),
         ...session.postCloseAdjustments.map((a) => ({
           ...base(a.createdAt),
@@ -227,6 +235,7 @@ export class SalesHistoryService {
           comment: a.reason,
           accountName: null,
           createdBy: a.authorizedBy,
+          ...locked,
         })),
         ...(session.reconciliation && deposit > 0
           ? [
@@ -238,6 +247,7 @@ export class SalesHistoryService {
                 comment: 'Depósito al conciliar el corte',
                 accountName: accountName.get(session.reconciliation.depositAccountId ?? '') ?? null,
                 createdBy: session.reconciliation.reconciledBy,
+                lockedReason: DEPOSIT_LOCK,
               },
             ]
           : []),
@@ -377,6 +387,67 @@ export class SalesHistoryService {
     session.reconciliation = null;
     this.auditSession(session, actor, 'session_unreconciled', 'Conciliación del corte deshecha');
     return { session };
+  }
+
+  /**
+   * Quita un movimiento o un ajuste de corte. Si la caja ya cerró, el efectivo esperado y la
+   * diferencia se recalculan; lo contado no cambia. El rastro queda en la auditoría.
+   */
+  removeMovement(
+    organizationId: string,
+    branchId: string,
+    sessionId: string,
+    movementId: string,
+    input: { reason?: string },
+    actor: Actor,
+  ): { removed: true } {
+    const db = this.store.getRawDatabase();
+    const session = (db.cashSessionsByBranch[branchId] ?? []).find(
+      (s) => s.id === sessionId && s.organizationId === organizationId,
+    );
+    if (!session) throw new NotFoundException('Corte de caja no encontrado.');
+    const reason = String(input?.reason ?? '').trim();
+    if (reason.length < 3) {
+      throw new BadRequestException('Escribe el motivo para eliminarlo (mínimo 3 letras).');
+    }
+    const movement = session.movements.find((m) => m.id === movementId);
+    const adjustment = session.postCloseAdjustments.find((a) => a.id === movementId);
+    if (!movement && !adjustment) {
+      throw new NotFoundException('Este movimiento ya no existe. Actualiza la página.');
+    }
+    if (movement?.expenseId) throw new ConflictException(EXPENSE_LOCK);
+    if (session.reconciliation) throw new ConflictException(RECONCILED_LOCK);
+
+    let signedCents: number;
+    if (movement) {
+      signedCents = movement.type === 'ingreso' ? movement.amountCents : -movement.amountCents;
+      // Primero la cuenta: si su conciliación bancaria ya terminó, falla sin cambiar nada
+      removeBankMovements(
+        db,
+        organizationId,
+        (m) => m.sourceType === 'movimiento_caja' && m.sourceId === movement.id,
+      );
+      session.movements = session.movements.filter((m) => m.id !== movement.id);
+      if (session.status === 'cerrada') {
+        session.expectedCashCents = (session.expectedCashCents ?? 0) - signedCents;
+        session.differenceCents = (session.declaredCashCents ?? 0) - session.expectedCashCents;
+      }
+    } else {
+      signedCents = adjustment!.deltaCents;
+      session.postCloseAdjustments = session.postCloseAdjustments.filter(
+        (a) => a.id !== movementId,
+      );
+    }
+    const removed = movement
+      ? `${movement.type} «${movement.reason}» de ${movement.createdBy}`
+      : `ajuste de corte «${adjustment!.reason}» de ${adjustment!.authorizedBy}`;
+    this.auditSession(
+      session,
+      actor,
+      'movement_removed',
+      `Eliminado en ${session.registerName}: ${removed}, $${(signedCents / 100).toFixed(2)}. Motivo: ${reason}`,
+    );
+    return { removed: true };
   }
 
   private auditSession(session: CashSession, actor: Actor, action: string, reason: string) {

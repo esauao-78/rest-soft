@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Plus } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import {
   CASH_MOVEMENT_LABELS,
   DAY_SHIFT_LABELS,
@@ -33,6 +33,7 @@ import {
   Kpis,
   MasterDetail,
   MoneyInput,
+  Notice,
   PeriodFilter,
   Toolbar,
   requireMoney,
@@ -302,8 +303,19 @@ export function MovementsTab({
   onPeriod,
   onClearPeriod,
   onNew,
-}: SalesTabProps & { onNew: (() => void) | null }) {
+  branchId,
+  canRemove,
+  onDone,
+}: SalesTabProps & {
+  onNew: (() => void) | null;
+  branchId: string;
+  canRemove: boolean;
+  onDone: (message: string) => Promise<void>;
+}) {
   const f = useFilters();
+  const [removing, setRemoving] = useState<CashMovementRow | null>(null);
+  const [reason, setReason] = useState('');
+  const [locked, setLocked] = useState<string | null>(null);
   const all = data?.movements ?? [];
   const rows = all.filter(
     (m) =>
@@ -326,6 +338,27 @@ export function MovementsTab({
     { label: 'Comentario', value: (m) => m.comment },
     { label: 'Registró', value: (m) => m.createdBy, wide: true },
   ];
+  const actions: Column<CashMovementRow> = {
+    label: 'Eliminar',
+    value: () => '',
+    right: true,
+    render: (m) => (
+      <button
+        type="button"
+        title="Eliminar"
+        aria-label={`Eliminar ${MOVEMENT_LABELS[m.type]} de ${formatMxn(m.amountCents)}: ${m.comment}`}
+        onClick={() => {
+          setLocked(m.lockedReason ?? null);
+          if (m.lockedReason) return;
+          setReason('');
+          setRemoving(m);
+        }}
+        className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-[#FBEAEA]"
+      >
+        <Trash2 className="h-4 w-4" aria-hidden="true" />
+      </button>
+    ),
+  };
   return (
     <>
       <Toolbar
@@ -372,13 +405,55 @@ export function MovementsTab({
           { label: 'Total', value: formatMxn(sumBy(rows, (m) => m.amountCents)) },
         ]}
       />
+      {locked && (
+        <Notice kind="warn" onClose={() => setLocked(null)}>
+          {locked}
+        </Notice>
+      )}
       <DataTable
         rows={rows}
-        columns={columns}
+        columns={canRemove ? [...columns, actions] : columns}
         rowKey={(m) => m.id}
         loading={loading}
         empty="No hay movimientos de caja con estos filtros."
       />
+      {removing && (
+        <FormDialog
+          title="Eliminar movimiento"
+          submitLabel="Eliminar"
+          danger
+          onClose={() => setRemoving(null)}
+          onSubmit={async () => {
+            await suiteApi.removeMovement(branchId, removing.sessionId, removing.id, reason.trim());
+            await onDone('Movimiento eliminado. El corte se recalculó.');
+          }}
+        >
+          <Facts
+            rows={[
+              ['Tipo', MOVEMENT_LABELS[removing.type]],
+              ['Monto', formatMxn(removing.amountCents)],
+              ['Caja', removing.registerName],
+              ['Comentario', removing.comment],
+            ]}
+          />
+          <p className="text-sm text-[#48606A]">
+            {removing.accountName
+              ? `También se quita de la cuenta ${removing.accountName}. `
+              : ''}
+            No se puede recuperar. Queda en la auditoría quién lo eliminó y por qué.
+          </p>
+          <Field label="Motivo">
+            <input
+              required
+              minLength={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Ej. fue una prueba"
+              className={INPUT}
+            />
+          </Field>
+        </FormDialog>
+      )}
     </>
   );
 }

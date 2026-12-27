@@ -76,6 +76,10 @@ export const suiteApi = {
       categoryId?: string | null;
     },
   ) => send('POST', branchId, `/cash/sessions/${id(sessionId)}/movements`, body),
+  removeMovement: (branchId: string, sessionId: string, movementId: string, reason: string) =>
+    send('POST', branchId, `/cash/sessions/${id(sessionId)}/movements/${id(movementId)}/remove`, {
+      reason,
+    }),
   reconcileSession: (branchId: string, sessionId: string, body: ReconcileSessionInput) =>
     send('POST', branchId, `/cash/sessions/${id(sessionId)}/reconciliation`, body),
   undoReconcileSession: (branchId: string, sessionId: string) =>

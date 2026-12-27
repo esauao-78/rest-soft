@@ -147,6 +147,19 @@ export class FinanceController {
     return this.sales.undoReconcile(orgId, branchId, id, actor);
   }
 
+  @Post('cash/sessions/:id/movements/:movementId/remove')
+  @HttpCode(200)
+  removeCashMovement(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('id') id: string,
+    @Param('movementId') movementId: string,
+    @Body() body: { reason?: string },
+  ) {
+    const { orgId, actor } = this.admin(auth, branchId);
+    return this.sales.removeMovement(orgId, branchId, id, movementId, body, actor);
+  }
+
   // ---------- Reservas ----------
 
   @Get('reservations')

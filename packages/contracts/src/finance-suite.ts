@@ -488,6 +488,8 @@ export interface CashMovementRow {
   hour: number;
   registerName: string;
   type: 'ingreso' | 'retiro' | 'gasto_caja' | 'ajuste';
+  /** Por qué no se puede eliminar; sin él, sí se puede */
+  lockedReason?: string;
   /** Con signo: positivo entra a la caja */
   amountCents: number;
   comment: string;

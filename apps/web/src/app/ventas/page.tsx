@@ -113,6 +113,9 @@ export default function VentasPage() {
           {tab === 'movimientos' && (
             <MovementsTab
               {...shared}
+              branchId={branchId}
+              canRemove={isAdmin}
+              onDone={onDone}
               onNew={
                 canOperate
                   ? () => {

@@ -278,6 +278,61 @@ describe('Ventas, gastos y finanzas cuadran con contabilidad', () => {
     await send('delete', `/finance/other-transactions/${first.id}`).expect(409);
   });
 
+  it('eliminar movimientos y ajustes recalcula el corte, la cuenta y la contabilidad', async () => {
+    const session = () =>
+      store.getRawDatabase().cashSessionsByBranch[BRANCH_ID]!.find((s) => s.id === cash)!;
+    const accountId = (await money()).accounts[0].id;
+    const before = await money();
+    const move = async (body: object) =>
+      (await send('post', `/cash/sessions/${cash}/movements`, body).expect(201)).body.movement
+        .id as string;
+    const remove = (id: string, reason = 'Fue una prueba', as = token) =>
+      send('post', `/cash/sessions/${cash}/movements/${id}/remove`, { reason }, as);
+
+    const toBank = await move({
+      type: 'retiro',
+      amountCents: 10_000,
+      reason: 'Al banco',
+      bankAccountId: accountId,
+    });
+    const income = await move({ type: 'ingreso', amountCents: 2_000, reason: 'Cambio' });
+    await send('post', `/cash/sessions/${cash}/close`, { declaredCashCents: 42_000 }).expect(201);
+    expect(session()).toMatchObject({ expectedCashCents: 42_000, differenceCents: 0 });
+    const adjustment = (
+      await send('post', `/cash/sessions/${cash}/adjustments`, {
+        deltaCents: 17_400,
+        reason: 'pruebas',
+      }).expect(201)
+    ).body.adjustment.id as string;
+    await expectMatched();
+
+    await remove(adjustment, 'x').expect(400);
+    await remove(adjustment, 'Fue una prueba', await login('carlos@brisadelpuerto.mx')).expect(403);
+    await send('post', `/cash/sessions/${cash}/reconciliation`, { cashCents: 42_000 }).expect(201);
+    await remove(adjustment).expect(409);
+    await send('delete', `/cash/sessions/${cash}/reconciliation`).expect(200);
+
+    await remove(adjustment).expect(200);
+    await remove(adjustment).expect(404);
+    expect(session().postCloseAdjustments).toEqual([]);
+    await remove(income).expect(200);
+    expect(session()).toMatchObject({ expectedCashCents: 40_000, differenceCents: 2_000 });
+    await remove(toBank).expect(200);
+    expect(session()).toMatchObject({
+      expectedCashCents: 50_000,
+      declaredCashCents: 42_000,
+      differenceCents: -8_000,
+      movements: [],
+    });
+    expect((await money()).accounts[0].balanceCents).toBe(before.accounts[0].balanceCents);
+    await expectMatched();
+    const { movements } = (
+      await send('get', `/cash/history?from=${today}&to=${today}`).expect(200)
+    ).body;
+    expect(movements).toEqual([]);
+    expect(JSON.stringify(store.getRawDatabase())).toContain('Motivo: Fue una prueba');
+  });
+
   it('flujo previsto: suma lo pendiente a partir del saldo de hoy', async () => {
     const start = (await money()).total;
     await send('post', '/expenses', {
