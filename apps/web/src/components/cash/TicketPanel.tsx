@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import {
+  PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
   formatMxn,
@@ -185,9 +186,11 @@ export function TicketPanel({
                 onChange={(e) => setMethod(e.target.value as PaymentMethod)}
                 className={`${INPUT} mt-1 font-normal`}
               >
-                <option value="efectivo">Efectivo</option>
-                <option value="tarjeta_externa">Tarjeta (en la terminal)</option>
-                <option value="transferencia">Transferencia</option>
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {PAYMENT_METHOD_LABELS[m]}
+                  </option>
+                ))}
               </select>
             </label>
             )}

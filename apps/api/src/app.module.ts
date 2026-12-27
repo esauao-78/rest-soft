@@ -19,6 +19,7 @@ import { StorePaymentsService } from './commerce/store-payments.service';
 import { CostingService } from './costing/costing.service';
 import { ApiController } from './controllers/api.controller';
 import { FinanceController } from './controllers/finance.controller';
+import { WhatsappSenderService } from './notifications/whatsapp-sender.service';
 import { CrmService } from './crm/crm.service';
 import { EquipmentService } from './equipment/equipment.service';
 import { ExpensesService } from './finance/expenses.service';
@@ -66,6 +67,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     FinanceReportsService,
     SalesHistoryService,
     CrmService,
+    WhatsappSenderService,
     CommerceService,
     StorePaymentsService,
     StoreDesignService,

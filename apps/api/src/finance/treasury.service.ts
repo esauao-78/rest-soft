@@ -9,11 +9,13 @@ import * as crypto from 'node:crypto';
 import {
   OTHER_TRANSACTION_CATEGORIES,
   addDays,
+  isCardMethod,
   receivableFeeCents,
   type AccountReconciliation,
   type BankAccountRecord,
   type OtherTransactionCategory,
   type OtherTransactionRecord,
+  type PaymentMethod,
   type PaymentTerms,
   type ReceivableRow,
   type ReceivableSettlement,
@@ -236,18 +238,19 @@ export class TreasuryService {
       const onlineOrders = new Set(
         payments.filter((p) => p.externalReference?.startsWith('MP:')).map((p) => p.orderId),
       );
-      const channelOf = (method: string, orderId: string): PaymentTerms['channel'] =>
-        method === 'tarjeta_externa'
+      const channelOf = (method: PaymentMethod, orderId: string): PaymentTerms['channel'] =>
+        isCardMethod(method) || method === 'voucher'
           ? 'tarjeta'
           : onlineOrders.has(orderId)
             ? 'mercado_pago'
             : 'transferencia';
       const add = (
-        entry: { id: string; orderId: string; orderFolio: string; method: string; createdAt: string },
+        entry: { id: string; orderId: string; orderFolio: string; method: PaymentMethod; createdAt: string },
         grossCents: number,
         label: string,
       ) => {
-        if (entry.method === 'efectivo') return;
+        // Lo cargado a un cliente aparece abajo, como cuenta por cobrar
+        if (entry.method === 'efectivo' || entry.method === 'cta_cliente') return;
         const channel = channelOf(entry.method, entry.orderId);
         const term = terms.find((t) => t.channel === channel)!;
         const date = localDate(entry.createdAt, timezone);

@@ -127,6 +127,11 @@ export interface WhatsAppBotConfig {
   providerComplianceNotice: string;
   /** Estado de vinculación por código QR (Evolution API / WhatsApp Web) */
   qrSession?: WhatsAppQrSession;
+  /** Datos de la API oficial de Meta; el token se guarda cifrado aparte */
+  metaPhoneNumberId?: string;
+  metaTemplateName?: string;
+  metaTemplateLanguage?: string;
+  metaTokenConfigured?: boolean;
   updatedAt: string;
 }
 

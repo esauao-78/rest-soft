@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import {
+  ORDER_PRICE_CHANNEL,
   evaluateProductSelection,
   resolveProductBasePriceCents,
   splitAmountEvenlyCents,
@@ -19,11 +20,20 @@ import {
   type OrderCustomerInfo,
   type OrderLineItem,
   type PersistedOrder,
+  type PlannedPayment,
   type SalesChannel,
   type SplitPart,
 } from '@mesa-norte/contracts';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { KdsService } from '../kds/kds.service';
+import {
+  applyDeliveryInput,
+  cleanCustomer,
+  cleanDeliveryFee,
+  cleanPaymentPlan,
+  ensureTrackingToken,
+  type OrderDeliveryInput,
+} from '../delivery/order-delivery';
 
 export interface OrderItemRequestInput {
   productId: string;
@@ -41,6 +51,17 @@ export interface CreateOrderInput {
   tag?: string | null;
   items?: OrderItemRequestInput[];
   sendRound?: boolean;
+  /** Solo domicilio */
+  delivery?: OrderDeliveryInput;
+  deliveryFeeCents?: number;
+}
+
+export interface UpdateOrderDetailsInput {
+  expectedVersion: number;
+  customer?: OrderCustomerInfo | null;
+  delivery?: OrderDeliveryInput;
+  deliveryFeeCents?: number;
+  paymentPlan?: PlannedPayment[];
 }
 
 export interface AddRoundInput {
@@ -65,14 +86,6 @@ export interface CancelLineInput {
 export type CancelOrderInput = Omit<CancelLineInput, 'lineItemId'>;
 
 /** Todo pedido de Restia lleva el precio normal; el de plataformas ('domicilio') es solo para apps externas */
-const CHANNEL_TO_PRICE_CHANNEL: Record<OrderChannel, SalesChannel> = {
-  mesa: 'mesa',
-  mostrador: 'mostrador',
-  express: 'mostrador',
-  para_llevar: 'mostrador',
-  domicilio: 'mesa',
-};
-
 @Injectable()
 export class OrdersService {
   constructor(
@@ -123,7 +136,7 @@ export class OrdersService {
     branchId: string,
     channel: OrderChannel,
     inputs: readonly OrderItemRequestInput[],
-    priceChannel: SalesChannel = CHANNEL_TO_PRICE_CHANNEL[channel],
+    priceChannel: SalesChannel = ORDER_PRICE_CHANNEL[channel],
   ): OrderLineItem[] {
     const db = this.store.getRawDatabase();
     const products = db.productsByOrg[organizationId] ?? [];
@@ -287,7 +300,8 @@ export class OrdersService {
           tableBenefit = table.appliedBenefit ?? null;
         }
 
-        if (input.channel === 'domicilio' && !input.customer?.address?.trim()) {
+        const customer = cleanCustomer(input.customer);
+        if (input.channel === 'domicilio' && !customer?.address) {
           throw new BadRequestException(
             'Captura la dirección de entrega para pedidos a domicilio manual.',
           );
@@ -314,13 +328,7 @@ export class OrdersService {
           tableNumber,
           guests,
           waiterName: actor.fullName,
-          customer: input.customer?.name?.trim()
-            ? {
-                name: input.customer.name.trim(),
-                phone: input.customer.phone?.trim(),
-                address: input.customer.address?.trim(),
-              }
-            : null,
+          customer,
           tag: input.tag?.trim() ? input.tag.trim() : null,
           version: 1,
           elaborationStatus: 'borrador',
@@ -331,9 +339,24 @@ export class OrdersService {
           corrections: [],
           discountCents: tableDiscountCents,
           appliedBenefit: tableBenefit,
+          ...(input.channel === 'domicilio'
+            ? {
+                delivery: applyDeliveryInput(
+                  db,
+                  organizationId,
+                  branchId,
+                  null,
+                  input.delivery ?? {},
+                ),
+                ...(input.deliveryFeeCents !== undefined
+                  ? { deliveryFeeCents: cleanDeliveryFee(input.deliveryFeeCents) }
+                  : {}),
+              }
+            : {}),
           createdAt: now,
           updatedAt: now,
         };
+        if (order.delivery) ensureTrackingToken(db, order);
 
         const createdTickets: KitchenTicket[] = [];
         if (input.sendRound && order.items.length > 0) {
@@ -359,6 +382,75 @@ export class OrdersService {
         return { order, createdTickets };
       },
     );
+  }
+
+  /** Cambia cliente, envío o forma de pago acordada sin tocar los productos */
+  updateDetails(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    input: UpdateOrderDetailsInput,
+    actor: { userId: string; fullName: string },
+  ): PersistedOrder {
+    const db = this.store.getRawDatabase();
+    const order = this.getOrder(organizationId, branchId, orderId);
+    if (input.expectedVersion !== order.version) {
+      throw new ConflictException('El pedido cambió. Actualiza la pantalla e inténtalo de nuevo.');
+    }
+    if (order.elaborationStatus === 'cancelado') {
+      throw new ConflictException('Este pedido está cancelado.');
+    }
+    const isDelivery = order.channel === 'domicilio';
+    // Todo se valida antes de guardar
+    const customer = input.customer !== undefined ? cleanCustomer(input.customer) : order.customer;
+    if (isDelivery && !customer?.address) {
+      throw new BadRequestException('Escribe el nombre y la dirección de entrega.');
+    }
+    const delivery =
+      isDelivery && input.delivery
+        ? applyDeliveryInput(db, organizationId, branchId, order.delivery, input.delivery)
+        : order.delivery;
+    let feeCents = order.deliveryFeeCents;
+    if (isDelivery && input.deliveryFeeCents !== undefined) {
+      const next = cleanDeliveryFee(input.deliveryFeeCents);
+      if (next !== (order.deliveryFeeCents ?? 0)) {
+        if (order.paymentStatus !== 'pendiente') {
+          throw new ConflictException('Ya hay cobros en esta cuenta: no se puede cambiar el envío.');
+        }
+        feeCents = next;
+      }
+    }
+    const paymentPlan =
+      input.paymentPlan !== undefined ? cleanPaymentPlan(input.paymentPlan) : order.paymentPlan;
+
+    order.customer = customer;
+    order.delivery = delivery;
+    order.deliveryFeeCents = feeCents;
+    order.paymentPlan = paymentPlan;
+    order.version += 1;
+    order.updatedAt = new Date().toISOString();
+
+    const trip = (db.deliveryTripsByBranch?.[branchId] ?? []).find(
+      (t) => t.orderId === order.id && t.stage === 'en_entrega',
+    );
+    if (trip && delivery?.driverId) {
+      trip.driverUserId = delivery.driverId;
+      trip.driverName = delivery.driverName ?? trip.driverName;
+      trip.customerAddress = customer?.address ?? trip.customerAddress;
+      trip.updatedAt = order.updatedAt;
+    }
+    this.kds.notifyOrderChanged(order);
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'order.details_updated',
+      targetType: 'order',
+      targetId: order.id,
+      reason: `Datos de ${order.folio} actualizados`,
+    });
+    return order;
   }
 
   setOrderTag(
@@ -413,6 +505,12 @@ export class OrdersService {
         if (isOrderSettled(order) && (input.items ?? []).length > 0) {
           throw new ConflictException(
             `La cuenta ${order.folio} ya se cobró. Abre un pedido nuevo para agregar productos.`,
+          );
+        }
+
+        if (order.delivery?.dispatchedAt && (input.items ?? []).length > 0) {
+          throw new ConflictException(
+            `El pedido ${order.folio} ya salió a entregarse. Abre uno nuevo para agregar productos.`,
           );
         }
 
@@ -619,6 +717,9 @@ export class OrdersService {
       entry.orderId = targetOrder.id;
       entry.orderFolio = targetOrder.folio;
     }
+    for (const record of db.arApByBranch[branchId] ?? []) {
+      if (record.orderId === order.id) record.orderId = targetOrder.id;
+    }
     if (order.paymentStatus === 'parcial') targetOrder.paymentStatus = 'parcial';
 
     targetOrder.items = [...targetOrder.items, ...order.items];
@@ -782,6 +883,12 @@ export class OrdersService {
     order.version += 1;
     order.updatedAt = now;
     this.releaseTable(branchId, order, now);
+    for (const trip of this.store.getRawDatabase().deliveryTripsByBranch?.[branchId] ?? []) {
+      if (trip.orderId !== order.id || trip.stage === 'entregado') continue;
+      trip.stage = 'incidencia';
+      trip.incidentReason = `Pedido cancelado: ${reason}`;
+      trip.updatedAt = now;
+    }
 
     this.store.persistAndAudit({
       organizationId,

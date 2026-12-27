@@ -13,6 +13,7 @@ import {
   calculatePolicyDiscountCents,
   isOrderSettled,
   type OrderPaymentStatus,
+  addDays,
   calculateOrderDeliveryFeeCents,
   calculatePersistedOrderSubtotalCents,
   calculatePersistedOrderTotalCents,
@@ -23,6 +24,8 @@ import {
   type CashSession,
   type CashSessionTotals,
   type CashSessionView,
+  PAYMENT_METHOD_LABELS,
+  isCardMethod,
   type LoyaltyPointEntry,
   type MembershipRole,
   type OrderPaymentEntry,
@@ -99,7 +102,9 @@ export interface PostCloseAdjustmentInput {
   reason: string;
 }
 
-const VALID_METHODS: PaymentMethod[] = ['efectivo', 'tarjeta_externa', 'transferencia'];
+const VALID_METHODS = Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[];
+/** Plazo de lo que un cliente carga a su cuenta */
+const CUSTOMER_CREDIT_DAYS = 30;
 const VALID_MOVEMENT_TYPES: CashMovementType[] = ['ingreso', 'retiro', 'gasto_caja'];
 
 @Injectable()
@@ -163,10 +168,13 @@ export class CashService {
       .filter((p) => p.method === 'efectivo')
       .reduce((sum, p) => sum + p.amountAppliedCents, 0);
     const externalCardPaymentsCents = payments
-      .filter((p) => p.method === 'tarjeta_externa')
+      .filter((p) => isCardMethod(p.method))
       .reduce((sum, p) => sum + p.amountAppliedCents, 0);
     const transferPaymentsCents = payments
       .filter((p) => p.method === 'transferencia')
+      .reduce((sum, p) => sum + p.amountAppliedCents, 0);
+    const otherPaymentsCents = payments
+      .filter((p) => ['cheque', 'voucher', 'cta_cliente'].includes(p.method))
       .reduce((sum, p) => sum + p.amountAppliedCents, 0);
 
     const cashRefundsCents = refunds
@@ -178,7 +186,10 @@ export class CashService {
 
     // Ventas netas = pagos aplicados menos reembolsos (NUNCA incluye propinas voluntarias)
     const grossAppliedCents =
-      cashPaymentsCents + externalCardPaymentsCents + transferPaymentsCents;
+      cashPaymentsCents +
+      externalCardPaymentsCents +
+      transferPaymentsCents +
+      otherPaymentsCents;
     const netSalesCents = Math.max(
       0,
       grossAppliedCents - cashRefundsCents - otherRefundsCents,
@@ -217,6 +228,7 @@ export class CashService {
         cashPaymentsCents: revealCashDetail ? cashPaymentsCents : null,
         externalCardPaymentsCents,
         transferPaymentsCents,
+        otherPaymentsCents,
         ingresosCents,
         retirosCents,
         gastosCajaCents,
@@ -583,6 +595,13 @@ export class CashService {
           );
         }
 
+        const creditCustomer =
+          (db.customersByOrg[organizationId] ?? []).find((c) => c.id === input.customerId)?.name ??
+          order.customer?.name;
+        if (input.payments.some((p) => p?.method === 'cta_cliente') && !creditCustomer) {
+          throw new BadRequestException('Elige el cliente al que se le va a cargar la cuenta.');
+        }
+
         let totalAppliedNowCents = 0;
         let changeTotalCents = 0;
         const now = new Date().toISOString();
@@ -606,8 +625,8 @@ export class CashService {
                 'Para «Tarjeta externa (manual)» es obligatorio capturar el folio o referencia de la terminal (mín. 3 caracteres).',
               );
             }
-          } else if (line.method === 'transferencia') {
-            externalReference = (line.externalReference ?? '').trim() || null;
+          } else if (line.method !== 'efectivo') {
+            externalReference = (line.externalReference ?? '').trim().slice(0, 80) || null;
           }
 
           let tenderedCents = amountAppliedCents + tipCents;
@@ -671,6 +690,26 @@ export class CashService {
           ...(db.paymentsByBranch[branchId] ?? []),
           ...createdPayments,
         ];
+        const { timezone } = branch;
+        for (const payment of createdPayments.filter((p) => p.method === 'cta_cliente')) {
+          db.arApByBranch[branchId] = [
+            {
+              id: `arap-${crypto.randomUUID()}`,
+              organizationId,
+              branchId,
+              kind: 'por_cobrar',
+              counterparty: creditCustomer!,
+              description: `Consumo ${order.folio}`,
+              dueDate: addDays(localDate(now, timezone), CUSTOMER_CREDIT_DAYS),
+              amountCents: payment.amountAppliedCents + payment.tipCents,
+              settledCents: 0,
+              status: 'pendiente',
+              orderId: order.id,
+              createdAt: now,
+            },
+            ...(db.arApByBranch[branchId] ?? []),
+          ];
+        }
 
         const newBalanceCents = currentBalanceCents - totalAppliedNowCents;
         order.paymentStatus = newBalanceCents === 0 ? 'pagado' : 'parcial';
@@ -783,6 +822,101 @@ export class CashService {
     );
   }
 
+  /** Descuento o promoción antes de cobrar, con las mismas reglas que en Caja */
+  setOrderDiscount(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    input: {
+      expectedVersion: number;
+      discountCents: number;
+      discountReason?: string | null;
+      customerId?: string | null;
+    },
+    actor: { userId: string; fullName: string },
+    authorizeDiscount: () => string,
+  ): PersistedOrder {
+    const order = (this.store.getRawDatabase().ordersByBranch[branchId] ?? []).find(
+      (o) => o.id === orderId && o.organizationId === organizationId,
+    );
+    if (!order) throw new NotFoundException('Pedido no encontrado.');
+    if (input.expectedVersion !== order.version) {
+      throw new ConflictException('El pedido cambió. Actualiza la pantalla e inténtalo de nuevo.');
+    }
+    if (order.elaborationStatus === 'cancelado' || isOrderSettled(order)) {
+      throw new ConflictException('Esta cuenta ya está cerrada.');
+    }
+    if (order.channel === 'mesa') {
+      throw new BadRequestException('El descuento de una mesa se aplica en Mesas o al cobrar.');
+    }
+    const requested = Number(input.discountCents);
+    if (!Number.isInteger(requested) || requested < 0) {
+      throw new BadRequestException('El descuento no es válido.');
+    }
+    const discountCents = Math.min(
+      requested,
+      calculatePersistedOrderSubtotalCents(order.items),
+    );
+    const priced: PersistedOrder = { ...order, discountCents, appliedBenefit: null };
+    if (calculatePersistedOrderTotalCents(priced) < this.netPaidCents(branchId, order.id)) {
+      throw new BadRequestException('El descuento es mayor al saldo pendiente.');
+    }
+    let authorizedBy = actor.fullName;
+    if (
+      discountCents > calculatePersistedOrderDiscountCents(order) &&
+      discountCents >
+        this.policyDiscountCents(organizationId, branchId, order, {
+          cashSessionId: '',
+          payments: [],
+          customerId: input.customerId,
+        })
+    ) {
+      authorizedBy = authorizeDiscount();
+    }
+    order.discountCents = discountCents;
+    order.appliedBenefit = null;
+    order.discountReason =
+      discountCents > 0 ? input.discountReason?.trim().slice(0, 60) || null : null;
+    // El total cambió: la forma de pago acordada ya no suma
+    order.paymentPlan = undefined;
+    order.version += 1;
+    order.updatedAt = new Date().toISOString();
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'order.discount_updated',
+      targetType: 'order',
+      targetId: order.id,
+      reason: `Descuento de ${order.folio}: $${(discountCents / 100).toFixed(2)}${order.discountReason ? ` (${order.discountReason})` : ''}${authorizedBy !== actor.fullName ? ` · Autorizó: ${authorizedBy}` : ''}`,
+    });
+    return order;
+  }
+
+  /** Deja constancia de quién abrió el cajón sin un cobro */
+  recordDrawerOpen(
+    organizationId: string,
+    branchId: string,
+    actor: { userId: string; fullName: string },
+  ): { registerName: string } {
+    const session = (this.store.getRawDatabase().cashSessionsByBranch[branchId] ?? []).find(
+      (s) => s.organizationId === organizationId && s.status === 'abierta',
+    );
+    if (!session) throw new BadRequestException('Primero abre un turno de caja.');
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'cash.drawer_opened',
+      targetType: 'cash_session',
+      targetId: session.id,
+      reason: `Cajón de ${session.registerName} abierto sin cobro`,
+    });
+    return { registerName: session.registerName };
+  }
+
   private netPaidCents(branchId: string, orderId: string): number {
     const db = this.store.getRawDatabase();
     const paid = (db.paymentsByBranch[branchId] ?? [])
@@ -871,7 +1005,28 @@ export class CashService {
         `El reembolso ($${(amountCents / 100).toFixed(2)}) excede el monto cobrado disponible ($${(refundableCents / 100).toFixed(2)}).`,
       );
     }
+    const debtCents = this.customerDebts(branchId, order.id).reduce(
+      (sum, r) => sum + r.amountCents,
+      0,
+    );
+    if (input.method === 'cta_cliente' && amountCents > debtCents) {
+      throw new ConflictException(
+        'El cliente ya pagó esa cuenta o no debe tanto. Devuélvele el dinero con otra forma de pago.',
+      );
+    }
+    if (input.method !== 'cta_cliente' && amountCents > refundableCents - debtCents) {
+      throw new ConflictException(
+        'Parte de esta venta está cargada a la cuenta del cliente y no la ha pagado. Reembólsala con «Cta. cliente».',
+      );
+    }
     return { order, session, amountCents, reason, paidCents, alreadyRefundedCents };
+  }
+
+  /** Lo que el cliente todavía debe de esta venta */
+  private customerDebts(branchId: string, orderId: string) {
+    return (this.store.getRawDatabase().arApByBranch[branchId] ?? []).filter(
+      (r) => r.orderId === orderId && r.kind === 'por_cobrar' && r.status === 'pendiente',
+    );
   }
 
   /** Caja donde se anota lo que llega en línea; abre una si el restaurante no tiene */
@@ -930,6 +1085,17 @@ export class CashService {
           ...(db.refundsByBranch[branchId] ?? []),
           refund,
         ];
+        if (input.method === 'cta_cliente') {
+          let left = amountCents;
+          for (const record of this.customerDebts(branchId, order.id)) {
+            const part = Math.min(left, record.amountCents);
+            record.amountCents -= part;
+            left -= part;
+          }
+          db.arApByBranch[branchId] = db.arApByBranch[branchId]!.filter(
+            (r) => r.orderId !== order.id || r.amountCents > 0,
+          );
+        }
 
         const netPaidAfter = paidCents - (alreadyRefundedCents + amountCents);
         // Reembolsar una cuenta liquidada no la vuelve a poner por cobrar

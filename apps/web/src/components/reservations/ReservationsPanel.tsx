@@ -315,11 +315,12 @@ export function ReservationsPanel({ branchId }: { branchId: string }) {
               body,
             );
             setSelectedId(reservation.id);
+            const notified = form.record ? '' : ` ${whatsappText(reservation)}`;
             setMessage({
               kind: 'ok',
               text: reservation.tableNumber
-                ? `Reserva de ${reservation.customerName} en la mesa ${reservation.tableNumber}.`
-                : `${reservation.customerName} quedó en lista de espera.`,
+                ? `Reserva de ${reservation.customerName} en la mesa ${reservation.tableNumber}.${notified}`
+                : `${reservation.customerName} quedó en lista de espera.${notified}`,
             });
             await reload();
           }}
@@ -328,6 +329,21 @@ export function ReservationsPanel({ branchId }: { branchId: string }) {
     </div>
   );
 }
+
+const whatsappText = ({ whatsapp }: ReservationRecord) => {
+  switch (whatsapp?.status) {
+    case 'enviado':
+      return 'Confirmación enviada por WhatsApp.';
+    case 'fallido':
+      return `No se envió el WhatsApp: ${whatsapp.detail ?? 'intenta con el recordatorio.'}`;
+    case 'sin_telefono':
+      return 'Sin WhatsApp: falta un teléfono válido.';
+    case 'sin_conexion':
+      return 'Sin WhatsApp: el restaurante no lo ha conectado.';
+    default:
+      return '';
+  }
+};
 
 function reminderLink(r: ReservationRecord): string {
   const digits = r.customerPhone.replace(/\D/g, '');

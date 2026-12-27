@@ -360,6 +360,36 @@ export class KdsService {
     return { ticket, orderElaborationStatus: orderStatus };
   }
 
+  /** Cierra de una vez las comandas del pedido cuando recepción lo adelanta */
+  finishOrderTickets(order: PersistedOrder, status: 'listo' | 'entregado'): void {
+    const now = new Date().toISOString();
+    const tickets = (this.store.getRawDatabase().kdsTicketsByBranch[order.branchId] ?? []).filter(
+      (t) =>
+        t.orderId === order.id &&
+        t.organizationId === order.organizationId &&
+        t.status !== 'cancelado',
+    );
+    // Sin comandas no hay de dónde deducir el estado
+    if (tickets.length === 0) {
+      order.elaborationStatus = status;
+      return;
+    }
+    for (const ticket of tickets) {
+      if (ticket.status === 'entregado' || ticket.status === status) continue;
+      ticket.status = status;
+      ticket.version += 1;
+      ticket.updatedAt = now;
+      ticket.readyAt ??= now;
+      if (status === 'entregado') ticket.deliveredAt = now;
+    }
+    this.recomputeOrderStatus(order.organizationId, order.branchId, order.id);
+  }
+
+  /** Avisa a las pantallas abiertas que un pedido cambió */
+  notifyOrderChanged(order: PersistedOrder): void {
+    this.broadcast(order.organizationId, order.branchId, 'ticket_updated');
+  }
+
   markNotificationRead(
     organizationId: string,
     branchId: string,
@@ -404,6 +434,11 @@ export class KdsService {
       order.elaborationStatus = 'en_preparacion';
     } else {
       order.elaborationStatus = 'enviado';
+    }
+
+    // A domicilio, cocina termina su parte; lo entregado lo marca el repartidor o recepción
+    if (order.channel === 'domicilio' && order.delivery && order.elaborationStatus === 'entregado') {
+      if (!order.delivery.deliveredAt) order.elaborationStatus = 'listo';
     }
 
     order.updatedAt = new Date().toISOString();

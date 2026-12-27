@@ -9,7 +9,9 @@ import {
 import * as crypto from 'node:crypto';
 import {
   buildLoyaltyCardCode,
+  calculatePersistedOrderTotalCents,
   evaluateProductSelection,
+  orderStage,
   resolveProductBasePriceCents,
   storeOpenState,
   type DeliveryAssignmentRecord,
@@ -21,6 +23,7 @@ import {
   type StorefrontQuoteResponse,
   type TableQrSession,
 } from '@mesa-norte/contracts';
+import { applyDeliveryInput, ensureTrackingToken } from '../delivery/order-delivery';
 import { OrdersService } from '../orders/orders.service';
 import { testShortcutsAllowed } from '../common/runtime-env';
 import { TenantStoreService } from '../store/tenant-store.service';
@@ -470,20 +473,8 @@ export class CommerceService {
     );
     // El cliente aceptó un total con envío: la cuenta debe cobrar lo mismo
     created.order.deliveryFeeCents ??= quote.deliveryFeeCents;
-    let existingToken = Object.entries(db.orderTrackingByToken).find(
-      ([, v]) => v.orderId === created.order.id,
-    )?.[0];
-    if (!existingToken) {
-      existingToken =
-        prepaid?.trackingToken ?? `trk-${crypto.randomBytes(8).toString('hex')}`;
-      db.orderTrackingByToken[existingToken] = {
-        organizationId: config.organizationId,
-        branchId: config.branchId,
-        orderId: created.order.id,
-        createdAt: new Date().toISOString(),
-      };
-      this.store.persistAndAudit();
-    }
+    const existingToken = ensureTrackingToken(db, created.order, prepaid?.trackingToken);
+    this.store.persistAndAudit();
 
     // Vinculación con tarjeta Mi Club / teléfono para acumulación de puntos
     const rawCode = (input.loyaltyCardCode ?? '').trim().toLowerCase();
@@ -577,16 +568,38 @@ export class CommerceService {
     const assignment = (db.deliveryAssignmentsByBranch[mapping.branchId] ?? []).find(
       (a) => a.orderId === order.id,
     );
+    const stage = orderStage(order);
+    const trip = (db.deliveryTripsByBranch?.[mapping.branchId] ?? []).find(
+      (t) => t.orderId === order.id && t.stage === 'en_entrega',
+    );
+    const pin = trip?.pinRequired ? db.deliveryPinSecretsByTripId?.[trip.id] : undefined;
+    const minutes = order.delivery?.estimatedMinutes;
 
     return {
       folio: order.folio,
+      stage,
+      businessName:
+        db.organizations.find((o) => o.id === order.organizationId)?.name ?? 'Restaurante',
+      createdAt: order.createdAt,
+      dispatchedAt: order.delivery?.dispatchedAt ?? null,
+      deliveredAt: order.delivery?.deliveredAt ?? null,
+      estimatedAt: minutes
+        ? new Date(Date.parse(order.createdAt) + minutes * 60_000).toISOString()
+        : null,
+      deliveryPin: pin && !pin.consumed ? pin.plainForClientView : null,
+      totalCents: calculatePersistedOrderTotalCents(order),
       channel: order.channel,
       elaborationStatus: order.elaborationStatus,
       paymentStatus: order.paymentStatus,
-      items: order.items.map((i) => ({ name: i.name, quantity: i.quantity })),
-      driver: assignment
-        ? { name: assignment.driverName, status: assignment.status }
-        : null,
+      items: order.items
+        .filter((i) => i.elaborationStatus !== 'cancelado')
+        .map((i) => ({ name: i.name, quantity: i.quantity })),
+      driver:
+        order.delivery?.driverName && (stage === 'enviado' || stage === 'entregado')
+          ? { name: order.delivery.driverName, status: stage }
+          : assignment
+            ? { name: assignment.driverName, status: assignment.status }
+            : null,
       updatedAt: order.updatedAt,
     };
   }
@@ -808,10 +821,7 @@ export class CommerceService {
       driverName: driver.name,
       address: order.customer?.address ?? 'Sin dirección',
       status: 'en_camino',
-      trackingToken:
-        Object.entries(db.orderTrackingByToken).find(
-          ([, v]) => v.orderId === order.id,
-        )?.[0] ?? `trk-${order.id}`,
+      trackingToken: ensureTrackingToken(db, order),
       assignedAt: now,
       updatedAt: now,
     };
@@ -819,6 +829,11 @@ export class CommerceService {
       assignment,
       ...(db.deliveryAssignmentsByBranch[branchId] ?? []),
     ];
+    if (order.channel === 'domicilio') {
+      order.delivery = applyDeliveryInput(db, organizationId, branchId, order.delivery, {
+        driverId: driver.id,
+      });
+    }
     this.store.persistAndAudit({
       organizationId,
       branchId,

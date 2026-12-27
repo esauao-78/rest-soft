@@ -80,6 +80,13 @@ export const RESERVATION_STATUS_LABELS: Record<ReservationStatus, string> = {
   ausencia: 'No se presentó',
 };
 
+export interface WhatsappDelivery {
+  status: 'enviado' | 'fallido' | 'sin_conexion' | 'sin_telefono';
+  at: string;
+  /** Por qué no se envió */
+  detail?: string;
+}
+
 export interface ReservationRecord {
   id: string;
   organizationId: string;
@@ -99,6 +106,8 @@ export interface ReservationRecord {
   reminderSent: boolean;
   linkedOrderId: string | null;
   source: 'manual' | 'portal_web';
+  /** Confirmación automática por WhatsApp */
+  whatsapp?: WhatsappDelivery;
   createdAt: string;
   updatedAt: string;
 }

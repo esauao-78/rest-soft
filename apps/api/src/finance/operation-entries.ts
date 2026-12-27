@@ -287,7 +287,9 @@ export function buildOperationEntries(
     const moneyLine = (builder: EntryBuilder, method: PaymentMethod, signedCents: number) =>
       method === 'efectivo'
         ? builder.add(ACCOUNT.drawer, signedCents, 'Efectivo en caja', { moneyId: drawer })
-        : builder.add(ACCOUNT.toSettle, signedCents, 'Tarjetas y transferencias por liquidar');
+        : method === 'cta_cliente'
+          ? builder.add(ACCOUNT.customers, signedCents, 'Ventas a cuenta de clientes')
+          : builder.add(ACCOUNT.toSettle, signedCents, 'Tarjetas y transferencias por liquidar');
     const channelOf = (orderId: string) => {
       const order = orders.get(orderId);
       return order ? ORDER_CHANNEL_LABELS[order.channel] : 'Sin canal';
@@ -474,7 +476,8 @@ export function buildOperationEntries(
         type: 'diario' as const,
       };
       const owed = record.purchaseId ? ACCOUNT.suppliers : ACCOUNT.creditors;
-      if (!record.purchaseId) {
+      // Lo cargado a un cliente al cobrar ya entró con las ventas del día
+      if (!record.purchaseId && !record.orderId) {
         const builder = new EntryBuilder();
         if (isPayable) {
           const other = categoryLine('expcat-otros');

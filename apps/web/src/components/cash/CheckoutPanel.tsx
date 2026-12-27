@@ -6,13 +6,17 @@ import {
   CheckCircle2,
   ChevronDown,
   CreditCard,
+  FileText,
   Landmark,
   Plus,
   Split,
+  Ticket,
   Trash2,
+  UserRound,
 } from 'lucide-react';
 import {
   ORDER_CHANNEL_LABELS,
+  PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
   buildLoyaltyCardCode,
   calculateDiscountCents,
@@ -22,6 +26,7 @@ import {
   calculatePersistedOrderTotalCents,
   calculatePolicyDiscountCents,
   formatMxn,
+  isCardMethod,
   isPromotionActiveOnDate,
   promotionRequiresManager,
   splitAmountEvenlyCents,
@@ -85,8 +90,12 @@ type PayMode = PaymentMethod | 'mixto';
 
 const PAY_MODES: Array<{ key: PayMode; label: string; icon: typeof Banknote }> = [
   { key: 'efectivo', label: 'Efectivo', icon: Banknote },
-  { key: 'tarjeta_externa', label: 'Tarjeta', icon: CreditCard },
+  { key: 'tarjeta_debito', label: 'Tarjeta débito', icon: CreditCard },
+  { key: 'tarjeta_credito', label: 'Tarjeta crédito', icon: CreditCard },
   { key: 'transferencia', label: 'Transferencia', icon: Landmark },
+  { key: 'cheque', label: 'Cheque', icon: FileText },
+  { key: 'voucher', label: 'Voucher', icon: Ticket },
+  { key: 'cta_cliente', label: 'Cta. cliente', icon: UserRound },
   { key: 'mixto', label: 'Mixto', icon: Split },
 ];
 
@@ -144,7 +153,7 @@ function Option({
   );
 }
 
-function toPromoItems(order: PersistedOrder, products: CatalogProduct[]) {
+export function toPromoItems(order: PersistedOrder, products: CatalogProduct[]) {
   return order.items
     .filter((it) => !it.canceledAt && it.elaborationStatus !== 'cancelado')
     .map((it) => {
@@ -163,7 +172,7 @@ function toPromoItems(order: PersistedOrder, products: CatalogProduct[]) {
     });
 }
 
-function promoDiscountCents(
+export function promoDiscountCents(
   order: PersistedOrder,
   products: CatalogProduct[],
   promo: DemoPromotion,
@@ -292,6 +301,12 @@ export function CheckoutPanel({
     disabledReason ??
     (extraDiscountCents > baseBalanceCents ? 'El descuento es mayor al saldo.' : null) ??
     (needsPin && !pin.trim() ? 'El descuento necesita el PIN de un gerente.' : null) ??
+    (balanceCents > 0 &&
+    !customer &&
+    !order.customer?.name &&
+    (mode === 'cta_cliente' || (mode === 'mixto' && rows.some((r) => r.method === 'cta_cliente')))
+      ? 'Elige abajo el cliente al que se le carga la cuenta.'
+      : null) ??
     checkoutBlocker(draft);
 
   const setDiscount = (cents: number, label: string) => {
@@ -322,7 +337,7 @@ export function CheckoutPanel({
         { id: 'r1', method: 'efectivo', amountMxn: centsToInput(half), reference: '' },
         {
           id: 'r2',
-          method: 'tarjeta_externa',
+          method: 'tarjeta_debito',
           amountMxn: centsToInput(chargeCents - half),
           reference: '',
         },
@@ -600,15 +615,22 @@ export function CheckoutPanel({
               </div>
             )}
 
-            {(mode === 'tarjeta_externa' || mode === 'transferencia') && (
+            {mode === 'cta_cliente' && (
+              <p className="rounded-lg bg-[#FFF5E0] px-3 py-2 text-sm text-[#8C4300]">
+                Queda por cobrar en Finanzas a nombre de{' '}
+                {customer?.name ?? order.customer?.name ?? 'el cliente que elijas abajo'}.
+              </p>
+            )}
+
+            {mode !== 'efectivo' && mode !== 'mixto' && mode !== 'cta_cliente' && (
               <div>
                 <label
                   htmlFor="checkout-reference"
                   className="mb-1 block text-sm font-semibold text-[#162A32]"
                 >
-                  {mode === 'tarjeta_externa'
-                    ? 'Folio de la terminal'
-                    : 'Referencia de la transferencia (opcional)'}
+                  {isCardMethod(mode)
+                    ? 'Folio de la terminal (opcional)'
+                    : 'Folio o referencia (opcional)'}
                 </label>
                 <input
                   id="checkout-reference"
@@ -618,7 +640,7 @@ export function CheckoutPanel({
                   onChange={(e) => setReference(e.target.value)}
                   className={INPUT}
                 />
-                {mode === 'tarjeta_externa' && (
+                {isCardMethod(mode) && (
                   <p className="mt-1 text-sm text-[#48606A]">
                     Cobra primero {formatMxn(dueCents)} en la terminal. Aquí solo se registra.
                   </p>
@@ -638,9 +660,11 @@ export function CheckoutPanel({
                       }
                       className={INPUT}
                     >
-                      <option value="efectivo">Efectivo</option>
-                      <option value="tarjeta_externa">Tarjeta</option>
-                      <option value="transferencia">Transferencia</option>
+                      {PAYMENT_METHODS.map((m) => (
+                        <option key={m} value={m}>
+                          {PAYMENT_METHOD_LABELS[m]}
+                        </option>
+                      ))}
                     </select>
                     <input
                       type="number"
@@ -666,11 +690,7 @@ export function CheckoutPanel({
                         type="text"
                         autoComplete="off"
                         aria-label={`Folio o referencia ${idx + 1}`}
-                        placeholder={
-                          row.method === 'tarjeta_externa'
-                            ? 'Folio de la terminal'
-                            : 'Referencia (opcional)'
-                        }
+                        placeholder="Folio o referencia (opcional)"
                         value={row.reference}
                         onChange={(e) => patchRow(row.id, { reference: e.target.value })}
                         className={`${INPUT} col-span-2`}

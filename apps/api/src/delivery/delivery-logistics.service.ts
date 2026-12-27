@@ -8,6 +8,11 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import {
+  ORDER_STAGE_LABELS,
+  orderStage,
+  type DeliveryDriverOption,
+  type OrderStage,
+  type PersistedOrder,
   type DeliveryRouteRecord,
   type DeliveryTripRecord,
   type DriverRecommendation,
@@ -19,13 +24,142 @@ import {
   type SessionContext,
   type ShadowEtaEvaluation,
 } from '@mesa-norte/contracts';
+import { KdsService } from '../kds/kds.service';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { applyDeliveryInput, deliveryDrivers } from './order-delivery';
 
 @Injectable()
 export class DeliveryLogisticsService {
   constructor(
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
+    @Inject(KdsService) private readonly kds: KdsService,
   ) {}
+
+  listDrivers(session: SessionContext, branchId: string): DeliveryDriverOption[] {
+    this.assertBranch(session, branchId);
+    return deliveryDrivers(this.store.getRawDatabase(), session.organization.id, branchId);
+  }
+
+  /**
+   * Pasa el pedido a la siguiente etapa. Lo usa recepción; el repartidor solo puede
+   * marcar como entregado lo que él lleva.
+   */
+  advanceOrder(
+    session: SessionContext,
+    branchId: string,
+    orderId: string,
+    input: { stage: OrderStage; expectedVersion?: number; driverId?: string; pin?: string },
+  ): PersistedOrder {
+    this.assertBranch(session, branchId);
+    const { db, trips } = this.ensureCollections();
+    const order = (db.ordersByBranch[branchId] ?? []).find(
+      (o) => o.id === orderId && o.organizationId === session.organization.id,
+    );
+    if (!order) throw new NotFoundException('Pedido no encontrado en esta sucursal.');
+    const from = orderStage(order);
+    if (from === input.stage) return order;
+    const allowed: Partial<Record<OrderStage, OrderStage[]>> =
+      order.channel === 'domicilio'
+        ? { listo: ['en_preparacion'], enviado: ['listo'], entregado: ['enviado'] }
+        : { listo: ['en_preparacion'], entregado: ['listo'] };
+    if (from === 'pendiente') {
+      throw new ConflictException('Primero envía el pedido a cocina.');
+    }
+    if (!allowed[input.stage]?.includes(from)) {
+      throw new ConflictException(
+        `El pedido ${order.folio} está en «${ORDER_STAGE_LABELS[from]}» y no puede pasar a esa etapa.`,
+      );
+    }
+    if (input.expectedVersion !== undefined && input.expectedVersion !== order.version) {
+      throw new ConflictException('El pedido cambió. Actualiza la pantalla e inténtalo de nuevo.');
+    }
+    const isDriver =
+      session.role === 'delivery' || session.operationalProfile?.profileKey === 'repartidor';
+    if (isDriver && input.stage !== 'entregado') {
+      throw new ForbiddenException('Recepción es quien pasa el pedido a esta etapa.');
+    }
+
+    if (input.stage === 'enviado') {
+      const driver = this.listDrivers(session, branchId).find(
+        (d) => d.id === (input.driverId ?? order.delivery?.driverId),
+      );
+      if (!driver) throw new BadRequestException('Elige el repartidor que lleva el pedido.');
+      this.handoverToDriver(session, branchId, order.id, {
+        driverUserId: driver.id,
+        driverName: driver.name,
+      });
+      // Un viaje abierto antes de existir las etapas no marcó la salida
+      if (!order.delivery?.dispatchedAt) {
+        this.markOrderDispatched(order, driver.id, driver.name);
+        this.kds.notifyOrderChanged(order);
+        this.store.persistAndAudit();
+      }
+      return order;
+    }
+    if (input.stage === 'entregado' && order.channel === 'domicilio') {
+      const trip = (trips[branchId] ?? []).find((t) => t.orderId === order.id);
+      if (trip) {
+        const isAdmin = session.role === 'owner' || session.role === 'manager';
+        this.confirmDelivery(
+          session,
+          branchId,
+          trip.id,
+          {
+            pin: input.pin,
+            supervisorOverrideReason:
+              isAdmin && !input.pin ? 'Entrega confirmada en recepción' : undefined,
+          },
+          !isDriver,
+        );
+        return order;
+      }
+      if (isDriver) {
+        throw new ForbiddenException('Solo el repartidor asignado puede confirmar esta entrega.');
+      }
+      this.markOrderDelivered(order);
+    } else {
+      this.kds.finishOrderTickets(order, input.stage === 'listo' ? 'listo' : 'entregado');
+      order.version += 1;
+    }
+    this.kds.notifyOrderChanged(order);
+    this.store.persistAndAudit({
+      organizationId: order.organizationId,
+      branchId,
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'order.stage_updated',
+      targetType: 'order',
+      targetId: order.id,
+      reason: `Pedido ${order.folio}: ${ORDER_STAGE_LABELS[from]} → ${ORDER_STAGE_LABELS[input.stage]}`,
+    });
+    return order;
+  }
+
+  /** El pedido salió: cocina deja de verlo y el cliente lo ve en camino */
+  private markOrderDispatched(order: PersistedOrder, driverId: string, driverName: string): void {
+    order.delivery = {
+      ...applyDeliveryInput(this.store.getRawDatabase(), order.organizationId, order.branchId, order.delivery, {}),
+      driverId,
+      driverName,
+      dispatchedAt: new Date().toISOString(),
+    };
+    this.kds.finishOrderTickets(order, 'entregado');
+    order.version += 1;
+    order.updatedAt = order.delivery.dispatchedAt!;
+  }
+
+  private markOrderDelivered(order: PersistedOrder): void {
+    const now = new Date().toISOString();
+    if (order.delivery) order.delivery.deliveredAt = now;
+    this.kds.finishOrderTickets(order, 'entregado');
+    order.elaborationStatus = 'entregado';
+    order.version += 1;
+    order.updatedAt = now;
+    const db = this.store.getRawDatabase();
+    for (const a of db.deliveryAssignmentsByBranch[order.branchId] ?? []) {
+      if (a.orderId === order.id) Object.assign(a, { status: 'entregado', updatedAt: now });
+    }
+  }
 
   private ensureCollections() {
     const db = this.store.getRawDatabase();
@@ -278,6 +412,11 @@ export class DeliveryLogisticsService {
     }
 
     trips[branchId] = [trip, ...existingList];
+    if (order.channel === 'domicilio') {
+      this.markOrderDispatched(order, trip.driverUserId, trip.driverName);
+      if (pinRequired) order.delivery!.pinRequired = true;
+      this.kds.notifyOrderChanged(order);
+    }
     this.pushNotification(
       orgId,
       branchId,
@@ -432,6 +571,8 @@ export class DeliveryLogisticsService {
     branchId: string,
     tripId: string,
     input?: { pin?: string; supervisorOverrideReason?: string },
+    /** Recepción confirma por el repartidor; el código del cliente se sigue pidiendo */
+    byReception = false,
   ): { trip: DeliveryTripRecord; duplicateIgnored: boolean } {
     this.assertBranch(session, branchId);
     const { trips, routes, pinSecrets, policies } = this.ensureCollections();
@@ -444,6 +585,7 @@ export class DeliveryLogisticsService {
     if (
       session.role !== 'owner' &&
       session.role !== 'manager' &&
+      !byReception &&
       trip.driverUserId !== session.user.id
     ) {
       throw new ForbiddenException('Solo el repartidor asignado puede confirmar esta entrega.');
@@ -492,6 +634,14 @@ export class DeliveryLogisticsService {
     trip.deliveredAt = now;
     trip.lastLocation = null; // Borrar coordenadas temporales inmediatamente
     trip.updatedAt = now;
+
+    const order = (this.store.getRawDatabase().ordersByBranch[branchId] ?? []).find(
+      (o) => o.id === trip.orderId && o.organizationId === orgId,
+    );
+    if (order && order.elaborationStatus !== 'cancelado') {
+      this.markOrderDelivered(order);
+      this.kds.notifyOrderChanged(order);
+    }
 
     // Si pertenece a ruta multi-parada, avanzar al siguiente tramo
     if (trip.routeId) {

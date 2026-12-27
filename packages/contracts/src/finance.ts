@@ -69,6 +69,8 @@ export interface ReceivablePayableRecord {
   status: 'pendiente' | 'parcial' | 'liquidado';
   supplierId?: string;
   purchaseId?: string;
+  /** Venta cobrada a la cuenta del cliente; la venta ya está registrada como cobro */
+  orderId?: string;
   createdAt: string;
 }
 

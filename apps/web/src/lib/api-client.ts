@@ -1,4 +1,7 @@
 import type {
+  DeliveryDriverOption,
+  OrderStage,
+  PlannedPayment,
   AccountNature,
   AccountingExportTarget,
   AccountingSuiteOverviewResponse,
@@ -411,6 +414,12 @@ interface StorefrontCheckoutPayload {
   }>;
 }
 
+export interface OrderDeliveryDraft {
+  driverId?: string | null;
+  estimatedMinutes?: number | null;
+  comment?: string;
+}
+
 export const apiClient = {
   listTestAccounts() {
     return apiFetch<{
@@ -696,6 +705,8 @@ export const apiClient = {
         note?: string;
       }>;
       sendRound?: boolean;
+      delivery?: OrderDeliveryDraft;
+      deliveryFeeCents?: number;
     },
     idempotencyKey?: string,
   ) {
@@ -708,6 +719,64 @@ export const apiClient = {
       headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       body: JSON.stringify(payload),
     });
+  },
+
+  updateOrderDetails(
+    branchId: string,
+    orderId: string,
+    payload: {
+      expectedVersion: number;
+      customer?: OrderCustomerInfo | null;
+      delivery?: OrderDeliveryDraft;
+      deliveryFeeCents?: number;
+      paymentPlan?: PlannedPayment[];
+    },
+  ) {
+    return apiFetch<{ order: PersistedOrder }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/details`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  advanceOrder(
+    branchId: string,
+    orderId: string,
+    payload: { stage: OrderStage; expectedVersion?: number; driverId?: string; pin?: string },
+  ) {
+    return apiFetch<{ order: PersistedOrder }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/stage`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  setOrderDiscount(
+    branchId: string,
+    orderId: string,
+    payload: {
+      expectedVersion: number;
+      discountCents: number;
+      discountReason?: string | null;
+      customerId?: string | null;
+      managerPin?: string;
+    },
+  ) {
+    return apiFetch<{ order: PersistedOrder }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/discount`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  listDeliveryDrivers(branchId: string) {
+    return apiFetch<{ drivers: DeliveryDriverOption[] }>(
+      `/branches/${encodeURIComponent(branchId)}/delivery-drivers`,
+    );
+  },
+
+  recordDrawerOpen(branchId: string) {
+    return apiFetch<{ registerName: string }>(
+      `/branches/${encodeURIComponent(branchId)}/cash/drawer-open`,
+      { method: 'POST' },
+    );
   },
 
   setOrderTag(branchId: string, orderId: string, tag: string | null) {
@@ -1958,6 +2027,13 @@ export const apiClient = {
         items: Array<{ name: string; quantity: number }>;
         driver: { name: string; status: string } | null;
         updatedAt: string;
+        /** Un servidor anterior no manda lo siguiente */
+        stage?: OrderStage;
+        businessName?: string;
+        createdAt?: string;
+        estimatedAt?: string | null;
+        deliveryPin?: string | null;
+        totalCents?: number;
       };
     }>(`/public/track/${encodeURIComponent(trackingToken)}`);
   },
@@ -2062,6 +2138,9 @@ export const apiClient = {
       personality?: string;
       monthlyBudgetCents?: number;
       dailyMessageLimit?: number;
+      metaPhoneNumberId?: string;
+      metaTemplateName?: string;
+      metaTemplateLanguage?: string;
     },
   ) {
     return apiFetch<{ requestId: string; config: WhatsAppBotConfig }>(

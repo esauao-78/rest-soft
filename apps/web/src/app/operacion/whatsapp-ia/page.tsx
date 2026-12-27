@@ -129,6 +129,9 @@ export default function WhatsappIaPage() {
   const [cfgProvider, setCfgProvider] = useState<WhatsAppProviderKind>('whatsapp_cloud_api');
   const [cfgPhone, setCfgPhone] = useState('');
   const [cfgSecret, setCfgSecret] = useState('');
+  const [metaPhoneId, setMetaPhoneId] = useState('');
+  const [metaTemplate, setMetaTemplate] = useState('');
+  const [metaLanguage, setMetaLanguage] = useState('es_MX');
   const [cfgBudgetMxn, setCfgBudgetMxn] = useState('500');
 
   const [loading, setLoading] = useState(true);
@@ -144,6 +147,9 @@ export default function WhatsappIaPage() {
     setCfgProvider(res.config.whatsappProvider);
     setAccount(res.account);
     setCfgPhone(res.config.phoneNumber);
+    setMetaPhoneId(res.config.metaPhoneNumberId ?? '');
+    setMetaTemplate(res.config.metaTemplateName ?? '');
+    setMetaLanguage(res.config.metaTemplateLanguage ?? 'es_MX');
     setQrPhoneInput(res.config.phoneNumber);
     setCfgBudgetMxn(String(Math.round(res.config.monthlyBudgetCents / 100)));
     setSelectedConvId((prev) =>
@@ -374,6 +380,13 @@ export default function WhatsappIaPage() {
         whatsappProvider: cfgProvider,
         phoneNumber: cfgPhone,
         rawSecret: cfgSecret.trim() || undefined,
+        ...(cfgProvider === 'whatsapp_cloud_api'
+          ? {
+              metaPhoneNumberId: metaPhoneId.trim(),
+              metaTemplateName: metaTemplate.trim(),
+              metaTemplateLanguage: metaLanguage.trim(),
+            }
+          : {}),
         monthlyBudgetCents: Math.round((Number.parseFloat(cfgBudgetMxn) || 500) * 100),
       });
       setCfgSecret('');
@@ -1030,6 +1043,54 @@ export default function WhatsappIaPage() {
                 placeholder="Nuevo token/secreto (se cifra con AES-256-GCM)"
                 className="h-10 w-full rounded-lg border border-[#DFE5E8] px-3 text-xs"
               />
+              {cfgProvider === 'whatsapp_cloud_api' && (
+                <fieldset className="space-y-2 rounded-lg border border-[#DFE5E8] p-3 text-xs">
+                  <legend className="px-1 font-bold">Aviso automático de reservas</legend>
+                  <p className="text-[#48606A]">
+                    {config?.metaTokenConfigured
+                      ? 'Token guardado.'
+                      : 'Escribe arriba el token permanente de tu app de Meta.'}{' '}
+                    La plantilla debe estar aprobada en Meta y llevar 5 datos en este orden: nombre,
+                    negocio, fecha, hora y personas.
+                  </p>
+                  <label className="block font-semibold">
+                    Identificador del número (Phone number ID)
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={metaPhoneId}
+                      onChange={(e) => setMetaPhoneId(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] px-3 font-normal"
+                    />
+                  </label>
+                  <div className="grid grid-cols-[1fr_6rem] gap-2">
+                    <label className="block font-semibold">
+                      Nombre de la plantilla
+                      <input
+                        type="text"
+                        placeholder="reserva_confirmada"
+                        value={metaTemplate}
+                        onChange={(e) => setMetaTemplate(e.target.value)}
+                        className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] px-3 font-normal"
+                      />
+                    </label>
+                    <label className="block font-semibold">
+                      Idioma
+                      <input
+                        type="text"
+                        value={metaLanguage}
+                        onChange={(e) => setMetaLanguage(e.target.value)}
+                        className="mt-1 h-10 w-full rounded-lg border border-[#DFE5E8] px-3 font-normal"
+                      />
+                    </label>
+                  </div>
+                </fieldset>
+              )}
+              {cfgProvider === 'evolution_api' && (
+                <p className="text-xs text-[#48606A]">
+                  Con el código QR conectado, cada reserva nueva se confirma sola por WhatsApp.
+                </p>
+              )}
               <div className="flex items-center justify-between text-xs text-[#48606A]">
                 <span>Huella actual: {config?.secretFingerprint}</span>
                 <span>Presupuesto con tus claves ($ MXN/mes):</span>

@@ -343,6 +343,10 @@ export function CashSessionsTab({
                   ['Cobrado en efectivo', money(selected.totals.cashPaymentsCents)],
                   ['Cobrado con tarjeta', formatMxn(selected.totals.externalCardPaymentsCents)],
                   ['Transferencias', formatMxn(selected.totals.transferPaymentsCents)],
+                  (selected.totals.otherPaymentsCents ?? 0) > 0 && [
+                    'Cheque, voucher y cta. cliente',
+                    formatMxn(selected.totals.otherPaymentsCents),
+                  ],
                   ['Propinas', money(selected.totals.tipsCents)],
                   ['Propinas en efectivo', money(selected.totals.cashTipsCents)],
                   ['Entradas', formatMxn(selected.totals.ingresosCents)],

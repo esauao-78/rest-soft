@@ -26,7 +26,9 @@ import {
   formatMxn,
   isOpenAccount,
   sessionHasAction,
+  type CatalogCategory,
   type CatalogProduct,
+  type DemoPromotion,
   type DiningTable,
   type OrderChannel,
   type PersistedOrder,
@@ -36,10 +38,18 @@ import {
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 import { dayLabel, isPastDay, todayIso } from '@/lib/suite';
+import { ChannelWorkspace } from '@/components/orders/ChannelWorkspace';
+import { OrderDetail } from '@/components/orders/OrderDetail';
+import { useOrderDesk } from '@/components/orders/desk';
 import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
 import { ReservationsPanel } from '@/components/reservations/ReservationsPanel';
 
 type OrdersTab = OrderChannel | 'todos' | 'reservas';
+type DeskChannel = Exclude<OrderChannel, 'mesa'>;
+
+/** Tienen su propia pantalla; mesa se sigue viendo como lista */
+const deskChannel = (tab: OrdersTab): DeskChannel | null =>
+  tab === 'todos' || tab === 'reservas' || tab === 'mesa' ? null : tab;
 
 const CHANNELS: OrdersTab[] = [
   'todos',
@@ -63,6 +73,8 @@ export default function PedidosComandasPage() {
   const [orders, setOrders] = useState<PersistedOrder[]>([]);
   const [waiterAlerts, setWaiterAlerts] = useState<WaiterNotification[]>([]);
   const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
+  const [categories, setCategories] = useState<CatalogCategory[]>([]);
+  const [promotions, setPromotions] = useState<DemoPromotion[]>([]);
   const [tables, setTables] = useState<DiningTable[]>([]);
   const [cashOpen, setCashOpen] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -76,8 +88,14 @@ export default function PedidosComandasPage() {
     const wanted = new URLSearchParams(window.location.search).get('canal') as OrdersTab | null;
     if (wanted && CHANNELS.includes(wanted)) setChannelFilter(wanted);
   }, []);
-  const openTab = (tab: OrdersTab) => {
+  /** El canal con el que se eligió «Nuevo pedido», para abrir su formulario */
+  const [startNew, setStartNew] = useState(false);
+  const openTab = (tab: OrdersTab, withNew = false) => {
     setChannelFilter(tab);
+    setStartNew(withNew);
+    setSelectedOrderId(null);
+    setError(null);
+    setNotice(null);
     const url = new URL(window.location.href);
     url.searchParams.set('canal', tab);
     window.history.replaceState(window.history.state, '', url);
@@ -86,12 +104,11 @@ export default function PedidosComandasPage() {
 
   // Modal Nuevo Pedido
   const [showNewModal, setShowNewModal] = useState(false);
-  const [newChannel, setNewChannel] = useState<OrderChannel>('mostrador');
+  const [newChannel, setNewChannel] = useState<OrderChannel>('mesa');
   const [newTableId, setNewTableId] = useState('');
   const [newGuests, setNewGuests] = useState('2');
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerPhone, setNewCustomerPhone] = useState('');
-  const [newCustomerAddress, setNewCustomerAddress] = useState('');
   const [newOrderTag, setNewOrderTag] = useState('');
   const [editTagInput, setEditTagInput] = useState('');
 
@@ -131,13 +148,15 @@ export default function PedidosComandasPage() {
     setOrders(ordersRes.orders);
     setWaiterAlerts(kdsRes.notifications.filter((n) => !n.read));
     setCatalog(catRes.products.filter((p) => p.available));
+    setCategories(catRes.categories.filter((c) => c.active));
+    setPromotions(floorRes.floor.promotions ?? []);
     setTables(floorRes.floor.tables);
     setCashOpen(floorRes.floor.branch.cashRegisterOpen);
     setAddProductId((prev) => prev || catRes.products[0]?.id || '');
     setSelectedOrderId((prev) =>
       prev && ordersRes.orders.some((o) => o.id === prev)
         ? prev
-        : (ordersRes.orders[0]?.id ?? null),
+        : null,
     );
   }, []);
 
@@ -189,6 +208,19 @@ export default function PedidosComandasPage() {
     };
   }, [branchId, loadAll]);
 
+  const reloadOrders = useCallback(async () => {
+    if (branchId) await loadAll(branchId);
+  }, [branchId, loadAll]);
+  const desk = useOrderDesk({
+    session,
+    branchId,
+    categories,
+    products: catalog,
+    promotions,
+    orders,
+    reloadOrders,
+  });
+
   // Los de hoy y, al final, los atrasados que siguen sin cobrar. Lo demás vive en el historial
   const currentOrders = useMemo(
     () => [
@@ -206,8 +238,9 @@ export default function PedidosComandasPage() {
   );
 
   const selectedOrder = useMemo(
-    () => currentOrders.find((o) => o.id === selectedOrderId) ?? currentOrders[0] ?? null,
-    [currentOrders, selectedOrderId],
+    // Solo del canal elegido: un pedido de otro canal no se queda a la vista
+    () => filteredOrders.find((o) => o.id === selectedOrderId) ?? filteredOrders[0] ?? null,
+    [filteredOrders, selectedOrderId],
   );
 
   const selectedAddProduct = useMemo(
@@ -257,6 +290,12 @@ export default function PedidosComandasPage() {
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!branchId) return;
+    const channel = deskChannel(newChannel);
+    if (channel) {
+      setShowNewModal(false);
+      openTab(channel, true);
+      return;
+    }
     setError(null);
     setNotice(null);
     try {
@@ -265,13 +304,12 @@ export default function PedidosComandasPage() {
         branchId,
         {
           channel: newChannel,
-          tableId: newChannel === 'mesa' ? newTableId : null,
+          tableId: newTableId,
           guests: Number.parseInt(newGuests, 10) || 1,
           customer: newCustomerName.trim()
             ? {
                 name: newCustomerName.trim(),
                 phone: newCustomerPhone.trim() || undefined,
-                address: newCustomerAddress.trim() || undefined,
               }
             : null,
           tag: newOrderTag.trim() || null,
@@ -281,7 +319,6 @@ export default function PedidosComandasPage() {
       setShowNewModal(false);
       setNewCustomerName('');
       setNewCustomerPhone('');
-      setNewCustomerAddress('');
       setNewOrderTag('');
       await loadAll(branchId);
       setSelectedOrderId(res.order.id);
@@ -331,7 +368,7 @@ export default function PedidosComandasPage() {
       setAddSelectedOptionIds([]);
       await loadAll(branchId);
       setNotice(
-        `Producto agregado con precio congelado (versión v${res.order.version}).`,
+        `Producto agregado a ${res.order.folio}.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo agregar producto.');
@@ -355,7 +392,7 @@ export default function PedidosComandasPage() {
       );
       await loadAll(branchId);
       setNotice(
-        `Ronda #${res.order.roundsSent} enviada a cocina (${res.createdTickets.length} comanda(s) generada(s)). Líneas congeladas.`,
+        `Ronda #${res.order.roundsSent} enviada a cocina (${res.createdTickets.length} comanda(s)).`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo enviar la ronda.');
@@ -459,14 +496,16 @@ export default function PedidosComandasPage() {
             <Wallet className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">Caja</span>
           </Link>
-          <button
-            type="button"
-            onClick={() => setShowNewModal(true)}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Nuevo pedido</span>
-          </button>
+          {(channelFilter === 'todos' || channelFilter === 'mesa') && (
+            <button
+              type="button"
+              onClick={() => setShowNewModal(true)}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Nuevo pedido</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -562,6 +601,14 @@ export default function PedidosComandasPage() {
           <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
             Cargando pedidos…
           </div>
+        ) : desk && deskChannel(channelFilter) ? (
+          <ChannelWorkspace
+            key={channelFilter}
+            channel={deskChannel(channelFilter)!}
+            desk={desk}
+            orders={orders}
+            startNew={startNew}
+          />
         ) : (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* LISTADO DE PEDIDOS */}
@@ -609,9 +656,6 @@ export default function PedidosComandasPage() {
                               {ORDER_CHANNEL_LABELS[order.channel]}
                               {order.tableNumber ? ` #${order.tableNumber}` : ''}
                             </span>
-                            <span className="rounded bg-[#F6F7F9] px-1.5 py-0.5 font-mono text-[10px] text-[#48606A]">
-                              v{order.version}
-                            </span>
                           </div>
                           <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
                             <span className="rounded bg-[#EAF2FF] px-2 py-0.5 font-semibold text-[#134B9A]">
@@ -654,8 +698,16 @@ export default function PedidosComandasPage() {
             <section className="lg:col-span-7">
               {!selectedOrder ? (
                 <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
-                  Selecciona un pedido para ver sus líneas congeladas, enviar rondas o dividir la cuenta.
+                  Elige un pedido para ver su detalle.
                 </div>
+              ) : desk && selectedOrder.channel !== 'mesa' ? (
+                <OrderDetail
+                  key={selectedOrder.id}
+                  desk={desk}
+                  order={selectedOrder}
+                  orders={orders}
+                  onBack={() => setSelectedOrderId(null)}
+                />
               ) : (
                 <div className="space-y-4 rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
                   {/* Encabezado y estados separados */}
@@ -666,9 +718,6 @@ export default function PedidosComandasPage() {
                           {selectedOrder.folio} · {ORDER_CHANNEL_LABELS[selectedOrder.channel]}
                           {selectedOrder.tableNumber ? ` ${selectedOrder.tableNumber}` : ''}
                         </h2>
-                        <span className="rounded bg-[#F0F3F5] px-2 py-0.5 font-mono text-xs font-bold text-[#48606A]">
-                          v{selectedOrder.version}
-                        </span>
                       </div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
                         <span className="inline-flex items-center gap-1 text-[#48606A]">
@@ -740,7 +789,7 @@ export default function PedidosComandasPage() {
                     </div>
 
                     <div className="text-right tabular-nums">
-                      <div className="text-xs text-[#48606A]">Total congelado</div>
+                      <div className="text-xs text-[#48606A]">Total</div>
                       <div className="text-2xl font-extrabold text-[#162A32]">
                         {formatMxn(calculatePersistedOrderTotalCents(selectedOrder))}
                       </div>
@@ -1065,12 +1114,12 @@ export default function PedidosComandasPage() {
                                   </span>
                                 ) : line.isDraft ? (
                                   <span className="rounded bg-[#FFF5E0] px-1.5 py-0.5 text-[10px] font-bold text-[#8C4300]">
-                                    Borrador
+                                    Sin enviar
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-0.5 rounded bg-[#EAF2FF] px-1.5 py-0.5 text-[10px] font-bold text-[#134B9A]">
                                     <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                                    Congelada · Ronda #{line.roundNumber}
+                                    Enviada · Ronda #{line.roundNumber}
                                   </span>
                                 )}
                                 <span className="text-[10px] text-[#48606A]">
@@ -1247,7 +1296,7 @@ export default function PedidosComandasPage() {
                   <option value="mostrador">Mostrador</option>
                   <option value="express">Express</option>
                   <option value="para_llevar">Para llevar</option>
-                  <option value="domicilio">Domicilio manual</option>
+                  <option value="domicilio">Domicilio</option>
                   <option value="mesa">Mesa</option>
                 </select>
               </div>
@@ -1284,13 +1333,14 @@ export default function PedidosComandasPage() {
                 </div>
               )}
 
+              {newChannel === 'mesa' && (
+                <>
               <div>
                 <label className="block text-xs font-bold">
-                  Cliente {newChannel === 'domicilio' ? '*' : '(opcional)'}
+                  Cliente (opcional)
                 </label>
                 <input
                   type="text"
-                  required={newChannel === 'domicilio'}
                   value={newCustomerName}
                   onChange={(e) => setNewCustomerName(e.target.value)}
                   placeholder="Ej. María López"
@@ -1308,20 +1358,6 @@ export default function PedidosComandasPage() {
                   className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
                 />
               </div>
-
-              {newChannel === 'domicilio' && (
-                <div>
-                  <label className="block text-xs font-bold">Dirección de entrega *</label>
-                  <input
-                    type="text"
-                    required
-                    value={newCustomerAddress}
-                    onChange={(e) => setNewCustomerAddress(e.target.value)}
-                    placeholder="Calle, número y colonia en Mazatlán"
-                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
-                  />
-                </div>
-              )}
 
               <div>
                 <label className="block text-xs font-bold">Etiqueta de venta (opcional)</label>
@@ -1345,6 +1381,8 @@ export default function PedidosComandasPage() {
                   ))}
                 </div>
               </div>
+                </>
+              )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -1358,7 +1396,7 @@ export default function PedidosComandasPage() {
                   type="submit"
                   className="min-h-[44px] rounded-xl bg-[#BD400D] px-5 py-2 text-sm font-bold text-white hover:bg-[#9F350A]"
                 >
-                  Crear pedido
+                  {newChannel === 'mesa' ? 'Crear pedido' : 'Continuar'}
                 </button>
               </div>
             </form>

@@ -48,6 +48,10 @@ describe('checkout', () => {
     });
   });
 
+  it('débito y crédito no exigen folio', () => {
+    expect(checkoutBlocker(draft({ method: 'tarjeta_debito' }))).toBeNull();
+  });
+
   it('el pago mixto debe cuadrar y la propina va en un solo método', () => {
     const rows = (card: number) => [
       { id: 'a', method: 'efectivo' as const, amountCents: 20000, reference: '' },

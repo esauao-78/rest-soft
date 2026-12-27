@@ -26,6 +26,8 @@ import * as crypto from 'node:crypto';
 import { FinanceService } from '../finance/finance.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { OrdersService } from '../orders/orders.service';
+import { encryptValue } from '../common/data-cipher';
+import { metaTokenKey } from '../notifications/whatsapp-sender.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { AiProviderService, type AiSuccess } from './ai-provider.service';
 import { encryptProviderSecret, invokeLlmAdapter } from './llm-adapter';
@@ -58,6 +60,9 @@ export interface UpdateWhatsAppConfigInput {
   personality?: string;
   monthlyBudgetCents?: number;
   dailyMessageLimit?: number;
+  metaPhoneNumberId?: string;
+  metaTemplateName?: string;
+  metaTemplateLanguage?: string;
 }
 
 export interface RunSpecialistAgentInput {
@@ -284,6 +289,36 @@ export class AiWhatsappService {
     if (input.rawSecret?.trim()) {
       const enc = encryptProviderSecret(input.rawSecret.trim());
       cfg.secretFingerprint = enc.fingerprint;
+      if (cfg.whatsappProvider === 'whatsapp_cloud_api') {
+        const secrets = (this.store.getRawDatabase().encryptedProviderSecrets ??= {});
+        secrets[metaTokenKey(branchId)] = encryptValue('providers', input.rawSecret.trim());
+        cfg.metaTokenConfigured = true;
+      }
+    }
+    if (input.metaPhoneNumberId !== undefined) {
+      const id = String(input.metaPhoneNumberId).trim();
+      if (id && !/^\d{5,30}$/.test(id)) {
+        throw new BadRequestException(
+          'El identificador del número de Meta lleva solo dígitos y no es tu teléfono.',
+        );
+      }
+      cfg.metaPhoneNumberId = id;
+    }
+    if (input.metaTemplateName !== undefined) {
+      const name = String(input.metaTemplateName).trim();
+      if (name && !/^[a-z0-9_]{1,512}$/.test(name)) {
+        throw new BadRequestException(
+          'El nombre de la plantilla lleva solo minúsculas, números y guion bajo.',
+        );
+      }
+      cfg.metaTemplateName = name;
+    }
+    if (input.metaTemplateLanguage !== undefined) {
+      const language = String(input.metaTemplateLanguage).trim();
+      if (language && !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(language)) {
+        throw new BadRequestException('El idioma de la plantilla se escribe como es_MX.');
+      }
+      cfg.metaTemplateLanguage = language;
     }
     if (input.scheduleLabel?.trim()) cfg.scheduleLabel = input.scheduleLabel.trim();
     if (input.personality?.trim()) cfg.personality = input.personality.trim();

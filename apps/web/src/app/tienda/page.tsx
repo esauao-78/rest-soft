@@ -15,7 +15,6 @@ import {
   Truck,
 } from 'lucide-react';
 import {
-  ELABORATION_LABELS,
   formatMxn,
   type CatalogCategory,
   type CatalogProduct,
@@ -35,6 +34,7 @@ import { readProfile, rememberOrder, saveProfile, visitingFromApp } from '@/lib/
 import { STORE_TITLES, storeThemeStyle } from '@/lib/store-theme';
 import { StoreHero } from '@/components/store/StoreHero';
 import { hasExtras, StoreProductCard } from '@/components/store/StoreProductCard';
+import { OrderProgress, useTracking } from '@/components/orders/OrderProgress';
 import { StorePaymentReturn } from '@/components/store/StorePaymentReturn';
 import {
   ProductExtrasModal,
@@ -86,13 +86,7 @@ export default function TiendaPublicaPage() {
   const [loyaltyCardCode, setLoyaltyCardCode] = useState('');
   const [quote, setQuote] = useState<StorefrontQuoteResponse | null>(null);
   const [trackingToken, setTrackingToken] = useState<string | null>(null);
-  const [trackingInfo, setTrackingInfo] = useState<{
-    folio: string;
-    channel: string;
-    elaborationStatus: string;
-    items: Array<{ name: string; quantity: number }>;
-    driver: { name: string; status: string } | null;
-  } | null>(null);
+  const { tracking: trackingInfo } = useTracking(trackingToken);
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -127,12 +121,6 @@ export default function TiendaPublicaPage() {
 
     if (track) {
       setTrackingToken(track);
-      apiClient
-        .trackPublicOrder(track)
-        .then((res) => {
-          if (active) setTrackingInfo(res.tracking);
-        })
-        .catch(() => {});
     }
 
     const resolveSlugAndLoad = async () => {
@@ -387,8 +375,6 @@ export default function TiendaPublicaPage() {
       setCartLines([]);
       setNotes('');
       setQuote(res.quote);
-      const tr = await apiClient.trackPublicOrder(res.trackingToken);
-      setTrackingInfo(tr.tracking);
       const payLabel =
         paymentMethod === 'stripe' ? 'Pago seleccionado: Stripe' : 'Pago al recibir';
       const loyaltyMsg = res.loyalty?.pointsEarned
@@ -481,46 +467,13 @@ export default function TiendaPublicaPage() {
             onPaid={(track) => {
               setTrackingToken(track);
               remember(track);
-              apiClient
-                .trackPublicOrder(track)
-                .then((res) => setTrackingInfo(res.tracking))
-                .catch(() => {});
             }}
           />
         )}
 
-        {trackingInfo && trackingToken && (
-          <section className="space-y-2 rounded-2xl border-2 border-[var(--sf-ink)] bg-white p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-extrabold text-[var(--sf-ink)]">
-                Seguimiento en vivo · Pedido {trackingInfo.folio}
-              </h2>
-              <span className="rounded-full bg-[#E8F7F0] px-3 py-1 text-xs font-bold text-[#0B6640]">
-                {ELABORATION_LABELS[
-                  trackingInfo.elaborationStatus as keyof typeof ELABORATION_LABELS
-                ] ?? trackingInfo.elaborationStatus}
-              </span>
-            </div>
-            {trackingInfo.items.length > 0 && (
-              <ul className="space-y-1 text-xs text-[#162A32]">
-                {trackingInfo.items.map((item, idx) => (
-                  <li key={idx}>
-                    • <strong>{item.quantity}x</strong> {item.name}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="text-xs text-[#48606A]">
-              Enlace de seguimiento:{' '}
-              <code className="font-mono">
-                /tienda?slug={storeSlug}&track={trackingToken}
-              </code>
-            </p>
-            {trackingInfo.driver && (
-              <p className="text-xs font-bold text-[#134B9A]">
-                Repartidor asignado: {trackingInfo.driver.name} ({trackingInfo.driver.status})
-              </p>
-            )}
+        {trackingInfo && (
+          <section className="rounded-2xl border-2 border-[var(--sf-ink)] bg-white p-5">
+            <OrderProgress tracking={trackingInfo} />
           </section>
         )}
 

@@ -1,4 +1,6 @@
 import { calculateDiscountCents, type AppliedBenefit } from './index';
+import type { PaymentMethod } from './cash';
+import type { SalesChannel } from './catalog';
 
 export type OrderChannel =
   | 'mesa'
@@ -117,7 +119,50 @@ export interface OrderCorrectionMovement {
 export interface OrderCustomerInfo {
   name: string;
   phone?: string;
+  /** Dirección completa, como se imprime y la ve el repartidor */
   address?: string;
+  /** La misma dirección por partes, para poder editarla */
+  addressParts?: OrderAddressParts;
+}
+
+export interface OrderAddressParts {
+  street: string;
+  number: string;
+  interior: string;
+  neighborhood: string;
+}
+
+export function formatOrderAddress(parts: OrderAddressParts): string {
+  const street = [parts.street.trim(), parts.number.trim()].filter(Boolean).join(' ');
+  return [street, parts.interior.trim() && `Int. ${parts.interior.trim()}`, parts.neighborhood.trim()]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** Datos de envío de un pedido a domicilio */
+export interface OrderDeliveryInfo {
+  driverId: string | null;
+  driverName: string | null;
+  estimatedMinutes: number | null;
+  comment: string;
+  /** Salió del restaurante con el repartidor */
+  dispatchedAt: string | null;
+  deliveredAt: string | null;
+  /** El cliente debe dar un código al recibir */
+  pinRequired?: boolean;
+}
+
+/** Forma de pago acordada con el cliente; todavía no es un cobro */
+export interface PlannedPayment {
+  method: PaymentMethod;
+  amountCents: number;
+}
+
+/** Quien puede llevar pedidos: personal con la app de repartidor o repartidores propios sin acceso */
+export interface DeliveryDriverOption {
+  id: string;
+  name: string;
+  hasApp: boolean;
 }
 
 export interface PersistedOrder {
@@ -147,8 +192,55 @@ export interface PersistedOrder {
   discountReason?: string | null;
   /** Costo de envío de la tienda en línea; no recibe descuentos */
   deliveryFeeCents?: number;
+  /** Solo domicilio; los pedidos antiguos no lo tienen */
+  delivery?: OrderDeliveryInfo | null;
+  paymentPlan?: PlannedPayment[];
+  /** Clave del enlace de seguimiento del cliente */
+  trackingToken?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Lista de precios que usa cada tipo de pedido tomado en el restaurante */
+export const ORDER_PRICE_CHANNEL: Record<OrderChannel, SalesChannel> = {
+  mesa: 'mesa',
+  mostrador: 'mostrador',
+  express: 'mostrador',
+  para_llevar: 'mostrador',
+  domicilio: 'mesa',
+};
+
+/** Etapa del pedido como la ven recepción y el cliente */
+export type OrderStage =
+  | 'pendiente'
+  | 'en_preparacion'
+  | 'listo'
+  | 'enviado'
+  | 'entregado'
+  | 'cancelado';
+
+export const ORDER_STAGE_LABELS: Record<OrderStage, string> = {
+  pendiente: 'Pendiente',
+  en_preparacion: 'En preparación',
+  listo: 'Listo para entregar',
+  enviado: 'Enviado',
+  entregado: 'Entregado',
+  cancelado: 'Cancelado',
+};
+
+export function orderStage(
+  order: Pick<PersistedOrder, 'elaborationStatus' | 'channel' | 'delivery'>,
+): OrderStage {
+  if (order.elaborationStatus === 'cancelado') return 'cancelado';
+  if (order.channel === 'domicilio' && order.delivery) {
+    if (order.delivery.deliveredAt) return 'entregado';
+    if (order.delivery.dispatchedAt) return 'enviado';
+    // Que cocina lo entregue a recepción no significa que el cliente lo recibió
+    if (order.elaborationStatus === 'entregado') return 'listo';
+  }
+  if (order.elaborationStatus === 'borrador') return 'pendiente';
+  if (order.elaborationStatus === 'enviado') return 'en_preparacion';
+  return order.elaborationStatus;
 }
 
 export interface SplitPart {

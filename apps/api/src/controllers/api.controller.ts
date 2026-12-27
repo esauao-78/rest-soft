@@ -33,6 +33,7 @@ import type {
   ModifierGroup,
   OnboardingState,
   OrderChannel,
+  OrderStage,
   SalesChannel,
   SessionContext,
   StoreDesign,
@@ -77,6 +78,7 @@ import {
   type LoyaltyEventInput,
   type UpsertCustomerInput,
 } from '../crm/crm.service';
+import { WhatsappSenderService } from '../notifications/whatsapp-sender.service';
 import {
   FinanceService,
   type CreateArApInput,
@@ -110,6 +112,7 @@ import {
   type CancelLineInput,
   type CancelOrderInput,
   type CreateOrderInput,
+  type UpdateOrderDetailsInput,
   type TransferTableInput,
 } from '../orders/orders.service';
 import { OpsService } from '../ops/ops.service';
@@ -258,6 +261,7 @@ export class ApiController {
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(CrmService) private readonly crm: CrmService,
+    @Inject(WhatsappSenderService) private readonly whatsappSender: WhatsappSenderService,
     @Inject(CommerceService) private readonly commerce: CommerceService,
     @Inject(StorePaymentsService) private readonly storePayments: StorePaymentsService,
     @Inject(StoreDesignService) private readonly storeDesign: StoreDesignService,
@@ -996,6 +1000,107 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-order-tag',
       order,
+    };
+  }
+
+  /** Cliente, repartidor, tiempo estimado, costo de envío y forma de pago acordada */
+  @Patch('branches/:branchId/orders/:orderId/details')
+  updateOrderDetails(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body() body: UpdateOrderDetailsInput,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-order-details',
+      order: this.orders.updateDetails(
+        session.organization.id,
+        branchId,
+        orderId,
+        body,
+        this.toActor(session),
+      ),
+    };
+  }
+
+  @Post('branches/:branchId/orders/:orderId/stage')
+  advanceOrderStage(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body()
+    body: { stage: OrderStage; expectedVersion?: number; driverId?: string; pin?: string },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-order-stage',
+      order: this.logistics.advanceOrder(session, branchId, orderId, body),
+    };
+  }
+
+  @Post('branches/:branchId/orders/:orderId/discount')
+  setOrderDiscount(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Body()
+    body: {
+      expectedVersion: number;
+      discountCents: number;
+      discountReason?: string | null;
+      customerId?: string | null;
+      managerPin?: string;
+    },
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    const { managerPin, ...input } = body;
+    return {
+      requestId: req.requestId ?? 'req-order-discount',
+      order: this.cash.setOrderDiscount(
+        session.organization.id,
+        branchId,
+        orderId,
+        input,
+        this.toActor(session),
+        () =>
+          this.auth.authorizeProtectedAction(session, branchId, 'descuentos.aplicar', managerPin),
+      ),
+    };
+  }
+
+  @Get('branches/:branchId/delivery-drivers')
+  listDeliveryDrivers(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      requestId: req.requestId ?? 'req-delivery-drivers',
+      drivers: this.logistics.listDrivers(session, branchId),
+    };
+  }
+
+  @Post('branches/:branchId/cash/drawer-open')
+  recordDrawerOpen(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Req() req: RequestWithId,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    this.auth.assertOperationalAction(session, 'caja.cobrar');
+    return {
+      requestId: req.requestId ?? 'req-cash-drawer',
+      ...this.cash.recordDrawerOpen(session.organization.id, branchId, this.toActor(session)),
     };
   }
 
@@ -2414,7 +2519,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/reservations')
-  createReservation(
+  async createReservation(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Body() body: CreateReservationInput,
@@ -2422,15 +2527,14 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
-    return {
-      requestId: req.requestId ?? 'req-res-create',
-      ...this.crm.createReservation(
-        session.organization.id,
-        branchId,
-        body,
-        this.toActor(session),
-      ),
-    };
+    const { reservation } = this.crm.createReservation(
+      session.organization.id,
+      branchId,
+      body,
+      this.toActor(session),
+    );
+    await this.whatsappSender.confirmReservation(reservation);
+    return { requestId: req.requestId ?? 'req-res-create', reservation };
   }
 
   /** Datos del portal de reservas; acepta la sucursal o el nombre de la tienda en línea */
@@ -2458,15 +2562,15 @@ export class ApiController {
     const branch = db.branches.find((b) => b.id === branchId);
     if (!branch) throw new NotFoundException('Sucursal no encontrada.');
     this.assertPublicOrdersOpen(branch.organizationId);
-    return {
-      requestId: req.requestId ?? 'req-res-pub',
-      ...this.crm.createReservation(
-        branch.organizationId,
-        branch.id,
-        { ...body, source: 'portal_web' },
-        { userId: 'public-portal', fullName: 'Portal Web de Reservas' },
-      ),
-    };
+    const { reservation } = this.crm.createReservation(
+      branch.organizationId,
+      branch.id,
+      { ...body, source: 'portal_web' },
+      { userId: 'public-portal', fullName: 'Portal Web de Reservas' },
+    );
+    // El cliente no espera a que WhatsApp responda
+    void this.whatsappSender.confirmReservation(reservation);
+    return { requestId: req.requestId ?? 'req-res-pub', reservation: { ...reservation } };
   }
 
   @Patch('branches/:branchId/reservations/:reservationId/status')

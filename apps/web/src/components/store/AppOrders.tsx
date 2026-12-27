@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ELABORATION_LABELS, type ElaborationStatus } from '@mesa-norte/contracts';
+import { ORDER_STAGE_LABELS } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { trackingStage } from '@/components/orders/OrderProgress';
 import { forgetCustomer, readOrders, type AppOrder } from '@/lib/restia-app';
 
 type Tracking = Awaited<ReturnType<typeof apiClient.trackPublicOrder>>['tracking'];
@@ -79,8 +80,7 @@ export function AppOrders({ onBrowse }: { onBrowse: () => void }) {
                   }`}
                 >
                   {tracking
-                    ? (ELABORATION_LABELS[tracking.elaborationStatus as ElaborationStatus] ??
-                      tracking.elaborationStatus)
+                    ? ORDER_STAGE_LABELS[trackingStage(tracking)]
                     : tracking === null
                       ? 'Sin información'
                       : 'Consultando…'}
@@ -92,6 +92,12 @@ export function AppOrders({ onBrowse }: { onBrowse: () => void }) {
                 </p>
               )}
               {tracking?.driver && <p className="mt-1">Repartidor: {tracking.driver.name}</p>}
+              <Link
+                href={`/seguimiento?p=${encodeURIComponent(order.token)}`}
+                className="mr-2 mt-3 inline-flex min-h-[44px] items-center rounded-xl bg-[#103D40] px-4 font-bold text-white"
+              >
+                Ver avance
+              </Link>
               <Link
                 href={`/tienda?slug=${encodeURIComponent(order.slug)}&app=1`}
                 className="mt-3 inline-flex min-h-[44px] items-center rounded-xl border border-[#C3CDD2] px-4 font-semibold"

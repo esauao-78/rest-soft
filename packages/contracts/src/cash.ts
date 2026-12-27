@@ -1,11 +1,38 @@
 import type { OrderPaymentStatus } from './orders';
 
-export type PaymentMethod = 'efectivo' | 'tarjeta_externa' | 'transferencia';
+export type PaymentMethod =
+  | 'efectivo'
+  | 'tarjeta_debito'
+  | 'tarjeta_credito'
+  /** Tarjeta sin distinguir débito o crédito: cobros anteriores */
+  | 'tarjeta_externa'
+  | 'transferencia'
+  | 'cheque'
+  | 'voucher'
+  | 'cta_cliente';
+
+/** Formas de cobro que se ofrecen al capturar, en orden */
+export const PAYMENT_METHODS: readonly PaymentMethod[] = [
+  'efectivo',
+  'tarjeta_debito',
+  'tarjeta_credito',
+  'transferencia',
+  'cheque',
+  'voucher',
+  'cta_cliente',
+];
+
+export const isCardMethod = (method: PaymentMethod): boolean => method.startsWith('tarjeta_');
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   efectivo: 'Efectivo',
+  tarjeta_debito: 'Tarjeta de débito',
+  tarjeta_credito: 'Tarjeta de crédito',
   tarjeta_externa: 'Tarjeta externa (manual)',
   transferencia: 'Transferencia',
+  cheque: 'Cheque',
+  voucher: 'Voucher',
+  cta_cliente: 'Cta. cliente',
 };
 
 export type PaymentConfirmationSource = 'manual' | 'automatica';
@@ -114,6 +141,8 @@ export interface CashSessionTotals {
   cashPaymentsCents: number | null;
   externalCardPaymentsCents: number;
   transferPaymentsCents: number;
+  /** Cheques, vouchers y lo cargado a cuentas de clientes */
+  otherPaymentsCents: number;
   ingresosCents: number;
   retirosCents: number;
   gastosCajaCents: number;
