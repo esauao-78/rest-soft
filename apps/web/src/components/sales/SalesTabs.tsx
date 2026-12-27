@@ -19,6 +19,7 @@ import {
   type TipRow,
 } from '@mesa-norte/contracts';
 import { suiteApi } from '@/lib/suite-api';
+import { RemoveOrdersDialog } from '@/components/orders/RemoveOrdersDialog';
 import { dayLabel, inRange, matchesText, parseMoney, periodRange, sumBy, type Period } from '@/lib/suite';
 import {
   BUTTON,
@@ -84,7 +85,25 @@ function useFilters() {
 
 // ---------- Historial de ventas ----------
 
-export function SalesTab({ data, loading, period, onPeriod, onClearPeriod }: SalesTabProps) {
+/** Cancelada sin cobros: el dueño o gerente puede quitarla del historial */
+const removable = (s: SaleRow) =>
+  s.status === 'cancelada' && s.paidCents === 0 && s.refundedCents === 0;
+
+export function SalesTab({
+  data,
+  loading,
+  period,
+  onPeriod,
+  onClearPeriod,
+  branchId,
+  canRemove,
+  onDone,
+}: SalesTabProps & {
+  branchId: string;
+  canRemove: boolean;
+  onDone: (message: string) => Promise<void>;
+}) {
+  const [removing, setRemoving] = useState<SaleRow[] | null>(null);
   const f = useFilters();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const byClose = f.get('hora') === 'cierre';
@@ -113,6 +132,7 @@ export function SalesTab({ data, loading, period, onPeriod, onClearPeriod }: Sal
   const guests = sumBy(counted, (s) => s.guests);
   const open = rows.filter((s) => s.status === 'abierta').length;
   const selected = all.find((s) => s.orderId === selectedId) ?? null;
+  const canceled = canRemove ? rows.filter(removable) : [];
 
   const columns: Array<Column<SaleRow>> = [
     {
@@ -148,7 +168,21 @@ export function SalesTab({ data, loading, period, onPeriod, onClearPeriod }: Sal
           f.clear();
           onClearPeriod();
         }}
-        actions={<ExportButton name="ventas" rows={rows} columns={columns} />}
+        actions={
+          <>
+            <ExportButton name="ventas" rows={rows} columns={columns} />
+            {canceled.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setRemoving(canceled)}
+                className={`${BUTTON.plain} text-[#9B1C1C]`}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Eliminar canceladas ({canceled.length})
+              </button>
+            )}
+          </>
+        }
       >
         <PeriodFilter value={period} onChange={onPeriod} />
         <FilterSelect
@@ -268,6 +302,16 @@ export function SalesTab({ data, loading, period, onPeriod, onClearPeriod }: Sal
                   selected.tipCents > 0 && ['Propina', formatMxn(selected.tipCents)],
                 ]}
               />
+              {canRemove && removable(selected) && (
+                <button
+                  type="button"
+                  onClick={() => setRemoving([selected])}
+                  className={`${BUTTON.plain} w-full text-[#9B1C1C]`}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  Eliminar del historial
+                </button>
+              )}
               {selected.status !== 'cancelada' && (
                 <Link href="/operacion/caja" className={`${BUTTON.plain} w-full`}>
                   {selected.status === 'abierta' ? 'Cobrar en caja' : 'Ticket y devoluciones en caja'}
@@ -288,6 +332,17 @@ export function SalesTab({ data, loading, period, onPeriod, onClearPeriod }: Sal
           empty="No hay ventas con estos filtros."
         />
       </MasterDetail>
+      {removing && (
+        <RemoveOrdersDialog
+          branchId={branchId}
+          orders={removing.map((s) => ({ id: s.orderId, folio: s.folio }))}
+          onClose={() => setRemoving(null)}
+          onDone={async (message) => {
+            setSelectedId(null);
+            await onDone(message);
+          }}
+        />
+      )}
     </>
   );
 }

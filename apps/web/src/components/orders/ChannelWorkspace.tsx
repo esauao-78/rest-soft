@@ -119,6 +119,10 @@ export function ChannelWorkspace({
       order={selected}
       orders={history}
       onBack={() => select(null)}
+      onRemoved={async (text) => {
+        select(null);
+        await done(text);
+      }}
     />
   );
   const board = (

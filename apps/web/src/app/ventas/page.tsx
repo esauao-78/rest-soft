@@ -109,7 +109,9 @@ export default function VentasPage() {
       )}
       {branchId && canView && (
         <>
-          {tab === 'historial' && <SalesTab {...shared} />}
+          {tab === 'historial' && (
+            <SalesTab {...shared} branchId={branchId} canRemove={isAdmin} onDone={onDone} />
+          )}
           {tab === 'movimientos' && (
             <MovementsTab
               {...shared}

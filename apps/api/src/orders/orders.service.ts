@@ -10,6 +10,7 @@ import * as crypto from 'node:crypto';
 import {
   ORDER_PRICE_CHANNEL,
   evaluateProductSelection,
+  isRemovableOrder,
   resolveProductBasePriceCents,
   splitAmountEvenlyCents,
   calculatePersistedOrderDiscountCents,
@@ -246,7 +247,7 @@ export class OrdersService {
   ): PersistedOrder[] {
     const db = this.store.getRawDatabase();
     const list = (db.ordersByBranch[branchId] ?? []).filter(
-      (o) => o.organizationId === organizationId,
+      (o) => o.organizationId === organizationId && !o.removedAt,
     );
     return channel ? list.filter((o) => o.channel === channel) : list;
   }
@@ -920,6 +921,55 @@ export class OrdersService {
       reason: `Pedido ${order.folio} cancelado ($${(totalCents / 100).toFixed(2)}): ${reason}${authorizedBy !== actor.fullName ? ` · Autorizó: ${authorizedBy}` : ''}`,
     });
     return order;
+  }
+
+  /** Quita cancelados de las listas y del historial de ventas. Todos o ninguno */
+  removeCanceled(
+    organizationId: string,
+    branchId: string,
+    orderIds: string[],
+    actor: { userId: string; fullName: string },
+  ): { removed: number } {
+    if (!Array.isArray(orderIds) || orderIds.length === 0) {
+      throw new BadRequestException('Elige al menos un pedido cancelado.');
+    }
+    const db = this.store.getRawDatabase();
+    const withMoney = new Set(
+      [...(db.paymentsByBranch[branchId] ?? []), ...(db.refundsByBranch[branchId] ?? [])].map(
+        (entry) => entry.orderId,
+      ),
+    );
+    const orders = [...new Set(orderIds)].map((id) => this.getOrder(organizationId, branchId, id));
+    for (const order of orders) {
+      if (withMoney.has(order.id)) {
+        throw new ConflictException(
+          `El pedido ${order.folio} tiene pagos registrados y no se puede eliminar.`,
+        );
+      }
+      if (!isRemovableOrder(order)) {
+        throw new ConflictException(
+          `El pedido ${order.folio} no está cancelado. Cancélalo antes de eliminarlo.`,
+        );
+      }
+    }
+    const now = new Date().toISOString();
+    for (const order of orders) {
+      order.removedAt = now;
+      order.version += 1;
+      order.updatedAt = now;
+    }
+    const folios = orders.map((o) => o.folio).join(', ');
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'order.removed',
+      targetType: 'order',
+      targetId: orders[0]!.id,
+      reason: `${orders.length === 1 ? 'Pedido cancelado eliminado' : 'Pedidos cancelados eliminados'} del historial: ${folios}`,
+    });
+    return { removed: orders.length };
   }
 
   private releaseTable(branchId: string, order: PersistedOrder, now: string): void {

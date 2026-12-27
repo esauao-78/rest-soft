@@ -26,6 +26,7 @@ import {
   calculatePersistedOrderTotalCents,
   formatMxn,
   isOrderSettled,
+  isRemovableOrder,
   orderStage,
   type OrderLineItem,
   type PersistedOrder,
@@ -40,9 +41,10 @@ import { CancelOrderDialog } from './CancelOrderDialog';
 import { OrderForm } from './OrderForm';
 import { DiscountDialog, PayDialog } from './PaymentDialogs';
 import { ProductPicker, cartItems } from './products';
+import { RemoveOrdersDialog } from './RemoveOrdersDialog';
 import type { OrderDesk } from './desk';
 
-type Dialog = 'products' | 'plan' | 'charge' | 'discount' | 'cancel' | 'cash' | null;
+type Dialog = 'products' | 'plan' | 'charge' | 'discount' | 'cancel' | 'remove' | 'cash' | null;
 
 function IconButton({
   label,
@@ -76,11 +78,14 @@ export function OrderDetail({
   order,
   orders,
   onBack,
+  onRemoved,
 }: {
   desk: OrderDesk;
   order: PersistedOrder;
   orders: PersistedOrder[];
   onBack: () => void;
+  /** Ya no existe: quien lo muestra recarga y da el aviso */
+  onRemoved: (message: string) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -203,7 +208,12 @@ export function OrderDetail({
             </IconButton>
           )}
           {open && order.paymentStatus === 'pendiente' && (
-            <IconButton label="Eliminar pedido" danger onClick={() => setDialog('cancel')}>
+            <IconButton label="Cancelar pedido" danger onClick={() => setDialog('cancel')}>
+              <Trash2 className="h-5 w-5" aria-hidden="true" />
+            </IconButton>
+          )}
+          {desk.canRemove && isRemovableOrder(order) && (
+            <IconButton label="Eliminar del historial" danger onClick={() => setDialog('remove')}>
               <Trash2 className="h-5 w-5" aria-hidden="true" />
             </IconButton>
           )}
@@ -220,7 +230,9 @@ export function OrderDetail({
         <Badge tone={canceled ? 'error' : stage === 'entregado' ? 'ok' : 'info'}>
           {ORDER_STAGE_LABELS[stage]}
         </Badge>
-        <Badge tone={settled ? 'ok' : 'warn'}>{PAYMENT_STATUS_LABELS[order.paymentStatus]}</Badge>
+        {!(canceled && order.paymentStatus === 'pendiente') && (
+          <Badge tone={settled ? 'ok' : 'warn'}>{PAYMENT_STATUS_LABELS[order.paymentStatus]}</Badge>
+        )}
         {order.tag && <Badge tone="muted">{order.tag}</Badge>}
       </div>
 
@@ -445,6 +457,14 @@ export function OrderDetail({
           canCancelSent={desk.canCancelSent}
           onClose={() => setDialog(null)}
           onDone={done}
+        />
+      )}
+      {dialog === 'remove' && (
+        <RemoveOrdersDialog
+          branchId={desk.branchId}
+          orders={[order]}
+          onClose={() => setDialog(null)}
+          onDone={onRemoved}
         />
       )}
       {dialog === 'cash' && (

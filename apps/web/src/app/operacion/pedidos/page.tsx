@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   Ban,
+  Trash2,
   CheckCircle2,
   ChefHat,
   Lock,
@@ -25,6 +26,7 @@ import {
   calculatePersistedOrderTotalCents,
   formatMxn,
   isOpenAccount,
+  isRemovableOrder,
   sessionHasAction,
   type CatalogCategory,
   type CatalogProduct,
@@ -42,6 +44,7 @@ import { ChannelWorkspace } from '@/components/orders/ChannelWorkspace';
 import { OrderDetail } from '@/components/orders/OrderDetail';
 import { useOrderDesk } from '@/components/orders/desk';
 import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
+import { RemoveOrdersDialog } from '@/components/orders/RemoveOrdersDialog';
 import { ReservationsPanel } from '@/components/reservations/ReservationsPanel';
 
 type OrdersTab = OrderChannel | 'todos' | 'reservas';
@@ -133,6 +136,7 @@ export default function PedidosComandasPage() {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelPin, setCancelPin] = useState('');
   const [cancelingOrder, setCancelingOrder] = useState(false);
+  const [removingOrder, setRemovingOrder] = useState(false);
 
   const loadAll = useCallback(async (targetBranchId: string) => {
     const [ordersRes, catRes, floorRes, kdsRes] = await Promise.all([
@@ -459,6 +463,13 @@ export default function PedidosComandasPage() {
   };
 
   const canCancelSent = sessionHasAction(session, 'comandas.cancelar_enviada');
+  const handleRemoved = async (message: string) => {
+    if (!branchId) return;
+    await loadAll(branchId);
+    setSelectedOrderId(null);
+    setError(null);
+    setNotice(message);
+  };
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
@@ -661,9 +672,11 @@ export default function PedidosComandasPage() {
                             <span className="rounded bg-[#EAF2FF] px-2 py-0.5 font-semibold text-[#134B9A]">
                               {ELABORATION_LABELS[order.elaborationStatus]}
                             </span>
-                            <span className="rounded bg-[#FFF5E0] px-2 py-0.5 font-semibold text-[#8C4300]">
-                              {PAYMENT_STATUS_LABELS[order.paymentStatus]}
-                            </span>
+                            {!isRemovableOrder(order) && (
+                              <span className="rounded bg-[#FFF5E0] px-2 py-0.5 font-semibold text-[#8C4300]">
+                                {PAYMENT_STATUS_LABELS[order.paymentStatus]}
+                              </span>
+                            )}
                             {order.tag && (
                               <span className="rounded bg-[#F3E8FF] px-2 py-0.5 font-bold text-[#6B21A8]">
                                 #{order.tag}
@@ -707,6 +720,7 @@ export default function PedidosComandasPage() {
                   order={selectedOrder}
                   orders={orders}
                   onBack={() => setSelectedOrderId(null)}
+                  onRemoved={handleRemoved}
                 />
               ) : (
                 <div className="space-y-4 rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
@@ -841,6 +855,16 @@ export default function PedidosComandasPage() {
                       >
                         <Ban className="h-4 w-4" aria-hidden="true" />
                         <span>Cancelar pedido</span>
+                      </button>
+                    )}
+                    {desk?.canRemove && isRemovableOrder(selectedOrder) && (
+                      <button
+                        type="button"
+                        onClick={() => setRemovingOrder(true)}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#F5B5B5] bg-white px-3.5 py-2 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        <span>Eliminar del historial</span>
                       </button>
                     )}
                   </div>
@@ -1402,6 +1426,14 @@ export default function PedidosComandasPage() {
             </form>
           </div>
         </div>
+      )}
+      {removingOrder && branchId && selectedOrder && (
+        <RemoveOrdersDialog
+          branchId={branchId}
+          orders={[selectedOrder]}
+          onClose={() => setRemovingOrder(false)}
+          onDone={handleRemoved}
+        />
       )}
       {cancelingOrder && branchId && selectedOrder && (
         <CancelOrderDialog

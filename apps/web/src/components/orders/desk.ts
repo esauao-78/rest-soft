@@ -36,6 +36,8 @@ export interface OrderDesk {
   canCharge: boolean;
   canDiscount: boolean;
   canCancelSent: boolean;
+  /** Dueño y gerente quitan cancelados del historial */
+  canRemove: boolean;
   /** Vuelve a pedir pedidos y caja */
   reload: () => Promise<void>;
 }
@@ -115,6 +117,7 @@ export function useOrderDesk({
     canCharge,
     canDiscount: sessionHasAction(session, 'descuentos.aplicar'),
     canCancelSent: sessionHasAction(session, 'comandas.cancelar_enviada'),
+    canRemove: session?.role === 'owner' || session?.role === 'manager',
     reload: reloadOrders,
   };
 }

@@ -978,6 +978,13 @@ export const apiClient = {
     );
   },
 
+  removeCanceledOrders(branchId: string, orderIds: string[]) {
+    return apiFetch<{ removed: number }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/remove-canceled`,
+      { method: 'POST', body: JSON.stringify({ orderIds }) },
+    );
+  },
+
   splitOrder(
     branchId: string,
     orderId: string,

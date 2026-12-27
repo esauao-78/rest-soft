@@ -92,6 +92,7 @@ export class SalesHistoryService {
     const sales: SaleRow[] = [];
     const tips: TipRow[] = [];
     for (const order of db.ordersByBranch[branchId] ?? []) {
+      if (order.removedAt) continue;
       const payments = paymentsOf.get(order.id) ?? [];
       const settled = isOrderSettled(order);
       // Sumar lo cobrado del turno abierto revelaría el efectivo antes del conteo

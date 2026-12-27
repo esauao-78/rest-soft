@@ -201,8 +201,19 @@ export interface PersistedOrder {
   paymentPlan?: PlannedPayment[];
   /** Clave del enlace de seguimiento del cliente */
   trackingToken?: string;
+  /** Cancelado que se quitó de las listas y del historial; se guarda para no repetir su folio */
+  removedAt?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Cancelado y sin dinero de por medio: se puede quitar del historial */
+export function isRemovableOrder(order: PersistedOrder): boolean {
+  return (
+    order.elaborationStatus === 'cancelado' &&
+    order.paymentStatus === 'pendiente' &&
+    order.items.every((i) => i.elaborationStatus === 'cancelado')
+  );
 }
 
 /** Lista de precios que usa cada tipo de pedido tomado en el restaurante */

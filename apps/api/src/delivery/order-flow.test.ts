@@ -137,6 +137,54 @@ describe('Pedidos a domicilio, formas de pago y avisos de reserva', () => {
     expect((await track(order)).stage).toBe('cancelado');
   });
 
+  it('un cancelado se quita del historial sin repetir su folio', async () => {
+    const open = await create();
+    // El de folio más alto: el siguiente no debe repetirlo
+    const order = await create();
+    const remove = (ids: string[], auth = token) =>
+      request(app.getHttpServer())
+        .post(`${BRANCH}/orders/remove-canceled`)
+        .set('Authorization', `Bearer ${auth}`)
+        .send({ orderIds: ids });
+    await send('post', `/orders/${order.id}/cancel`, {
+      expectedVersion: order.version,
+      reason: 'Prueba',
+    }).expect(201);
+
+    // Uno abierto en la lista detiene todo
+    await remove([order.id, open.id]).expect(409);
+    await remove([]).expect(400);
+    const member = db().memberships.find(
+      (m) => m.organizationId === order.organizationId && m.email === 'ana@brisadelpuerto.mx',
+    )!;
+    member.role = 'cashier';
+    await remove([order.id]).expect(403);
+    member.role = 'owner';
+
+    const payments = (db().paymentsByBranch[BRANCH_ID] ??= []);
+    payments.push({ orderId: order.id } as (typeof payments)[number]);
+    await remove([order.id]).expect(409);
+    payments.pop();
+
+    const inHistory = async () => {
+      const today = new Date();
+      const day = (shift: number) =>
+        new Date(today.getTime() + shift * 86_400_000).toISOString().slice(0, 10);
+      const res = await send('get', `/cash/history?from=${day(-1)}&to=${day(1)}`).expect(200);
+      return (res.body.sales as Array<{ orderId: string }>).some((s) => s.orderId === order.id);
+    };
+    expect(await inHistory()).toBe(true);
+    expect((await remove([order.id, order.id]).expect(201)).body.removed).toBe(1);
+    expect(await inHistory()).toBe(false);
+    const listed = (await send('get', '/orders').expect(200)).body.orders as PersistedOrder[];
+    expect(listed.map((o) => o.id)).toContain(open.id);
+    expect(listed.map((o) => o.id)).not.toContain(order.id);
+    await remove([order.id]).expect(404);
+    expect((await create()).folio).not.toBe(order.folio);
+    expect((await track(order)).stage).toBe('cancelado');
+    expect(db().auditLogs.some((a) => a.action === 'order.removed')).toBe(true);
+  });
+
   it('un borrador no avanza y no se envÃ­a sin repartidor', async () => {
     const draft = await create({ sendRound: false });
     await stage(draft.id, 'listo').expect(409);

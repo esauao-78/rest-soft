@@ -1034,6 +1034,23 @@ export class ApiController {
     return { requestId: req.requestId ?? 'req-order-cancel', order };
   }
 
+  @Post('branches/:branchId/orders/remove-canceled')
+  removeCanceledOrders(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { orderIds: string[] },
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return this.orders.removeCanceled(
+      session.organization.id,
+      branchId,
+      body.orderIds,
+      this.toActor(session),
+    );
+  }
+
   @Post('branches/:branchId/orders/:orderId/split')
   splitOrder(
     @Headers('authorization') authHeader: string | undefined,
