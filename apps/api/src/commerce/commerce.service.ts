@@ -215,7 +215,7 @@ export class CommerceService {
 
     const now = new Date().toISOString();
     const created = {
-      id: `cust-${Date.now().toString(36)}`,
+      id: `cust-${crypto.randomUUID()}`,
       organizationId: config.organizationId,
       name,
       phone,

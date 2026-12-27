@@ -80,6 +80,7 @@ export class TenantStoreService {
       this.isTest ? null : path.resolve(process.cwd(), '.data', 'mesa-norte-store.json');
     this.db = this.loadFromDiskOrSeed();
     this.normalizeStoredOrders(this.db);
+    this.separateRepeatedCustomers(this.db);
     this.protectStoredSecrets();
   }
 
@@ -97,6 +98,17 @@ export class TenantStoreService {
     const seed = createSeedDatabase();
     this.saveToDisk(seed);
     return seed;
+  }
+
+  /** Una importación podía dar la misma clave a varios clientes; editar uno cambiaba a todos */
+  private separateRepeatedCustomers(db: PersistedTenantDatabase): void {
+    for (const customers of Object.values(db.customersByOrg)) {
+      const seen = new Set<string>();
+      for (const customer of customers) {
+        if (seen.has(customer.id)) customer.id = `cust-${crypto.randomUUID()}`;
+        seen.add(customer.id);
+      }
+    }
   }
 
   /**

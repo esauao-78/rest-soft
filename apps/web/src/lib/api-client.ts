@@ -1661,6 +1661,13 @@ export const apiClient = {
     );
   },
 
+  deleteCustomer(branchId: string, customerId: string) {
+    return apiFetch<{ ok: true }>(
+      `/branches/${encodeURIComponent(branchId)}/crm/customers/${encodeURIComponent(customerId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
   getCustomerLastOrder(branchId: string, customerId: string) {
     return apiFetch<{ requestId: string; order: PersistedOrder | null }>(
       `/branches/${encodeURIComponent(branchId)}/crm/customers/${encodeURIComponent(customerId)}/last-order`,

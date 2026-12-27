@@ -81,6 +81,24 @@ describe('App de restaurantes de Restia', () => {
     expect(await search('?q=inexistente')).toEqual([]);
   });
 
+  it('sigue apareciendo sin productos disponibles y le dice el motivo al restaurante', async () => {
+    const org = db().storefrontByBranch[BRANCH]!.organizationId;
+    const products = db().productsByOrg[org]!;
+    products.forEach((p) => (p.available = false));
+    Object.assign(products[0]!, { available: true, allowSellAlone: true, onlineVisibility: 'hidden' });
+    const { body } = await save(settings()).expect(200);
+    expect(body.listing.catalog).toEqual({
+      online: 0,
+      soldOut: 0,
+      inactive: products.length - 1,
+      hidden: 1,
+    });
+    expect((await search())[0]).toMatchObject({
+      slug: 'brisa-del-puerto',
+      state: { open: false, message: 'Sin productos disponibles por ahora' },
+    });
+  });
+
   it('no aparece con la suscripción cancelada', async () => {
     await save(settings()).expect(200);
     const org = db().storefrontByBranch[BRANCH]!.organizationId;

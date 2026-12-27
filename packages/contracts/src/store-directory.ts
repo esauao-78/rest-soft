@@ -44,6 +44,18 @@ export interface StoreListingSettings extends StoreListing {
 export interface StoreListingOverview extends StoreListingSettings {
   slug: string;
   brandTitle: string;
+  /** Por qué se puede pedir o no; falta si la API es anterior a la web */
+  catalog?: StoreCatalogStatus;
+}
+
+/** Cuántos productos se pueden pedir en línea y por qué no los demás */
+export interface StoreCatalogStatus {
+  online: number;
+  soldOut: number;
+  /** Fuera del menú o que no se venden solos */
+  inactive: number;
+  /** Ocultos en integraciones externas, por producto o por categoría */
+  hidden: number;
 }
 
 export const DEFAULT_STORE_LISTING: StoreListing = {

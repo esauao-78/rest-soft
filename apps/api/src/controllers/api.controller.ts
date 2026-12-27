@@ -2537,6 +2537,18 @@ export class ApiController {
     };
   }
 
+  @Delete('branches/:branchId/crm/customers/:customerId')
+  deleteCustomer(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('customerId') customerId: string,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return this.crm.deleteCustomer(session.organization.id, customerId, this.toActor(session));
+  }
+
   @Get('branches/:branchId/crm/customers/:customerId/last-order')
   getCustomerLastOrder(
     @Headers('authorization') authHeader: string | undefined,

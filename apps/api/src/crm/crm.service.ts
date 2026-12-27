@@ -14,6 +14,7 @@ import {
   type LoyaltyPointEntry,
   type LoyaltyProgramConfig,
   type LoyaltyReward,
+  type PersistedOrder,
   type ReservationRecord,
   type ReservationStatus,
 } from '@mesa-norte/contracts';
@@ -220,7 +221,7 @@ export class CrmService {
     const unsubscribed = Boolean(input.unsubscribed ?? existing?.unsubscribed ?? false);
 
     const saved: CustomerRecord = {
-      id: existing?.id ?? `cust-${Date.now().toString(36)}`,
+      id: existing?.id ?? `cust-${randomUUID()}`,
       organizationId,
       name,
       phone: (input.phone ?? existing?.phone ?? '').trim(),
@@ -279,51 +280,53 @@ export class CrmService {
     return { customer: saved };
   }
 
+  /** Quita sus datos del directorio; ventas, puntos dados y cuentas por cobrar se conservan */
+  deleteCustomer(
+    organizationId: string,
+    customerId: string,
+    actor: { userId: string; fullName: string },
+  ): { ok: true } {
+    const db = this.store.getRawDatabase();
+    const list = db.customersByOrg[organizationId] ?? [];
+    const customer = list.find((c) => c.id === customerId);
+    if (!customer) throw new NotFoundException('Este cliente ya no está en el directorio.');
+    db.customersByOrg[organizationId] = list.filter((c) => c !== customer);
+    this.store.persistAndAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'crm.customer_deleted',
+      targetType: 'customer',
+      targetId: customer.id,
+      reason: `Cliente eliminado: ${customer.name} (${customer.pointsBalance} pts)`,
+    });
+    return { ok: true };
+  }
+
   getCustomerLastOrder(
     organizationId: string,
     branchId: string,
     customerId: string,
-  ) {
+  ): PersistedOrder | null {
     const db = this.store.getRawDatabase();
-    const customer = (db.customersByOrg[organizationId] ?? []).find(
-      (c) => c.id === customerId,
-    );
-    if (!customer) {
-      throw new NotFoundException('Cliente no encontrado.');
-    }
-    const orders = (db.ordersByBranch[branchId] ?? [])
+    const customer = (db.customersByOrg[organizationId] ?? []).find((c) => c.id === customerId);
+    if (!customer) throw new NotFoundException('Cliente no encontrado.');
+    const name = customer.name.trim().toLowerCase();
+    const phone = customer.phone.replace(/\D/g, '');
+    return (db.ordersByBranch[branchId] ?? [])
       .filter((o) => {
         if (o.elaborationStatus === 'cancelado') return false;
-        const cName = o.customer?.name?.trim().toLowerCase() ?? '';
-        const cPhone = o.customer?.phone?.replace(/\D/g, '') ?? '';
-        const targetPhone = customer.phone.replace(/\D/g, '');
+        const orderPhone = o.customer?.phone?.replace(/\D/g, '') ?? '';
         return (
-          (cName && cName === customer.name.trim().toLowerCase()) ||
-          (cPhone && targetPhone && cPhone === targetPhone)
+          o.customer?.name?.trim().toLowerCase() === name ||
+          (phone !== '' && orderPhone === phone)
         );
       })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-
-    const lastOrder = orders[0] ?? null;
-    return {
-      customer,
-      lastOrder: lastOrder
-        ? {
-            id: lastOrder.id,
-            folio: lastOrder.folio,
-            createdAt: lastOrder.createdAt,
-            items: lastOrder.items
-              .filter((i) => i.elaborationStatus !== 'cancelado')
-              .map((i) => ({
-                productId: i.productId,
-                name: i.name,
-                quantity: i.quantity,
-                unitPriceCents: i.unitPriceCents,
-                note: i.note,
-              })),
-          }
-        : null,
-    };
+      .reduce<PersistedOrder | null>(
+        (last, o) => (last && last.createdAt >= o.createdAt ? last : o),
+        null,
+      );
   }
 
   importCustomersCsv(

@@ -10,6 +10,7 @@ import {
   Gift,
   RefreshCw,
   Tag,
+  Trash2,
   Upload,
   UserX,
   Users,
@@ -27,6 +28,7 @@ import {
 } from '@mesa-norte/contracts';
 import { PointsDialog } from '@/components/crm/PointsDialog';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+import { FormDialog } from '@/components/suite/kit';
 import { BirthdayField } from '@/components/crm/BirthdayField';
 import { formatBirthday } from '@/lib/coupons';
 import { PromotionsCouponsTab } from '@/components/crm/PromotionsCouponsTab';
@@ -77,6 +79,8 @@ export default function ClientesPage() {
   // Importar CSV
   const [csvText, setCsvText] = useState('');
   const [pointsFor, setPointsFor] = useState<CustomerRecord | null>(null);
+  const [canDelete, setCanDelete] = useState(false);
+  const [deleting, setDeleting] = useState<CustomerRecord | null>(null);
 
   const loadAll = useCallback(async (targetBranchId: string) => {
     const res = await apiClient.getBranchCrm(targetBranchId);
@@ -94,6 +98,7 @@ export default function ClientesPage() {
       .then(async (me) => {
         if (!active) return;
         setCanDiscount(sessionHasAction(me.session, 'descuentos.aplicar'));
+        setCanDelete(me.session.role === 'owner' || me.session.role === 'manager');
         const stored = getStoredBranchId();
         const branch =
           me.session.allowedBranches.find((b) => b.id === stored) ??
@@ -122,6 +127,17 @@ export default function ClientesPage() {
     };
   }, [loadAll]);
 
+  const clearCustomerForm = () => {
+    setEditingCustomerId(null);
+    setCustName('');
+    setCustPhone('');
+    setCustEmail('');
+    setCustPrefs('');
+    setCustBirthday('');
+    setFormKey((k) => k + 1);
+    setCustAutoDiscount('0');
+  };
+
   const handleSaveCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!branchId) return;
@@ -142,14 +158,7 @@ export default function ClientesPage() {
         consentEmail: Boolean(custEmail.trim()),
         consentWhatsapp: Boolean(custPhone.trim()),
       });
-      setEditingCustomerId(null);
-      setCustName('');
-      setCustPhone('');
-      setCustEmail('');
-      setCustPrefs('');
-      setCustBirthday('');
-      setFormKey((k) => k + 1);
-      setCustAutoDiscount('0');
+      clearCustomerForm();
       await loadAll(branchId);
       setNotice(
         editingCustomerId
@@ -579,6 +588,18 @@ export default function ClientesPage() {
                       <UserX className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{c.unsubscribed ? 'Reactivar campañas' : 'Dar de baja campañas'}</span>
                     </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setDeleting(c)}
+                        aria-label={`Eliminar a ${c.name}`}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#9B1C1C] px-2.5 text-[11px] font-bold text-white"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Eliminar</span>
+                      </button>
+                    )}
                   </div>
 
                   {lastOrderPreview?.customerId === c.id && (
@@ -655,16 +676,7 @@ export default function ClientesPage() {
                   {editingCustomerId && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingCustomerId(null);
-                        setCustName('');
-                        setCustPhone('');
-                        setCustEmail('');
-                        setCustPrefs('');
-                        setCustBirthday('');
-                        setFormKey((k) => k + 1);
-                        setCustAutoDiscount('0');
-                      }}
+                      onClick={clearCustomerForm}
                       className="text-[11px] font-bold text-[#BD400D]"
                     >
                       Cancelar edición
@@ -935,6 +947,31 @@ export default function ClientesPage() {
             await loadAll(branchId);
           }}
         />
+      )}
+      {deleting && branchId && (
+        <FormDialog
+          title={`¿Eliminar a ${deleting.name}?`}
+          submitLabel="Eliminar cliente"
+          danger
+          onSubmit={async () => {
+            setError(null);
+            setNotice(null);
+            await apiClient.deleteCustomer(branchId, deleting.id);
+            if (editingCustomerId === deleting.id) clearCustomerForm();
+            await loadAll(branchId);
+            setNotice(`${deleting.name} se eliminó del directorio.`);
+          }}
+          onClose={() => setDeleting(null)}
+        >
+          <p className="text-sm">
+            Se borran sus datos, cupones y{' '}
+            {deleting.pointsBalance > 0 ? `sus ${deleting.pointsBalance} puntos` : 'puntos'}. No se
+            puede deshacer.
+          </p>
+          <p className="text-sm text-[#48606A]">
+            Sus ventas se conservan y, si debe algo, sigue en Finanzas, en cuentas por cobrar.
+          </p>
+        </FormDialog>
       )}
     </div>
   );

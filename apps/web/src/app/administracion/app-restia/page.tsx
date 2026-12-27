@@ -7,6 +7,7 @@ import {
   STORE_CUISINES,
   STORE_DAY_LABELS,
   type DeliveryZoneConfig,
+  type StoreCatalogStatus,
   type StoreCuisine,
   type StoreListingOverview,
   type StoreWeekHours,
@@ -56,6 +57,40 @@ const fromForm = (zone: ZoneForm): DeliveryZoneConfig => ({
   minOrderCents: requireMoney(parseMoney(zone.min), `el pedido mínimo de «${zone.name}»`, true),
   etaMinutes: Number(zone.eta),
 });
+
+const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+
+/** Por qué los clientes no pueden pedir nada, con lo que hay que cambiar */
+function EmptyMenu({ catalog }: { catalog: StoreCatalogStatus }) {
+  const { soldOut, inactive, hidden } = catalog;
+  const reasons = [
+    soldOut > 0 &&
+      `${count(soldOut, 'agotado', 'agotados')}: captura su existencia o activa «Vender sin stock» en cada producto.`,
+    inactive > 0 &&
+      `${count(inactive, 'fuera del menú', 'fuera del menú')}: actívalos en el menú.`,
+    hidden > 0 &&
+      `${count(hidden, 'oculto', 'ocultos')} en línea: hazlos visibles en integraciones externas, en el producto o en su categoría.`,
+  ].filter(Boolean);
+  return (
+    <Notice kind="warn">
+      <p className="font-bold">
+        Los clientes ven tu restaurante, pero no pueden pedir: no hay productos disponibles en línea.
+      </p>
+      {reasons.length > 0 ? (
+        <ul className="mt-1 list-disc space-y-1 pl-5">
+          {reasons.map((reason) => (
+            <li key={String(reason)}>{reason}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1">Todavía no tienes productos.</p>
+      )}
+      <Link href="/administracion/productos" className="mt-2 inline-flex min-h-[44px] items-center font-bold underline">
+        Ir a Productos
+      </Link>
+    </Notice>
+  );
+}
 
 export default function AppRestiaPage() {
   const [branchId, setBranchId] = useState('');
@@ -159,6 +194,21 @@ export default function AppRestiaPage() {
               </p>
             </div>
             <Toggle label="Aparecer en la app de Restia" checked={listed} onChange={setListed} />
+            {listed !== data.listed ? (
+              <Notice kind="warn">
+                Falta guardar: toca «Guardar cambios» al final de la página.
+              </Notice>
+            ) : data.listed && data.catalog?.online === 0 ? (
+              <EmptyMenu catalog={data.catalog} />
+            ) : data.listed ? (
+              <Notice kind="ok">
+                Tu restaurante aparece en la app
+                {data.catalog
+                  ? ` con ${count(data.catalog.online, 'producto', 'productos')}`
+                  : ''}
+                .
+              </Notice>
+            ) : null}
             <Field label="Tipo de comida">
               <select
                 value={cuisine}

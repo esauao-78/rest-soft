@@ -528,8 +528,9 @@ export default function TiendaPublicaPage() {
 
               {filteredProducts.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
-                  Aún no hay platillos publicados en esta tienda. Agrega productos desde{' '}
-                  <strong>Administración → Productos y carta</strong>.
+                  {products.length > 0
+                    ? 'No encontramos platillos con esa búsqueda.'
+                    : 'Este restaurante no tiene productos disponibles por ahora. Vuelve más tarde.'}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
