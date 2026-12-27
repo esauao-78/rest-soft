@@ -16,7 +16,10 @@ ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
 COPY packages/contracts packages/contracts
 COPY apps/web apps/web
-RUN pnpm --filter @mesa-norte/web build
+# Construcción ligera para servidores con poca memoria; la caché no se usa al ejecutar
+ENV RESTIA_LOW_MEMORY_BUILD=1
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN pnpm --filter @mesa-norte/web build && rm -rf apps/web/.next/cache
 
 FROM node:22-alpine AS runner
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate \
