@@ -27,6 +27,7 @@ import { applyDeliveryInput, ensureTrackingToken } from '../delivery/order-deliv
 import { OrdersService } from '../orders/orders.service';
 import { testShortcutsAllowed } from '../common/runtime-env';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { onlineProducts, tableMenuProducts } from './online-products';
 import { DELIVERY_ADAPTERS } from './delivery-adapters';
 
 export interface StorefrontCartItemInput {
@@ -86,9 +87,7 @@ export class CommerceService {
     const config = this.findStorefrontBySlug(slug);
     const db = this.store.getRawDatabase();
     const categories = db.categoriesByOrg[config.organizationId] ?? [];
-    const products = (db.productsByOrg[config.organizationId] ?? []).filter(
-      (p) => p.available && p.onlineVisibility !== 'hidden',
-    );
+    const products = onlineProducts(db, config.organizationId, config.branchId);
     const merchantPay = db.merchantPaymentConfigByBranch[config.branchId];
     // Stripe aún no llega a la pasarela: solo se ofrece en pruebas locales
     const onlinePayments = testShortcutsAllowed();
@@ -120,9 +119,7 @@ export class CommerceService {
     const config = this.findStorefrontBySlug(slug);
     const db = this.store.getRawDatabase();
     const categories = db.categoriesByOrg[config.organizationId] ?? [];
-    const products = (db.productsByOrg[config.organizationId] ?? []).filter(
-      (p) => p.available,
-    );
+    const products = onlineProducts(db, config.organizationId, config.branchId);
     const floor = db.floorsByBranch[config.branchId];
     const coupons = floor?.coupons ?? [];
     const promotions = floor?.promotions ?? [];
@@ -250,15 +247,17 @@ export class CommerceService {
   quoteStorefront(slug: string, input: StorefrontQuoteInput): StorefrontQuoteResponse {
     const config = this.findStorefrontBySlug(slug);
     const db = this.store.getRawDatabase();
-    const products = db.productsByOrg[config.organizationId] ?? [];
+    const menu = input.fulfillment === 'mesa' ? tableMenuProducts : onlineProducts;
+    const products = menu(db, config.organizationId, config.branchId);
+    const names = new Map((db.productsByOrg[config.organizationId] ?? []).map((p) => [p.id, p.name]));
 
     let subtotalServerCents = 0;
     const unavailableProducts: string[] = [];
 
     for (const item of input.items ?? []) {
       const prod = products.find((p) => p.id === item.productId);
-      if (!prod || !prod.available) {
-        unavailableProducts.push(prod?.name ?? item.productId);
+      if (!prod) {
+        unavailableProducts.push(names.get(item.productId) ?? item.productId);
         continue;
       }
       const priceChannel = storePriceChannel(input.fulfillment);
@@ -675,9 +674,7 @@ export class CommerceService {
   getPublicQrMenu(token: string) {
     const qr = this.requireValidQrSession(token);
     const db = this.store.getRawDatabase();
-    const products = (db.productsByOrg[qr.organizationId] ?? []).filter(
-      (p) => p.available,
-    );
+    const products = tableMenuProducts(db, qr.organizationId, qr.branchId);
     const org = db.organizations.find((o) => o.id === qr.organizationId);
     const branch = db.branches.find((b) => b.id === qr.branchId);
     const storefront = db.storefrontByBranch[qr.branchId];

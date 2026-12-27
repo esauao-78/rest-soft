@@ -10,6 +10,7 @@ import {
   resolveProductBasePriceCents,
   type AuditLogEntry,
   type BranchOperationalConfig,
+  type PrepAreaConfig,
   type BranchSummary,
   type CatalogCategory,
   type CatalogProduct,
@@ -24,6 +25,7 @@ import {
   calculatePersistedOrderTotalCents,
   getProductPriceRangeCents,
   isOrderSettled,
+  isSoldAlone,
   isPromotionActiveOnDate,
   promotionRequiresManager,
   type AppliedBenefit,
@@ -420,7 +422,7 @@ export class TenantStoreService {
     if (orgProducts && orgProducts.length > 0) {
       const catMap = new Map(orgCategories.map((c) => [c.id, c.name]));
       const liveCatalog = orgProducts
-        .filter((p) => p.available)
+        .filter(isSoldAlone)
         .map((p) => ({
           id: p.id,
           name: p.name,
@@ -677,6 +679,7 @@ export class TenantStoreService {
           canceledAt: null,
           cancelReason: null,
           canceledBy: null,
+          stockUsed: undefined,
         },
       ];
     });
@@ -990,6 +993,92 @@ export class TenantStoreService {
     return { ok: true, category };
   }
 
+  updateCategory(
+    organizationId: string,
+    categoryId: string,
+    input: { name?: string; onlineVisible?: boolean },
+    actor: { userId: string; fullName: string },
+  ): { ok: boolean; error?: string; category?: CatalogCategory } {
+    const list = this.db.categoriesByOrg[organizationId] ?? [];
+    const category = list.find((c) => c.id === categoryId);
+    if (!category) return { ok: false, error: 'Categoría no encontrada.' };
+    const name = (input.name ?? category.name).trim();
+    if (name.length < 2) {
+      return { ok: false, error: 'Escribe un nombre de categoría de al menos 2 caracteres.' };
+    }
+    if (list.some((c) => c.id !== categoryId && c.name.toLowerCase() === name.toLowerCase())) {
+      return { ok: false, error: `Ya existe la categoría «${name}».` };
+    }
+    category.name = name;
+    if (typeof input.onlineVisible === 'boolean') category.onlineVisible = input.onlineVisible;
+    this.persistAndAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'catalog.category_updated',
+      targetType: 'category',
+      targetId: categoryId,
+      reason: `Categoría ${name}: ${category.onlineVisible === false ? 'oculta' : 'visible'} en línea`,
+    });
+    return { ok: true, category };
+  }
+
+  deleteCategory(
+    organizationId: string,
+    categoryId: string,
+    actor: { userId: string; fullName: string },
+  ): { ok: boolean; error?: string } {
+    const list = this.db.categoriesByOrg[organizationId] ?? [];
+    const category = list.find((c) => c.id === categoryId);
+    if (!category) return { ok: false, error: 'Categoría no encontrada.' };
+    const used = (this.db.productsByOrg[organizationId] ?? []).filter(
+      (p) => p.categoryId === categoryId,
+    ).length;
+    if (used > 0) {
+      return {
+        ok: false,
+        error: `«${category.name}» tiene ${used} producto(s). Cámbialos de categoría antes de eliminarla.`,
+      };
+    }
+    this.db.categoriesByOrg[organizationId] = list.filter((c) => c.id !== categoryId);
+    this.persistAndAudit({
+      organizationId,
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'catalog.category_deleted',
+      targetType: 'category',
+      targetId: categoryId,
+      reason: `Categoría eliminada: ${category.name}`,
+    });
+    return { ok: true };
+  }
+
+  /** Alta rápida de un área de preparación desde el producto */
+  createPrepArea(
+    organizationId: string,
+    branchId: string,
+    input: { name?: string; kind?: string },
+    actor: { userId: string; fullName: string },
+  ): { ok: boolean; error?: string; prepArea?: BranchOperationalConfig['prepAreas'][number] } {
+    const config = this.getBranchConfig(organizationId, branchId);
+    const name = (input.name ?? '').trim().slice(0, 40);
+    if (name.length < 2) return { ok: false, error: 'Escribe el nombre del área.' };
+    if (config.prepAreas.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+      return { ok: false, error: `Ya existe el área «${name}».` };
+    }
+    const kind = (['cocina', 'barra', 'postres'] as const).find((k) => k === input.kind) ?? 'otro';
+    const prepArea: PrepAreaConfig = { id: `prep-${crypto.randomUUID()}`, branchId, name, kind };
+    this.saveBranchConfig(
+      organizationId,
+      branchId,
+      { ...config, prepAreas: [...config.prepAreas, prepArea] },
+      actor,
+    );
+    return { ok: true, prepArea };
+  }
+
   upsertProduct(
     organizationId: string,
     input: Partial<CatalogProduct> & { id?: string },
@@ -1048,6 +1137,8 @@ export class TenantStoreService {
       onlineVisibility: input.onlineVisibility ?? existing?.onlineVisibility ?? 'by_category',
       trackStock: input.trackStock ?? existing?.trackStock ?? false,
       sellWithoutStock: input.sellWithoutStock ?? existing?.sellWithoutStock ?? true,
+      supplierId:
+        input.supplierId !== undefined ? input.supplierId || null : (existing?.supplierId ?? null),
       isCombo: input.isCombo ?? existing?.isCombo ?? false,
       comboItems: input.comboItems ?? existing?.comboItems ?? [],
       isFavorite: input.isFavorite ?? existing?.isFavorite ?? false,

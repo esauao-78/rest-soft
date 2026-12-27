@@ -250,6 +250,7 @@ import type {
   SaasPlanVersion,
   SaasSubscriptionRecord,
   SaasUsageSummary,
+  TechnicalSheet,
 } from '@mesa-norte/contracts';
 
 const API_BASE =
@@ -420,6 +421,16 @@ export interface OrderDeliveryDraft {
   comment?: string;
 }
 
+export interface SupplierInput {
+  name: string;
+  category?: string;
+  rfc?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  active?: boolean;
+}
+
 export const apiClient = {
   listTestAccounts() {
     return apiFetch<{
@@ -581,6 +592,31 @@ export const apiClient = {
     return apiFetch<{ requestId: string; category: CatalogCategory }>(
       `/branches/${encodeURIComponent(branchId)}/catalog/categories`,
       { method: 'POST', body: JSON.stringify({ name }) },
+    );
+  },
+
+  updateCategory(
+    branchId: string,
+    categoryId: string,
+    payload: { name?: string; onlineVisible?: boolean },
+  ) {
+    return apiFetch<{ category: CatalogCategory }>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/categories/${encodeURIComponent(categoryId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  deleteCategory(branchId: string, categoryId: string) {
+    return apiFetch<unknown>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/categories/${encodeURIComponent(categoryId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  createPrepArea(branchId: string, payload: Pick<PrepAreaConfig, 'name' | 'kind'>) {
+    return apiFetch<{ prepArea: PrepAreaConfig }>(
+      `/branches/${encodeURIComponent(branchId)}/catalog/prep-areas`,
+      { method: 'POST', body: JSON.stringify(payload) },
     );
   },
 
@@ -1331,6 +1367,7 @@ export const apiClient = {
       requiresPreparation: boolean;
       yieldPercent?: number;
       lines: RecipeLine[];
+      sheet?: TechnicalSheet;
     },
   ) {
     return apiFetch<{ requestId: string; recipe: ProductRecipe }>(
@@ -1339,6 +1376,18 @@ export const apiClient = {
         method: 'PUT',
         body: JSON.stringify(payload),
       },
+    );
+  },
+
+  /** Existencia propia de un producto que se vende por pieza y no lleva receta */
+  setProductStock(
+    branchId: string,
+    productId: string,
+    payload: { onHand?: number; min?: number },
+  ) {
+    return apiFetch<{ ingredient: InventoryIngredient; recipe: ProductRecipe }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/product-stock/${encodeURIComponent(productId)}`,
+      { method: 'PUT', body: JSON.stringify(payload) },
     );
   },
 
@@ -1366,7 +1415,7 @@ export const apiClient = {
   updateSupplier(
     branchId: string,
     supplierId: string,
-    payload: { name: string; category?: string; rfc?: string; phone?: string; email?: string },
+    payload: SupplierInput,
   ) {
     return apiFetch<{ requestId: string; supplier: SupplierRecord }>(
       `/branches/${encodeURIComponent(branchId)}/inventory/suppliers/${encodeURIComponent(supplierId)}`,
@@ -1383,7 +1432,7 @@ export const apiClient = {
 
   createSupplier(
     branchId: string,
-    payload: { name: string; category?: string; rfc?: string; phone?: string; email?: string },
+    payload: SupplierInput,
   ) {
     return apiFetch<{ requestId: string; supplier: SupplierRecord }>(
       `/branches/${encodeURIComponent(branchId)}/inventory/suppliers`,

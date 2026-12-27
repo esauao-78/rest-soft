@@ -37,6 +37,7 @@ import {
 import { addBankMovement, findActiveAccount, localDate } from '../finance/bank-ledger';
 import { expenseCategories } from '../finance/operation-entries';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { consumeOrderStock } from '../inventory/order-stock';
 
 export interface OpenCashSessionInput {
   registerId: string;
@@ -713,6 +714,7 @@ export class CashService {
 
         const newBalanceCents = currentBalanceCents - totalAppliedNowCents;
         order.paymentStatus = newBalanceCents === 0 ? 'pagado' : 'parcial';
+        consumeOrderStock(db, order, actor.fullName);
         order.version += 1;
         order.updatedAt = now;
 

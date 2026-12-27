@@ -16,6 +16,8 @@ export interface CatalogCategory {
   name: string;
   sortOrder: number;
   active: boolean;
+  /** Sin valor = visible en la tienda en línea, la app Restia y WhatsApp */
+  onlineVisible?: boolean;
 }
 
 export interface ProductVariant {
@@ -83,6 +85,8 @@ export interface CatalogProduct {
   onlineVisibility: OnlineVisibility;
   trackStock: boolean;
   sellWithoutStock: boolean;
+  /** Proveedor habitual */
+  supplierId?: string | null;
   isCombo: boolean;
   comboItems: string[];
   isFavorite: boolean;
@@ -155,6 +159,28 @@ export interface ProductSelectionResult {
   error?: string;
   unitPriceCents?: number;
   summaryNote?: string;
+}
+
+/** Se puede pedir por sí mismo: activo en el menú y no exclusivo de combos o extras */
+export function isSoldAlone(
+  product: Pick<CatalogProduct, 'available' | 'allowSellAlone'>,
+): boolean {
+  return product.available && product.allowSellAlone !== false;
+}
+
+/** Se ofrece fuera del restaurante: tienda en línea, app Restia y WhatsApp */
+export function isSoldOnline(
+  product: Pick<
+    CatalogProduct,
+    'available' | 'allowSellAlone' | 'onlineVisibility' | 'categoryId'
+  >,
+  categories: readonly Pick<CatalogCategory, 'id' | 'onlineVisible'>[],
+): boolean {
+  if (!isSoldAlone(product) || product.onlineVisibility === 'hidden') return false;
+  return (
+    product.onlineVisibility === 'visible' ||
+    categories.find((c) => c.id === product.categoryId)?.onlineVisible !== false
+  );
 }
 
 /**

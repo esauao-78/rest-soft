@@ -20,6 +20,7 @@ import type {
   SalesHistoryResponse,
   SaveExpenseInput,
   StatementCostMode,
+  SuppliersResponse,
 } from '@mesa-norte/contracts';
 import { apiFetch } from './api-client';
 
@@ -254,4 +255,19 @@ export const suiteApi = {
     send('DELETE', branchId, `/finance/reconciliations/${id(reconciliationId)}`),
   syncAccounting: (branchId: string) =>
     send<AccountingSyncResult>('POST', branchId, '/finance/accounting-sync'),
+
+  // Proveedores
+  suppliers: (branchId: string) => apiFetch<SuppliersResponse>(path(branchId, '/suppliers')),
+  paySupplier: (
+    branchId: string,
+    supplierId: string,
+    body: { amountCents: number; bankAccountId: string; paidOn: string },
+  ) => send<SuppliersResponse>('POST', branchId, `/suppliers/${id(supplierId)}/payments`, body),
+  chargeSupplier: (
+    branchId: string,
+    supplierId: string,
+    body: { amountCents: number; description: string; dueDate: string },
+  ) => send<SuppliersResponse>('POST', branchId, `/suppliers/${id(supplierId)}/charges`, body),
+  removeSupplierEntry: (branchId: string, entryId: string) =>
+    send<SuppliersResponse>('DELETE', branchId, `/suppliers/entries/${id(entryId)}`),
 };

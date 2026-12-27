@@ -34,6 +34,11 @@ import {
   type SaveAccountInput,
   type SettleReceivablesInput,
 } from '../finance/treasury.service';
+import {
+  SuppliersService,
+  type SupplierChargeInput,
+  type SupplierPaymentInput,
+} from '../finance/suppliers.service';
 import { SaasBillingService } from '../saas/saas-billing.service';
 
 const ADMIN_ROLES: ReadonlyArray<SessionContext['role']> = ['owner', 'manager'];
@@ -50,6 +55,7 @@ export class FinanceController {
     @Inject(TreasuryService) private readonly treasury: TreasuryService,
     @Inject(FinanceReportsService) private readonly reports: FinanceReportsService,
     @Inject(FinanceService) private readonly finance: FinanceService,
+    @Inject(SuppliersService) private readonly suppliers: SuppliersService,
   ) {}
 
   private branchSession(authHeader: string | undefined, branchId: string) {
@@ -247,6 +253,49 @@ export class FinanceController {
   ) {
     const { orgId, actor } = this.financeAdmin(auth, branchId);
     return this.finance.settleArAp(orgId, branchId, id, actor, body);
+  }
+
+  // ---------- Proveedores ----------
+
+  @Get('suppliers')
+  supplierAccounts(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+  ) {
+    const { orgId, branchIds } = this.admin(auth, branchId);
+    return this.suppliers.overview(orgId, branchIds);
+  }
+
+  @Post('suppliers/:id/payments')
+  paySupplier(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('id') id: string,
+    @Body() body: SupplierPaymentInput,
+  ) {
+    const { orgId, branchIds, actor } = this.financeAdmin(auth, branchId);
+    return this.suppliers.pay(orgId, branchIds, id, body, actor);
+  }
+
+  @Post('suppliers/:id/charges')
+  chargeSupplier(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('id') id: string,
+    @Body() body: SupplierChargeInput,
+  ) {
+    const { orgId, branchIds, actor } = this.financeAdmin(auth, branchId);
+    return this.suppliers.charge(orgId, branchIds, branchId, id, body, actor);
+  }
+
+  @Delete('suppliers/entries/:entryId')
+  removeSupplierEntry(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('entryId') entryId: string,
+  ) {
+    const { orgId, branchIds, actor } = this.financeAdmin(auth, branchId);
+    return this.suppliers.removeEntry(orgId, branchIds, entryId, actor);
   }
 
   @Post('expenses/:id/pay')

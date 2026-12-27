@@ -17,6 +17,7 @@ import {
 } from '@mesa-norte/contracts';
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { onlineProducts } from './online-products';
 
 const MAX_ZONES = 30;
 const MAX_ZIPS = 200;
@@ -47,12 +48,6 @@ export class StoreDirectoryService {
       throw new NotFoundException('Esta sucursal no tiene tienda en línea.');
     }
     return config;
-  }
-
-  private onlineProducts(organizationId: string): CatalogProduct[] {
-    return (this.store.getRawDatabase().productsByOrg[organizationId] ?? []).filter(
-      (p) => p.available && p.onlineVisibility !== 'hidden',
-    );
   }
 
   overview(session: SessionContext, branchId: string): StoreListingOverview {
@@ -88,7 +83,7 @@ export class StoreDirectoryService {
           'Activa «Recoger en el local» o agrega una zona de entrega para aparecer en la app.',
         );
       }
-      if (this.onlineProducts(session.organization.id).length === 0) {
+      if (onlineProducts(this.store.getRawDatabase(), session.organization.id, branchId).length === 0) {
         throw new BadRequestException('Agrega al menos un producto disponible a tu menú.');
       }
     }
@@ -183,7 +178,7 @@ export class StoreDirectoryService {
       const { listing } = config;
       if (!listing?.listed || this.saas.isBlocked(config.organizationId)) continue;
       const branch = db.branches.find((b) => b.id === config.branchId);
-      const products = this.onlineProducts(config.organizationId);
+      const products = onlineProducts(this.store.getRawDatabase(), config.organizationId, config.branchId);
       if (!branch || products.length === 0) continue;
 
       const has = (value: string) => {

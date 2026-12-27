@@ -28,13 +28,24 @@ import {
   type CostingOverviewResponse,
   type InventoryIngredient,
   type ModifierGroup,
-  type OnlineVisibility,
   type PrepAreaConfig,
   type ProductCostMode,
   type ProductRecipe,
+  recipeOfProduct,
   type SubRecipe,
+  type SupplierRecord,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import {
+  SaleFields,
+  StockFields,
+  salePayload,
+  saleValuesOf,
+  stockInput,
+  usesInputs,
+  type SaleValues,
+  type StockInput,
+} from './ProductSaleFields';
 
 interface ProductEditorViewProps {
   product: CatalogProduct;
@@ -45,7 +56,9 @@ interface ProductEditorViewProps {
   modifierTemplates: readonly ModifierGroup[];
   saving: boolean;
   onBack: () => void;
-  onSave: (payload: Partial<CatalogProduct>) => Promise<void>;
+  onSave: (payload: Partial<CatalogProduct>, stock: StockInput | null) => Promise<void>;
+  onAreaCreated: () => Promise<void>;
+  onOpenSheet: () => void;
   onSaveAsTemplate: (group: ModifierGroup) => Promise<void>;
   onDelete: (productId: string) => Promise<void>;
 }
@@ -62,6 +75,8 @@ export function ProductEditorView({
   saving,
   onBack,
   onSave,
+  onAreaCreated,
+  onOpenSheet,
   onSaveAsTemplate,
   onDelete,
 }: ProductEditorViewProps) {
@@ -104,20 +119,17 @@ export function ProductEditorView({
       ? String((product.costCents / 100).toFixed(2).replace(/\.00$/, ''))
       : '',
   );
-  const [prepAreaId, setPrepAreaId] = useState(product.prepAreaId ?? '');
 
-  // Venta y visibilidad menú en línea
-  const [allowSellAlone, setAllowSellAlone] = useState(product.allowSellAlone);
-  const [onlineVisibility, setOnlineVisibility] = useState<OnlineVisibility>(
-    product.onlineVisibility,
-  );
+  // Venta, área de impresión, visibilidad y stock
+  const [sale, setSale] = useState<SaleValues>(() => saleValuesOf(product));
+  const [saleBefore, setSaleBefore] = useState<SaleValues | null>(null);
+  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
+  const changeSale = (change: Partial<SaleValues>) => setSale((prev) => ({ ...prev, ...change }));
   const [description, setDescription] = useState(product.description);
   const [imageUrl, setImageUrl] = useState<string | null>(product.imageUrl);
   const [imageError, setImageError] = useState<string | null>(null);
 
-  // Stock y Monitor de cocina (KDS)
-  const [trackStock, setTrackStock] = useState(product.trackStock);
-  const [sellWithoutStock, setSellWithoutStock] = useState(product.sellWithoutStock);
+  // Monitor de cocina (KDS)
   const [prepTimeMinutes, setPrepTimeMinutes] = useState(
     product.prepTimeMinutes !== null && product.prepTimeMinutes !== undefined
       ? String(product.prepTimeMinutes)
@@ -152,13 +164,12 @@ export function ProductEditorView({
       if (invRes.status === 'fulfilled') {
         setInvIngredients(invRes.value.ingredients ?? []);
         setInvSubRecipes(invRes.value.subRecipes ?? []);
-        const rec =
-          (invRes.value.productRecipes ?? []).find(
-            (r) =>
-              r.productId === product.id ||
-              (r.recipeName &&
-                r.recipeName.trim().toLowerCase() === product.name.trim().toLowerCase()),
-          ) ?? null;
+        setSuppliers(invRes.value.suppliers ?? []);
+        const rec = recipeOfProduct(invRes.value.productRecipes ?? [], product);
+        const own = invRes.value.ingredients.find((i) => i.productId === product.id) ?? null;
+        const { onHand, min } = saleValuesOf(product, own);
+        setSaleBefore({ ...saleValuesOf(product, own) });
+        setSale((prev) => ({ ...prev, onHand: prev.onHand || onHand, min: prev.min || min }));
         setLinkedRecipe(rec);
       }
       if (costRes.status === 'fulfilled') {
@@ -171,7 +182,7 @@ export function ProductEditorView({
     return () => {
       active = false;
     };
-  }, [branchId, product.id, product.name]);
+  }, [branchId, product]);
 
   const costingBreakdown = useMemo(() => {
     if (!costingOverview) return null;
@@ -350,7 +361,7 @@ export function ProductEditorView({
           ]
         : otherChannelPrices;
 
-    await onSave({
+    const payload: Partial<CatalogProduct> = {
       name: name.trim(),
       sku: sku.trim().toUpperCase(),
       categoryId,
@@ -364,20 +375,20 @@ export function ProductEditorView({
         costMode === 'auto_recipe' || Number.isNaN(parsedCost) || parsedCost < 0
           ? null
           : Math.round(parsedCost * 100),
-      prepAreaId: prepAreaId || null,
-      allowSellAlone,
-      onlineVisibility,
+      ...salePayload(sale),
       description: description.trim(),
       imageUrl,
-      trackStock,
-      sellWithoutStock,
       prepTimeMinutes:
         !Number.isNaN(parsedPrep) && parsedPrep >= 0 ? parsedPrep : null,
       isCombo,
       comboItems,
       modifierGroups,
-    });
+    };
+    await onSave(payload, saleBefore && !deductsRecipe ? stockInput(sale, saleBefore) : null);
   };
+
+  const ownStock = invIngredients.find((i) => i.productId === product.id) ?? null;
+  const deductsRecipe = usesInputs(linkedRecipe, invIngredients, product.id);
 
   const otherProducts = allProducts.filter((p) => p.id !== product.id);
 
@@ -628,12 +639,13 @@ export function ProductEditorView({
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-2 text-[11px] font-bold">
-                    <Link
-                      href="/administracion/inventario"
+                    <button
+                      type="button"
+                      onClick={onOpenSheet}
                       className="text-[#103D40] underline hover:text-[#BD400D]"
                     >
                       Editar receta
-                    </Link>
+                    </button>
                     <Link
                       href="/administracion/costeo"
                       className="text-[#BD400D] underline hover:text-[#9F350A]"
@@ -962,60 +974,21 @@ export function ProductEditorView({
                 )}
               </div>
 
-              {/* Área de preparación / impresión */}
-              <div>
-                <label className="block text-xs font-bold text-[#162A32]">
-                  Área de preparación / impresión
-                </label>
-                <select
-                  value={prepAreaId}
-                  onChange={(e) => setPrepAreaId(e.target.value)}
-                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
-                >
-                  <option value="">Sin asignar</option>
-                  {prepAreas.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.kind})
-                    </option>
-                  ))}
-                </select>
-              </div>
             </div>
           </section>
 
           {/* Venta y Qué verán tus clientes (Descripción + Foto) */}
           <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
-            <h2 className="text-base font-bold text-[#162A32]">
-              Venta y menú en línea
-            </h2>
+            <h2 className="text-base font-bold text-[#162A32]">Venta</h2>
 
-            <div className="mt-3 space-y-3.5">
-              <label className="flex min-h-[40px] cursor-pointer items-center gap-2.5 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={allowSellAlone}
-                  onChange={(e) => setAllowSellAlone(e.target.checked)}
-                  className="h-4 w-4 accent-[#BD400D]"
-                />
-                <span>Permitir vender solo</span>
-              </label>
-
-              <div>
-                <label className="block text-xs font-bold text-[#162A32]">
-                  Visible en menú en línea e integraciones
-                </label>
-                <select
-                  value={onlineVisibility}
-                  onChange={(e) =>
-                    setOnlineVisibility(e.target.value as OnlineVisibility)
-                  }
-                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
-                >
-                  <option value="by_category">Según categoría</option>
-                  <option value="visible">Siempre visible</option>
-                  <option value="hidden">Oculto en menú en línea</option>
-                </select>
-              </div>
+            <div className="mt-2 space-y-3.5">
+              <SaleFields
+                values={sale}
+                onChange={changeSale}
+                branchId={branchId}
+                prepAreas={prepAreas}
+                onAreaCreated={onAreaCreated}
+              />
 
               <div className="border-t border-[#F0F3F5] pt-3">
                 <h3 className="text-sm font-bold text-[#162A32]">
@@ -1097,25 +1070,14 @@ export function ProductEditorView({
           {/* Control de Stock y Monitor de cocina (KDS) */}
           <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
             <h2 className="text-base font-bold text-[#162A32]">Control de Stock</h2>
-            <div className="mt-3 space-y-2.5">
-              <label className="flex min-h-[38px] cursor-pointer items-center gap-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  checked={trackStock}
-                  onChange={(e) => setTrackStock(e.target.checked)}
-                  className="h-4 w-4 accent-[#103D40]"
-                />
-                <span>Controlar stock</span>
-              </label>
-              <label className="flex min-h-[38px] cursor-pointer items-center gap-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  checked={sellWithoutStock}
-                  onChange={(e) => setSellWithoutStock(e.target.checked)}
-                  className="h-4 w-4 accent-[#103D40]"
-                />
-                <span>Vender sin stock</span>
-              </label>
+            <div className="mt-3">
+              <StockFields
+                values={sale}
+                onChange={changeSale}
+                suppliers={suppliers}
+                recipe={deductsRecipe}
+                own={ownStock}
+              />
             </div>
 
             <div className="mt-4 border-t border-[#F0F3F5] pt-4">
@@ -1157,10 +1119,20 @@ export function ProductEditorView({
             <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
               <div className="flex items-center gap-2 text-[#103D40]">
                 <ChefHat className="h-5 w-5" aria-hidden="true" />
-                <h2 className="text-base font-bold text-[#162A32]">Receta</h2>
+                <h2 className="text-base font-bold text-[#162A32]">Receta y ficha técnica</h2>
               </div>
               <p className="mt-2 text-xs text-[#48606A]">
-                Vincula los ingredientes que componen este platillo para calcular el costo automáticamente y descontar inventario.
+                Ingredientes, pasos, tiempos y presentación. Con ella se calcula el costo y se descuenta inventario.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenSheet}
+                className="mt-3 min-h-[44px] w-full rounded-xl bg-[#103D40] px-3 py-2 text-xs font-bold text-white hover:bg-[#0B2D30]"
+              >
+                Abrir ficha técnica
+              </button>
+              <p className="mt-1 text-[11px] text-[#48606A]">
+                Guarda antes los cambios que hiciste en el producto.
               </p>
               <button
                 type="button"

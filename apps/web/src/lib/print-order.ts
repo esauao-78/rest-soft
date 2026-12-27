@@ -10,7 +10,7 @@ import {
   type PersistedOrder,
 } from '@mesa-norte/contracts';
 
-const esc = (text: string) =>
+export const esc = (text: string) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`).replace(/&#38;/g, '&amp;');
 const moment = (iso: string | Date) =>
   new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' });
@@ -73,12 +73,12 @@ export function billHtml(order: PersistedOrder, businessName: string): string {
     <hr><p class="c">${settled ? 'Pagado' : 'Por cobrar'} · No es comprobante fiscal</p>`;
 }
 
-/** Imprime en papel de 80 mm con el diálogo del navegador, sin salir de la pantalla */
-export function printHtml(body: string): void {
+/** Imprime con el diálogo del navegador sin salir de la pantalla; por omisión, en papel de 80 mm */
+export function printHtml(body: string, style = STYLE, title = ''): void {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-  frame.srcdoc = `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>${STYLE}</style></head><body>${body}</body></html>`;
+  frame.srcdoc = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${style}</style></head><body>${body}</body></html>`;
   frame.onload = () => {
     const win = frame.contentWindow;
     if (!win) return;

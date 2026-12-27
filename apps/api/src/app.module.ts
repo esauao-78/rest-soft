@@ -23,6 +23,7 @@ import { WhatsappSenderService } from './notifications/whatsapp-sender.service';
 import { CrmService } from './crm/crm.service';
 import { EquipmentService } from './equipment/equipment.service';
 import { ExpensesService } from './finance/expenses.service';
+import { SuppliersService } from './finance/suppliers.service';
 import { FinanceReportsService } from './finance/finance-reports.service';
 import { TreasuryService } from './finance/treasury.service';
 import { FinanceService } from './finance/finance.service';
@@ -63,6 +64,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     InventoryService,
     FinanceService,
     ExpensesService,
+    SuppliersService,
     TreasuryService,
     FinanceReportsService,
     SalesHistoryService,

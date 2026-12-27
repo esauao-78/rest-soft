@@ -26,6 +26,7 @@ import {
 } from '@mesa-norte/contracts';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { KdsService } from '../kds/kds.service';
+import { assertStock, consumeOrderStock, releaseLineStock } from '../inventory/order-stock';
 import {
   applyDeliveryInput,
   cleanCustomer,
@@ -143,7 +144,7 @@ export class OrdersService {
     const prepAreas = this.store.getBranchConfig(organizationId, branchId).prepAreas;
     const prepMap = new Map(prepAreas.map((p) => [p.id, p.name]));
 
-    return inputs.map((req, idx) => {
+    const lines = inputs.map<OrderLineItem>((req, idx) => {
       if (!Number.isInteger(req.quantity) || req.quantity <= 0) {
         throw new BadRequestException('La cantidad de cada producto debe ser mayor a cero.');
       }
@@ -153,6 +154,9 @@ export class OrdersService {
       }
       if (!product.available) {
         throw new BadRequestException(`El producto «${product.name}» está agotado.`);
+      }
+      if (product.allowSellAlone === false) {
+        throw new BadRequestException(`El producto «${product.name}» no se vende por separado.`);
       }
 
       let unitPriceCents = resolveProductBasePriceCents(product, branchId, priceChannel);
@@ -195,6 +199,8 @@ export class OrdersService {
         canceledBy: null,
       };
     });
+    assertStock(db, organizationId, branchId, lines);
+    return lines;
   }
 
   private syncOrderToFloorTable(
@@ -364,6 +370,7 @@ export class OrdersService {
         }
 
         db.ordersByBranch[branchId] = [order, ...existingList];
+        consumeOrderStock(db, order, actor.fullName);
         this.syncOrderToFloorTable(organizationId, branchId, order);
         if (createdTickets.length > 0) {
           this.kds.registerTicketsFromRound(order, createdTickets);
@@ -521,6 +528,15 @@ export class OrdersService {
           input.items ?? [],
         );
 
+        if (input.sendRound) {
+          const drafts = order.items.filter(
+            (i) => i.isDraft && i.elaborationStatus !== 'cancelado',
+          );
+          assertStock(this.store.getRawDatabase(), organizationId, branchId, [
+            ...drafts,
+            ...newLines,
+          ]);
+        }
         order.items = [...order.items, ...newLines];
 
         const createdTickets: KitchenTicket[] = [];
@@ -536,6 +552,7 @@ export class OrdersService {
           createdTickets.push(...this.freezeDraftsIntoRound(order, actor.fullName));
         }
 
+        consumeOrderStock(this.store.getRawDatabase(), order, actor.fullName);
         order.version += 1;
         order.updatedAt = new Date().toISOString();
         this.syncOrderToFloorTable(organizationId, branchId, order);
@@ -793,6 +810,7 @@ export class OrdersService {
     const authorizedBy = line.isDraft ? actor.fullName : authorizeSentLine();
 
     const now = new Date().toISOString();
+    releaseLineStock(this.store.getRawDatabase(), order, line, actor.fullName);
     line.elaborationStatus = 'cancelado';
     line.canceledAt = now;
     line.cancelReason = cleanReason;
@@ -861,6 +879,7 @@ export class OrdersService {
     const authorizedBy = lines.some((i) => !i.isDraft) ? authorizeSentLine() : actor.fullName;
     const now = new Date().toISOString();
     for (const line of lines) {
+      releaseLineStock(this.store.getRawDatabase(), order, line, actor.fullName);
       line.elaborationStatus = 'cancelado';
       line.canceledAt = now;
       line.cancelReason = reason;

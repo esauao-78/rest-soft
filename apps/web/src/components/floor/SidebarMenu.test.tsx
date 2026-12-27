@@ -34,5 +34,18 @@ describe('SidebarMenu', () => {
     expect(linksOf('Gastos')).toEqual(['Historial de gastos', 'Categorías de gastos']);
     expect(linksOf('Ventas y cajas')).toContain('Arqueos de caja');
     expect(linksOf('Finanzas')).toContain('Conciliación bancaria');
+    expect(linksOf('Proveedores')).toEqual([
+      'Listado',
+      'Cuentas corrientes',
+      'Compras y devoluciones',
+    ]);
+  });
+
+  it('pone las fichas técnicas en Productos y los proveedores aparte', () => {
+    render(<SidebarMenu currentHref="/administracion/productos" views={['productos']} />);
+    expect(screen.getByRole('link', { name: 'Fichas técnicas' }).getAttribute('href')).toBe(
+      '/administracion/productos?ver=fichas',
+    );
+    expect(screen.queryByRole('button', { name: 'Proveedores' })).toBeNull();
   });
 });

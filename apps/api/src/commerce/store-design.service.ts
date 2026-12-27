@@ -23,6 +23,7 @@ import {
 import { AiProviderService } from '../ai/ai-provider.service';
 import { sniffImage, storeImageFiles } from '../store/store-images';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { onlineProducts } from './online-products';
 
 export interface StoreDesignState {
   images: StoreImage[];
@@ -259,8 +260,7 @@ export class StoreDesignService {
     photos: StoreImage[],
   ): Promise<unknown> {
     const db = this.store.getRawDatabase();
-    const menu = (db.productsByOrg[organizationId] ?? [])
-      .filter((p) => p.available)
+    const menu = onlineProducts(db, organizationId, branchId)
       .slice(0, 25)
       .map((p) => p.name);
     const attached = [...(logo ? [logo] : []), ...photos].flatMap((image) => {

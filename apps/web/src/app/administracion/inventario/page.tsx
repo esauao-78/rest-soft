@@ -16,8 +16,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  ShoppingBag,
-  Truck,
 } from 'lucide-react';
 import {
   INVENTORY_MOVEMENT_LABELS,
@@ -36,13 +34,11 @@ import {
   type InventoryTransferRecord,
   type OrderInventoryEventAction,
   type ProductRecipe,
-  type PurchaseRecord,
   type SubRecipe,
-  type SupplierRecord,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 
-type InvTab = 'existencias' | 'recetas' | 'proveedores' | 'kardex';
+type InvTab = 'existencias' | 'recetas' | 'kardex';
 
 export default function InventarioRecetasPage() {
   const [branchId, setBranchId] = useState<string | null>(null);
@@ -61,8 +57,6 @@ export default function InventarioRecetasPage() {
   >([]);
   const [subRecipes, setSubRecipes] = useState<SubRecipe[]>([]);
   const [recipes, setRecipes] = useState<ProductRecipe[]>([]);
-  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
-  const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
   const [transfers, setTransfers] = useState<InventoryTransferRecord[]>([]);
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
@@ -142,52 +136,22 @@ export default function InventarioRecetasPage() {
   const [evtFolio, setEvtFolio] = useState('BP-0001');
   const [evtKey, setEvtKey] = useState('evt-demo-1');
 
-  // Proveedor y Compra
-  const [editingSupplierId, setEditingSupplierId] = useState<string | null>(null);
-  const [supName, setSupName] = useState('');
-  const [supCategory, setSupCategory] = useState('Proteína');
-  const [extraSupplierCategories, setExtraSupplierCategories] = useState<string[]>([
-    'Servicios',
-    'Papelería y Tinta',
-  ]);
-  const [newSupCategoryName, setNewSupCategoryName] = useState('');
-  const [supCategoryFilter, setSupCategoryFilter] = useState('Todas');
-  const [supRfc, setSupRfc] = useState('');
-  const [supPhone, setSupPhone] = useState('');
-  const [purType, setPurType] = useState<'compra' | 'devolucion'>('compra');
-  const [purPaymentMode, setPurPaymentMode] = useState<'contado' | 'credito'>('contado');
-  const [purDueDate, setPurDueDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 15);
-    return d.toISOString().slice(0, 10);
-  });
-  const [purSupplierId, setPurSupplierId] = useState('');
-  const [purInvoice, setPurInvoice] = useState('FAC-2026-01');
-  const [purIngId, setPurIngId] = useState('');
-  const [purQty, setPurQty] = useState('1');
-  const [purUnit, setPurUnit] = useState<InventoryInputUnit>('kg');
-  const [purUnitCostMxn, setPurUnitCostMxn] = useState('55.00');
-
   const loadAll = useCallback(async (targetBranchId: string) => {
     const res = await apiClient.getBranchInventory(targetBranchId);
     setIngredients(res.ingredients);
     setAlerts(res.lowStockAlerts);
     setSubRecipes(res.subRecipes);
     setRecipes(res.productRecipes);
-    setSuppliers(res.suppliers);
-    setPurchases(res.purchases);
     setTransfers(res.transfers);
     setMovements(res.movements);
     setProducts(res.products);
     setOrgBranches(res.orgBranches);
 
     setOpIngId((prev) => prev || res.ingredients[0]?.id || '');
-    setPurIngId((prev) => prev || res.ingredients[0]?.id || '');
     setRecLineSelection((prev) =>
       prev || (res.ingredients[0]?.id ? `ing:${res.ingredients[0].id}` : ''),
     );
     setSubLineIngId((prev) => prev || res.ingredients[0]?.id || '');
-    setPurSupplierId((prev) => prev || res.suppliers[0]?.id || '');
     const customCats = res.ingredients
       .map((i) => i.category?.trim())
       .filter((c): c is string => Boolean(c));
@@ -331,20 +295,7 @@ export default function InventarioRecetasPage() {
     setIngCategories((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
     setIngCategory(clean);
     setNewCategoryName('');
-    setNotice(`Categoría de insumos "${clean}" agregada (disponible también en Proveedores).`);
-  };
-
-  const handleAddSupplierCategory = () => {
-    const clean = newSupCategoryName.trim();
-    if (!clean) return;
-    if (!ingCategories.includes(clean)) {
-      setExtraSupplierCategories((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
-    }
-    setSupCategory(clean);
-    setNewSupCategoryName('');
-    setNotice(
-      `Categoría exclusiva de proveedores "${clean}" agregada (no aparece en Insumos).`,
-    );
+    setNotice(`Categoría de insumos "${clean}" agregada.`);
   };
 
   // Agrupar ingredientes por categoría para los menús desplegables
@@ -748,145 +699,6 @@ export default function InventarioRecetasPage() {
     }
   };
 
-  const handleCreateSupplier = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!branchId) return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      if (editingSupplierId) {
-        await apiClient.updateSupplier(branchId, editingSupplierId, {
-          name: supName.trim(),
-          category: supCategory.trim() || 'General',
-          rfc: supRfc.trim(),
-          phone: supPhone.trim(),
-        });
-        setEditingSupplierId(null);
-        setNotice('Proveedor actualizado.');
-      } else {
-        await apiClient.createSupplier(branchId, {
-          name: supName.trim(),
-          category: supCategory.trim() || 'General',
-          rfc: supRfc.trim(),
-          phone: supPhone.trim(),
-        });
-        setNotice('Proveedor registrado.');
-      }
-      setSupName('');
-      setSupCategory(ingCategories[0] ?? 'Proteína');
-      setSupRfc('');
-      setSupPhone('');
-      await loadAll(branchId);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar el proveedor.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleStartEditSupplier = (s: SupplierRecord) => {
-    const cat = s.category?.trim() || ingCategories[0] || 'Proteína';
-    if (!ingCategories.includes(cat)) {
-      setExtraSupplierCategories((prev) => (prev.includes(cat) ? prev : [...prev, cat]));
-    }
-    setEditingSupplierId(s.id);
-    setSupName(s.name);
-    setSupCategory(cat);
-    setSupRfc(s.rfc || '');
-    setSupPhone(s.phone || '');
-    setError(null);
-    setNotice(`Editando proveedor "${s.name}".`);
-  };
-
-  const handleCancelEditSupplier = () => {
-    setEditingSupplierId(null);
-    setSupName('');
-    setSupCategory(ingCategories[0] ?? 'Proteína');
-    setSupRfc('');
-    setSupPhone('');
-  };
-
-  const handleDeleteSupplier = async (s: SupplierRecord) => {
-    if (!branchId) return;
-    if (
-      typeof window !== 'undefined' &&
-      !window.confirm(`¿Eliminar al proveedor "${s.name}"?`)
-    ) {
-      return;
-    }
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      await apiClient.deleteSupplier(branchId, s.id);
-      if (editingSupplierId === s.id) handleCancelEditSupplier();
-      await loadAll(branchId);
-      setNotice(`Proveedor "${s.name}" eliminado.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo eliminar al proveedor.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRecordPurchase = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!branchId) return;
-    if (!purSupplierId) {
-      setError('Primero selecciona o registra un proveedor.');
-      return;
-    }
-    if (!purIngId) {
-      setError(
-        'Primero registra al menos un ingrediente en la pestaña "Existencias, Conteos y Traspasos" para poder comprarle.',
-      );
-      return;
-    }
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const unitCostCents = Math.round((Number.parseFloat(purUnitCostMxn) || 0) * 100);
-      const res = await apiClient.recordPurchase(
-        branchId,
-        {
-          type: purType,
-          supplierId: purSupplierId,
-          invoiceRef: purInvoice.trim() || 'S/F',
-          paymentMode: purType === 'compra' ? purPaymentMode : undefined,
-          dueDate:
-            purType === 'compra' && purPaymentMode === 'credito'
-              ? purDueDate
-              : undefined,
-          items: [
-            {
-              ingredientId: purIngId,
-              quantityInput: Number.parseFloat(purQty) || 1,
-              unit: purUnit,
-              unitCostPerMajorCents: unitCostCents,
-            },
-          ],
-        },
-        `pur-${purInvoice.trim()}-${purIngId}-${Date.now()}`,
-      );
-      await loadAll(branchId);
-      setNotice(
-        purType === 'compra'
-          ? `Compra ${res.purchase.invoiceRef} registrada (${formatMxn(res.purchase.totalCents)}). ${
-              purPaymentMode === 'contado'
-                ? 'Pagada de contado: reflejada en Flujo de Efectivo / Bancos (sin duplicar COGS).'
-                : 'A crédito: agregada automáticamente a Cuentas por Pagar en Finanzas y saldo del proveedor.'
-            }`
-          : `Devolución ${res.purchase.invoiceRef} registrada (${formatMxn(res.purchase.totalCents)}). Existencias y saldo del proveedor actualizados.`,
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo registrar la operación.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
       <header className="flex flex-wrap items-center justify-between gap-2 bg-[#103D40] px-4 py-3 text-white">
@@ -900,7 +712,7 @@ export default function InventarioRecetasPage() {
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
-              Recetas, Proveedores e Inventario
+              Recetas e Inventario
             </h1>
             {branchLabel && (
               <p className="truncate text-xs text-white/80">{branchLabel}</p>
@@ -909,6 +721,12 @@ export default function InventarioRecetasPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Link
+            href="/proveedores?ver=compras"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
+          >
+            Proveedores y compras
+          </Link>
           <Link
             href="/administracion/costeo"
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#9F350A]"
@@ -993,20 +811,6 @@ export default function InventarioRecetasPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'proveedores'}
-            onClick={() => setActiveTab('proveedores')}
-            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${
-              activeTab === 'proveedores'
-                ? 'bg-[#103D40] text-white'
-                : 'text-[#162A32] hover:bg-[#F6F7F9]'
-            }`}
-          >
-            <Truck className="h-4 w-4" aria-hidden="true" />
-            <span>Proveedores y Compras ({suppliers.length})</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-selected={activeTab === 'kardex'}
             onClick={() => setActiveTab('kardex')}
             className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${
@@ -1029,7 +833,7 @@ export default function InventarioRecetasPage() {
 
         {loading ? (
           <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
-            Cargando ingredientes, fichas técnicas y proveedores...
+            Cargando ingredientes y recetas...
           </div>
         ) : activeTab === 'existencias' ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -2245,394 +2049,6 @@ export default function InventarioRecetasPage() {
                 value={evtFolio}
                 onChange={(e) => setEvtFolio(e.target.value)}
               />
-            </section>
-          </div>
-        ) : activeTab === 'proveedores' ? (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            {/* Directorio y saldos */}
-            <section className="space-y-4 lg:col-span-6">
-              <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-white p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-extrabold text-[#162A32]">
-                    Proveedores y saldos ({suppliers.length})
-                  </h2>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {Array.from(
-                    new Set([
-                      'Todas',
-                      ...suppliers.map((s) => s.category?.trim() || 'General'),
-                    ]),
-                  ).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setSupCategoryFilter(cat)}
-                      className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                        supCategoryFilter === cat
-                          ? 'bg-[#103D40] text-white'
-                          : 'border border-[#DFE5E8] bg-[#F6F7F9] text-[#48606A] hover:bg-white'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-                {suppliers
-                  .filter(
-                    (s) =>
-                      supCategoryFilter === 'Todas' ||
-                      (s.category?.trim() || 'General') === supCategoryFilter,
-                  )
-                  .map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 text-xs"
-                    >
-                      <div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <strong className="text-sm text-[#162A32]">{s.name}</strong>
-                          <span className="rounded bg-[#EBF4F4] px-2 py-0.5 text-[10px] font-bold text-[#103D40]">
-                            {s.category || 'General'}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-[#48606A]">
-                          RFC: {s.rfc || '—'} · {s.phone || 'Sin teléfono'}
-                        </div>
-                      </div>
-                    <div className="text-right font-mono">
-                      <div className="text-[11px] text-[#48606A]">Saldo por pagar</div>
-                      <div className="text-sm font-extrabold text-[#BD400D]">
-                        {formatMxn(s.balanceCents)}
-                      </div>
-                    </div>
-                    <div className="flex w-full flex-wrap gap-2 border-t border-[#DFE5E8] pt-2">
-                      <button
-                        type="button"
-                        onClick={() => handleStartEditSupplier(s)}
-                        disabled={busy}
-                        className="h-7 rounded-lg border border-[#103D40] bg-white px-2.5 text-[11px] font-bold text-[#103D40] hover:bg-[#F0F7F7]"
-                      >
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteSupplier(s)}
-                        disabled={busy}
-                        className="h-7 rounded-lg border border-red-300 bg-white px-2.5 text-[11px] font-bold text-red-700 hover:bg-red-50"
-                      >
-                        Eliminar
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <form
-                onSubmit={(e) => void handleCreateSupplier(e)}
-                className="space-y-2.5 rounded-xl border border-[#DFE5E8] bg-white p-4"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-extrabold text-[#162A32]">
-                    {editingSupplierId ? 'Editando proveedor' : 'Nuevo proveedor'}
-                  </h3>
-                  {editingSupplierId && (
-                    <button
-                      type="button"
-                      onClick={handleCancelEditSupplier}
-                      className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 py-1 text-[11px] font-bold text-[#48606A]"
-                    >
-                      Cancelar
-                    </button>
-                  )}
-                </div>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <input
-                    type="text"
-                    required
-                    value={supName}
-                    onChange={(e) => setSupName(e.target.value)}
-                    placeholder="Razón social / Nombre"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs sm:col-span-2"
-                  />
-                  <select
-                    value={supCategory}
-                    onChange={(e) => setSupCategory(e.target.value)}
-                    aria-label="Categoría del proveedor"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold text-[#162A32]"
-                  >
-                    <optgroup label="Categorías de Insumos">
-                      {ingCategories.map((cat) => (
-                        <option key={`ing-${cat}`} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="Solo Proveedores">
-                      {Array.from(
-                        new Set([
-                          ...extraSupplierCategories,
-                          ...suppliers
-                            .map((s) => s.category?.trim() || '')
-                            .filter((c) => c && !ingCategories.includes(c)),
-                        ]),
-                      )
-                        .filter((cat) => !ingCategories.includes(cat))
-                        .map((cat) => (
-                          <option key={`sup-${cat}`} value={cat}>
-                            {cat}
-                          </option>
-                        ))}
-                    </optgroup>
-                  </select>
-                  <div className="flex gap-1.5 sm:col-span-3">
-                    <input
-                      type="text"
-                      value={newSupCategoryName}
-                      onChange={(e) => setNewSupCategoryName(e.target.value)}
-                      placeholder="Nueva categoría exclusiva de proveedor (ej. Tinta y Tóner, Mantenimiento)..."
-                      aria-label="Nueva categoría exclusiva de proveedor"
-                      className="h-9 flex-1 rounded-lg border border-dashed border-[#103D40]/40 bg-white px-3 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddSupplierCategory}
-                      disabled={!newSupCategoryName.trim()}
-                      className="h-9 rounded-lg border border-[#103D40] bg-[#EBF4F4] px-3 text-[11px] font-bold text-[#103D40] hover:bg-[#DCEBEB] disabled:opacity-50"
-                    >
-                      + Categoría proveedor
-                    </button>
-                  </div>
-                  <input
-                    type="tel"
-                    value={supPhone}
-                    onChange={(e) => setSupPhone(e.target.value)}
-                    placeholder="Teléfono (ej. 669-912-3456)"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs sm:col-span-2"
-                  />
-                  <input
-                    type="text"
-                    value={supRfc}
-                    onChange={(e) => setSupRfc(e.target.value)}
-                    placeholder="RFC"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="h-10 rounded-lg bg-[#103D40] px-4 text-xs font-bold text-white"
-                >
-                  Guardar proveedor
-                </button>
-              </form>
-            </section>
-
-            {/* Registrar Compra o Devolución */}
-            <section className="space-y-4 lg:col-span-6">
-              <form
-                onSubmit={(e) => void handleRecordPurchase(e)}
-                className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4"
-              >
-                <div className="flex items-center gap-2">
-                  <ShoppingBag className="h-4 w-4 text-[#103D40]" aria-hidden="true" />
-                  <h2 className="text-sm font-extrabold text-[#162A32]">
-                    Registrar Compra o Devolución (actualiza existencias y CPP)
-                  </h2>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={purType}
-                    onChange={(e) => setPurType(e.target.value as 'compra' | 'devolucion')}
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-bold"
-                  >
-                    <option value="compra">Compra (entrada)</option>
-                    <option value="devolucion">Devolución a proveedor</option>
-                  </select>
-                  <input
-                    type="text"
-                    required
-                    value={purInvoice}
-                    onChange={(e) => setPurInvoice(e.target.value)}
-                    placeholder="Folio factura"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs"
-                  />
-                </div>
-                <select
-                  value={purSupplierId}
-                  onChange={(e) => setPurSupplierId(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
-                >
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={purIngId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setPurIngId(nextId);
-                    const found = ingredients.find((i) => i.id === nextId);
-                    if (found) {
-                      setPurUnit(
-                        found.baseUnit === 'g'
-                          ? 'kg'
-                          : found.baseUnit === 'ml'
-                            ? 'L'
-                            : 'pza',
-                      );
-                    }
-                  }}
-                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
-                >
-                  {ingredients.length === 0 ? (
-                    <option value="">Sin ingredientes (crea uno primero en Existencias)</option>
-                  ) : (
-                    ingredients.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.name} · Actual: {formatBaseQuantity(i.onHandBaseQty, i.baseUnit)}
-                      </option>
-                    ))
-                  )}
-                </select>
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    value={purQty}
-                    onChange={(e) => setPurQty(e.target.value)}
-                    placeholder="Cant."
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
-                  />
-                  <select
-                    value={purUnit}
-                    onChange={(e) => setPurUnit(e.target.value as InventoryInputUnit)}
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
-                  >
-                    {(Object.keys(INVENTORY_UNIT_LABELS) as InventoryInputUnit[]).map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={purUnitCostMxn}
-                    onChange={(e) => setPurUnitCostMxn(e.target.value)}
-                    placeholder="$/kg, $/L, $/pza"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
-                  />
-                </div>
-                {purType === 'compra' && (
-                  <div className="grid grid-cols-1 gap-2 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-2.5 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-[#48606A]">
-                        Forma de pago
-                      </label>
-                      <select
-                        value={purPaymentMode}
-                        onChange={(e) =>
-                          setPurPaymentMode(e.target.value as 'contado' | 'credito')
-                        }
-                        className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-bold"
-                      >
-                        <option value="contado">De contado (pagada hoy)</option>
-                        <option value="credito">A crédito (Cuenta por Pagar)</option>
-                      </select>
-                    </div>
-                    {purPaymentMode === 'credito' ? (
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-[#48606A]">
-                          Fecha de vencimiento
-                        </label>
-                        <input
-                          type="date"
-                          value={purDueDate}
-                          onChange={(e) => setPurDueDate(e.target.value)}
-                          className="h-9 w-full rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs font-semibold"
-                        />
-                      </div>
-                    ) : (
-                      <div className="flex items-end text-[11px] text-[#0B6640]">
-                        Se refleja directo en Flujo realizado y Bancos sin duplicar el Costo de Ventas (COGS).
-                      </div>
-                    )}
-                  </div>
-                )}
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#BD400D] px-4 text-xs font-bold text-white"
-                >
-                  Confirmar {purType === 'compra' ? 'compra' : 'devolución'}
-                </button>
-              </form>
-
-              {purchases.length > 0 && (
-                <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-white p-4 text-xs">
-                  <h3 className="font-extrabold text-[#162A32]">
-                    Compras y devoluciones recientes ({purchases.length})
-                  </h3>
-                  {purchases.slice(0, 10).map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F7F9] px-2.5 py-2 text-[#48606A]"
-                    >
-                      <div>
-                        <span className="font-bold text-[#162A32]">
-                          [{p.type.toUpperCase()}] {p.invoiceRef}
-                        </span>{' '}
-                        · {p.supplierName}
-                        <span className="ml-1.5 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#103D40]">
-                          {p.paidCents >= p.totalCents ? 'Contado' : 'Crédito'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <strong className="font-mono text-[#162A32]">
-                          {formatMxn(p.totalCents)}
-                        </strong>
-                        <button
-                          type="button"
-                          disabled={busy || !branchId}
-                          onClick={async () => {
-                            if (!branchId) return;
-                            const ok = window.confirm(
-                              `¿Eliminar ${p.type} ${p.invoiceRef} (${formatMxn(p.totalCents)}) de ${p.supplierName}? Se revertirán automáticamente las existencias, el saldo del proveedor, CxP y banco.`,
-                            );
-                            if (!ok) return;
-                            setBusy(true);
-                            setError(null);
-                            setNotice(null);
-                            try {
-                              await apiClient.deletePurchase(branchId, p.id);
-                              await loadAll(branchId);
-                              setNotice(
-                                `${p.type === 'compra' ? 'Compra' : 'Devolución'} ${p.invoiceRef} eliminada y revertida correctamente.`,
-                              );
-                            } catch (err) {
-                              setError(
-                                err instanceof Error
-                                  ? err.message
-                                  : 'No se pudo eliminar el movimiento.',
-                              );
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          className="rounded-md border border-[#F5B5B5] bg-white px-2 py-1 text-[11px] font-bold text-[#9B1C1C] hover:bg-[#FFF2F2] disabled:opacity-50"
-                        >
-                          Eliminar
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
             </section>
           </div>
         ) : (

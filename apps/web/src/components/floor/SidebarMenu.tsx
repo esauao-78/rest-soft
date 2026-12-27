@@ -11,6 +11,7 @@ import {
   ReceiptText,
   Settings2,
   ShoppingBag,
+  Truck,
   Users,
   UtensilsCrossed,
   type LucideIcon,
@@ -82,8 +83,27 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     icon: Package,
     items: [
       { href: '/administracion/productos', label: 'Productos', views: ['productos'] },
+      { href: '/administracion/productos?ver=fichas', label: 'Fichas técnicas', views: ['productos'] },
       { href: '/administracion/inventario', label: 'Inventario y recetas', views: ['inventario'] },
       { href: '/administracion/costeo', label: 'Costeo', views: ['inventario'] },
+    ],
+  },
+  {
+    key: 'proveedores',
+    label: 'Proveedores',
+    icon: Truck,
+    items: [
+      { href: '/proveedores', label: 'Listado', views: ['inventario', 'finanzas'] },
+      {
+        href: '/proveedores?ver=cuentas',
+        label: 'Cuentas corrientes',
+        views: ['inventario', 'finanzas'],
+      },
+      {
+        href: '/proveedores?ver=compras',
+        label: 'Compras y devoluciones',
+        views: ['inventario', 'finanzas'],
+      },
     ],
   },
   {

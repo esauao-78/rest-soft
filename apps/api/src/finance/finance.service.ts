@@ -512,6 +512,13 @@ export class FinanceService {
     }
 
     const now = new Date().toISOString();
+    const db = this.store.getRawDatabase();
+    const supplier =
+      input.kind === 'por_pagar'
+        ? (db.suppliersByOrg[organizationId] ?? []).find(
+            (s) => s.name.toLowerCase() === counterparty.toLowerCase(),
+          )
+        : undefined;
     const record: ReceivablePayableRecord = {
       id: `arap-${Date.now().toString(36)}`,
       organizationId,
@@ -523,10 +530,10 @@ export class FinanceService {
       amountCents,
       settledCents: 0,
       status: 'pendiente',
+      ...(supplier ? { supplierId: supplier.id } : {}),
       createdAt: now,
     };
 
-    const db = this.store.getRawDatabase();
     db.arApByBranch[branchId] = [record, ...(db.arApByBranch[branchId] ?? [])];
     this.store.persistAndAudit({
       organizationId,
@@ -548,7 +555,7 @@ export class FinanceService {
     recordId: string,
     actor: { userId: string; fullName: string },
     /** Sin cuenta se usa la primera de la empresa */
-    payment: { bankAccountId?: string | null; paidOn?: string } = {},
+    payment: { bankAccountId?: string | null; paidOn?: string; amountCents?: number } = {},
   ): { record: ReceivablePayableRecord } {
     const db = this.store.getRawDatabase();
     const list = db.arApByBranch[branchId] ?? [];
@@ -568,9 +575,16 @@ export class FinanceService {
       throw new BadRequestException('La fecha de pago no es válida.');
     }
 
-    const remainingCents = Math.max(0, record.amountCents - record.settledCents);
-    record.settledCents = record.amountCents;
-    record.status = 'liquidado';
+    const pendingCents = Math.max(0, record.amountCents - record.settledCents);
+    const remainingCents = payment.amountCents ?? pendingCents;
+    if (
+      payment.amountCents !== undefined &&
+      (!Number.isInteger(remainingCents) || remainingCents <= 0 || remainingCents > pendingCents)
+    ) {
+      throw new BadRequestException('El pago no puede ser mayor a lo que se debe.');
+    }
+    record.settledCents += remainingCents;
+    record.status = record.settledCents >= record.amountCents ? 'liquidado' : 'parcial';
 
     const now = new Date().toISOString();
 

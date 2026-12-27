@@ -29,6 +29,7 @@ import { OrdersService } from '../orders/orders.service';
 import { encryptValue } from '../common/data-cipher';
 import { metaTokenKey } from '../notifications/whatsapp-sender.service';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { onlineProducts } from '../commerce/online-products';
 import { AiProviderService, type AiSuccess } from './ai-provider.service';
 import { encryptProviderSecret, invokeLlmAdapter } from './llm-adapter';
 
@@ -577,13 +578,13 @@ export class AiWhatsappService {
       conv.draftCart.length > 0 &&
       /\b(confirmo|confirmar|s[ií],?\s*confirmo|dale|adelante)\b/i.test(lower)
     ) {
-      const products = db.productsByOrg[organizationId] ?? [];
+      const products = onlineProducts(db, organizationId, branchId);
       const unavailable: string[] = [];
       let recomputedSubtotal = 0;
 
       for (const item of conv.draftCart) {
         const prod = products.find((p) => p.id === item.productId);
-        if (!prod || !prod.available) {
+        if (!prod) {
           unavailable.push(item.name);
         } else {
           const freshPrice = resolveProductBasePriceCents(prod, branchId, 'mesa');
@@ -662,7 +663,7 @@ export class AiWhatsappService {
     }
 
     // 5. Parseo de pedido en texto o audio (cálculo de precios 100% en servidor)
-    const products = db.productsByOrg[organizationId] ?? [];
+    const products = onlineProducts(db, organizationId, branchId);
     const draft: WhatsAppDraftCartItem[] = [];
     let aiReply: string | null = null;
 
@@ -703,7 +704,7 @@ export class AiWhatsappService {
       aiReply = answer.reply;
       // La IA solo elige platillos; existencia y precio siempre salen del catálogo
       for (const item of answer.items) {
-        const prod = products.find((p) => p.id === item.productId && p.available);
+        const prod = products.find((p) => p.id === item.productId);
         if (!prod) continue;
         draft.push({
           productId: prod.id,
@@ -717,7 +718,7 @@ export class AiWhatsappService {
 
     if (simulated && /california/i.test(lower)) {
       const prod = products.find((p) => p.id === 'prod-california');
-      if (prod && prod.available) {
+      if (prod) {
         const unit = resolveProductBasePriceCents(prod, branchId, 'mesa');
         const isTwo = /\b(dos|2)\b/i.test(lower);
         const noteSinAguacate = /sin aguacate/i.test(lower);
@@ -750,7 +751,7 @@ export class AiWhatsappService {
 
     if (simulated && /refresco/i.test(lower)) {
       const prod = products.find((p) => p.id === 'prod-refresco');
-      if (prod && prod.available) {
+      if (prod) {
         const unit = resolveProductBasePriceCents(prod, branchId, 'mesa');
         draft.push({
           productId: prod.id,
@@ -834,8 +835,7 @@ export class AiWhatsappService {
   ) {
     const db = this.store.getRawDatabase();
     const business = db.organizations.find((o) => o.id === organizationId)?.name ?? 'el restaurante';
-    const menu = (db.productsByOrg[organizationId] ?? [])
-      .filter((p) => p.available)
+    const menu = onlineProducts(db, organizationId, branchId)
       .map((p) => ({
         productId: p.id,
         nombre: p.name,

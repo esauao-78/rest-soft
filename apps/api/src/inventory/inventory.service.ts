@@ -22,8 +22,12 @@ import {
   type RecipeLine,
   type SubRecipe,
   type SupplierRecord,
+  type TechnicalSheet,
+  recipeOfProduct,
 } from '@mesa-norte/contracts';
+import { removeBankMovements } from '../finance/bank-ledger';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { expandRecipeLines } from './order-stock';
 
 export interface UpsertIngredientInput {
   id?: string;
@@ -52,6 +56,37 @@ export interface SaveProductRecipeInput {
   requiresPreparation: boolean;
   yieldPercent?: number;
   lines: RecipeLine[];
+  /** Sin valor se conserva la ficha guardada */
+  sheet?: Partial<TechnicalSheet>;
+}
+
+const sheetText = (value: unknown, max = 1000): string =>
+  typeof value === 'string' ? value.trim().slice(0, max) : '';
+
+const sheetMinutes = (value: unknown): number | null => {
+  const minutes = Math.round(Number(value));
+  return minutes > 0 ? Math.min(minutes, 6000) : null;
+};
+
+function cleanSheet(input: Partial<TechnicalSheet>): TechnicalSheet {
+  const columns = (Array.isArray(input.columns) ? input.columns : [])
+    .map((n) => Math.round(Number(n) * 100) / 100)
+    .filter((n) => n > 0 && n <= 1000);
+  return {
+    prepMinutes: sheetMinutes(input.prepMinutes),
+    cookMinutes: sheetMinutes(input.cookMinutes),
+    steps: (Array.isArray(input.steps) ? input.steps : [])
+      .map((step) => sheetText(step))
+      .filter(Boolean)
+      .slice(0, 60),
+    presentation: sheetText(input.presentation, 2000),
+    columns: [...new Set([1, ...columns])].slice(0, 8),
+    portion: sheetText(input.portion, 200),
+    equipment: sheetText(input.equipment),
+    storage: sheetText(input.storage),
+    allergens: sheetText(input.allergens),
+    notes: sheetText(input.notes, 2000),
+  };
 }
 
 export interface CreateSupplierInput {
@@ -60,6 +95,8 @@ export interface CreateSupplierInput {
   rfc?: string;
   phone?: string;
   email?: string;
+  address?: string;
+  active?: boolean;
 }
 
 export interface RecordPurchaseInput {
@@ -179,53 +216,14 @@ export class InventoryService {
     return entry;
   }
 
-  /**
-   * Expande líneas de receta (incluyendo subrecetas anidadas) a cantidades base de ingredientes,
-   * ajustando por rendimiento (yieldPercent). Detecta ciclos de forma determinista.
-   */
   private expandRecipeLinesToIngredients(
     organizationId: string,
     lines: readonly RecipeLine[],
     yieldPercent: number,
-    visitedSubRecipes = new Set<string>(),
+    visitedSubRecipes?: ReadonlySet<string>,
   ): Map<string, number> {
-    const db = this.store.getRawDatabase();
-    const subRecipes = db.subRecipesByOrg[organizationId] ?? [];
-    const safeYield = Math.min(100, Math.max(1, yieldPercent || 100));
-    const yieldFactor = 100 / safeYield;
-    const totals = new Map<string, number>();
-
-    for (const line of lines) {
-      const qty = Math.max(0, Math.round(line.quantityBase * yieldFactor));
-      if (qty <= 0) continue;
-
-      if (line.kind === 'ingredient') {
-        totals.set(line.refId, (totals.get(line.refId) ?? 0) + qty);
-      } else {
-        if (visitedSubRecipes.has(line.refId)) {
-          throw new BadRequestException(
-            'Ciclo detectado en subrecetas: una subreceta no puede referenciarse a sí misma.',
-          );
-        }
-        const sub = subRecipes.find((s) => s.id === line.refId);
-        if (!sub) {
-          throw new BadRequestException(`Subreceta no encontrada: ${line.refId}`);
-        }
-        const nextVisited = new Set(visitedSubRecipes);
-        nextVisited.add(sub.id);
-        const ratio = qty / Math.max(1, sub.yieldBaseQty);
-        const subMap = this.expandRecipeLinesToIngredients(
-          organizationId,
-          sub.lines,
-          sub.yieldPercent,
-          nextVisited,
-        );
-        for (const [ingId, subQty] of subMap.entries()) {
-          totals.set(ingId, (totals.get(ingId) ?? 0) + Math.round(subQty * ratio));
-        }
-      }
-    }
-    return totals;
+    const subRecipes = this.store.getRawDatabase().subRecipesByOrg[organizationId] ?? [];
+    return expandRecipeLines(subRecipes, lines, yieldPercent, visitedSubRecipes);
   }
 
   private recomputeProductRecipeCost(
@@ -252,7 +250,7 @@ export class InventoryService {
     // Sincronizar con el producto si su costo es automático por receta
     const products = db.productsByOrg[organizationId] ?? [];
     const prod = products.find((p) => p.id === recipe.productId);
-    if (prod && prod.costMode === 'auto_recipe') {
+    if (prod && prod.costMode === 'auto_recipe' && recipe.lines.length > 0) {
       prod.costCents = costCents;
       prod.updatedAt = new Date().toISOString();
     }
@@ -356,6 +354,7 @@ export class InventoryService {
         0,
         Math.round(Number(input.avgCostPerMajorUnitCents) || 0),
       ),
+      ...(existing?.productId ? { productId: existing.productId } : {}),
       updatedAt: now,
     };
 
@@ -467,6 +466,13 @@ export class InventoryService {
         ? productId
         : `recipe-${Date.now().toString(36)}`);
 
+    const list = db.productRecipesByOrg[organizationId] ?? [];
+    // La receta suelta del mismo nombre pasa a ser la del producto
+    const previous = product
+      ? recipeOfProduct(list, product)
+      : (list.find((r) => r.productId === resolvedProductId) ?? null);
+    const sheet = input.sheet ? cleanSheet(input.sheet) : previous?.sheet;
+
     const recipe: ProductRecipe = {
       productId: resolvedProductId,
       organizationId,
@@ -475,20 +481,21 @@ export class InventoryService {
       yieldPercent: Math.min(100, Math.max(1, Math.round(input.yieldPercent ?? 100))),
       lines: input.lines ?? [],
       computedCostCents: 0,
+      ...(sheet ? { sheet } : {}),
       updatedAt: new Date().toISOString(),
     };
 
     this.recomputeProductRecipeCost(organizationId, branchId, recipe);
 
     if (product) {
-      product.costCents = recipe.computedCostCents;
+      if (recipe.lines.length > 0) product.costCents = recipe.computedCostCents;
+      const minutes = (sheet?.prepMinutes ?? 0) + (sheet?.cookMinutes ?? 0);
+      if (input.sheet && minutes > 0) product.prepTimeMinutes ??= minutes;
       product.updatedAt = new Date().toISOString();
     }
 
-    const list = db.productRecipesByOrg[organizationId] ?? [];
-    const exists = list.some((r) => r.productId === resolvedProductId);
-    db.productRecipesByOrg[organizationId] = exists
-      ? list.map((r) => (r.productId === resolvedProductId ? recipe : r))
+    db.productRecipesByOrg[organizationId] = previous
+      ? list.map((r) => (r === previous ? recipe : r))
       : [...list, recipe];
 
     this.store.persistAndAudit({
@@ -503,6 +510,98 @@ export class InventoryService {
     });
 
     return { recipe };
+  }
+
+  /** Existencia por pieza de un producto sin receta: refrescos, postres comprados */
+  setProductStock(
+    organizationId: string,
+    branchId: string,
+    productId: string,
+    input: { onHand?: number; min?: number },
+    actor: { userId: string; fullName: string },
+  ): { ingredient: InventoryIngredient; recipe: ProductRecipe } {
+    const db = this.store.getRawDatabase();
+    const product = (db.productsByOrg[organizationId] ?? []).find((p) => p.id === productId);
+    if (!product) throw new NotFoundException('Producto no encontrado en tu catálogo.');
+    for (const value of [input.onHand, input.min]) {
+      if (value !== undefined && (!Number.isInteger(value) || value < 0 || value > 1_000_000)) {
+        throw new BadRequestException('Escribe las existencias en piezas completas.');
+      }
+    }
+    const recipes = db.productRecipesByOrg[organizationId] ?? [];
+    const recipe = recipeOfProduct(recipes, product);
+    const orgIngredients = db.branches
+      .filter((b) => b.organizationId === organizationId)
+      .flatMap((b) => db.ingredientsByBranch[b.id] ?? []);
+    const usesInputs = (recipe?.lines ?? []).some((line) => {
+      const source = orgIngredients.find((i) => i.id === line.refId);
+      return line.kind !== 'ingredient' || (source && source.productId !== productId);
+    });
+    if (usesInputs) {
+      throw new ConflictException(
+        `«${product.name}» descuenta los insumos de su receta. Cuenta esos insumos en Inventario.`,
+      );
+    }
+
+    const now = new Date().toISOString();
+    const list = db.ingredientsByBranch[branchId] ?? [];
+    const sibling = orgIngredients.find((i) => i.productId === productId);
+    let ingredient = list.find(
+      (i) => i.productId === productId || (sibling && i.sku === sibling.sku),
+    );
+    if (!ingredient) {
+      ingredient = {
+        id: `ing-${crypto.randomUUID()}`,
+        organizationId,
+        branchId,
+        sku: sibling?.sku ?? product.sku,
+        name: product.name,
+        category: 'Productos por pieza',
+        baseUnit: 'pza',
+        onHandBaseQty: 0,
+        reservedBaseQty: 0,
+        minStockBaseQty: 0,
+        avgCostPerMajorUnitCents: product.costCents ?? 0,
+        updatedAt: now,
+      };
+      db.ingredientsByBranch[branchId] = [...list, ingredient];
+    }
+    ingredient.productId = productId;
+    if (input.min !== undefined) ingredient.minStockBaseQty = input.min;
+    ingredient.updatedAt = now;
+
+    const linked = recipe?.lines.some((l) => orgIngredients.some((i) => i.id === l.refId));
+    const saved: ProductRecipe = {
+      ...(recipe ?? { requiresPreparation: false, yieldPercent: 100, computedCostCents: 0 }),
+      productId,
+      organizationId,
+      recipeName: product.name,
+      lines: linked
+        ? recipe!.lines
+        : [{ kind: 'ingredient', refId: ingredient.id, quantityBase: 1 }],
+      updatedAt: now,
+    };
+    db.productRecipesByOrg[organizationId] = recipe
+      ? recipes.map((r) => (r === recipe ? saved : r))
+      : [...recipes, saved];
+    this.recomputeProductRecipeCost(organizationId, branchId, saved);
+
+    if (input.onHand !== undefined && input.onHand !== ingredient.onHandBaseQty) {
+      this.recordStockCount(
+        organizationId,
+        branchId,
+        {
+          ingredientId: ingredient.id,
+          countedInput: input.onHand,
+          unit: 'pza',
+          reason: 'Existencia capturada en el producto',
+        },
+        actor,
+      );
+    } else {
+      this.store.persistAndAudit();
+    }
+    return { ingredient, recipe: saved };
   }
 
   deleteProductRecipe(
@@ -610,6 +709,8 @@ export class InventoryService {
     if (input.rfc !== undefined) target.rfc = input.rfc.trim().toUpperCase();
     if (input.phone !== undefined) target.phone = input.phone.trim();
     if (input.email !== undefined) target.email = input.email.trim();
+    if (input.address !== undefined) target.address = input.address.trim().slice(0, 200);
+    if (input.active !== undefined) target.active = Boolean(input.active);
     target.updatedAt = new Date().toISOString();
 
     this.store.persistAndAudit({
@@ -635,6 +736,23 @@ export class InventoryService {
     const target = list.find((s) => s.id === supplierId);
     if (!target) {
       throw new NotFoundException('No se encontró el proveedor a eliminar.');
+    }
+    const uses = (r: { supplierId?: string | null }) => r.supplierId === supplierId;
+    const hasHistory = db.branches
+      .filter((b) => b.organizationId === organizationId)
+      .some(
+        (b) =>
+          (db.purchasesByBranch[b.id] ?? []).some(uses) ||
+          (db.arApByBranch[b.id] ?? []).some(uses) ||
+          (db.expensesByBranch[b.id] ?? []).some(uses),
+      );
+    if (hasHistory) {
+      throw new ConflictException(
+        `${target.name} ya tiene movimientos. Desactívalo para conservar su historial.`,
+      );
+    }
+    for (const product of db.productsByOrg[organizationId] ?? []) {
+      if (product.supplierId === supplierId) product.supplierId = null;
     }
     db.suppliersByOrg[organizationId] = list.filter((s) => s.id !== supplierId);
     this.store.persistAndAudit({
@@ -667,8 +785,9 @@ export class InventoryService {
       rfc: (input.rfc ?? '').trim().toUpperCase(),
       phone: (input.phone ?? '').trim(),
       email: (input.email ?? '').trim(),
+      address: (input.address ?? '').trim().slice(0, 200),
       balanceCents: 0,
-      active: true,
+      active: input.active !== false,
       updatedAt: new Date().toISOString(),
     };
     const db = this.store.getRawDatabase();
@@ -916,6 +1035,24 @@ export class InventoryService {
 
     const purchase = list[idx]!;
     const nowIso = new Date().toISOString();
+
+    // Los pagos hechos después también salen del banco; si ya se conciliaron, nada cambia
+    const payableIds = new Set(
+      (db.arApByBranch[branchId] ?? [])
+        .filter((r) => r.purchaseId === purchase.id)
+        .map((r) => r.id),
+    );
+    const paidLaterCents = (db.arApByBranch[branchId] ?? [])
+      .filter((r) => payableIds.has(r.id))
+      .reduce((sum, r) => sum + r.settledCents, 0);
+    removeBankMovements(
+      db,
+      organizationId,
+      (m) =>
+        (m.sourceType === 'por_cobrar_pagar' && payableIds.has(m.sourceId ?? '')) ||
+        (m.sourceType === 'compra' && m.sourceId === purchase.id),
+    );
+    const paidAtPurchaseCents = purchase.paidCents - paidLaterCents;
     const ingredients = db.ingredientsByBranch[branchId] ?? [];
 
     // 1. Revertir existencias en inventario y registrar asiento en Kardex
@@ -959,13 +1096,14 @@ export class InventoryService {
     );
 
     // 4. Revertir movimiento bancario si se pagó de contado
-    if (purchase.type === 'compra' && purchase.paidCents > 0) {
+    if (purchase.type === 'compra' && paidAtPurchaseCents > 0) {
       const movs = db.bankMovementsByOrg[organizationId] ?? [];
       const movIdx = movs.findIndex(
         (m) =>
+          !m.sourceType &&
           m.branchId === branchId &&
           m.reference === purchase.invoiceRef &&
-          m.amountCents === -purchase.paidCents &&
+          m.amountCents === -paidAtPurchaseCents &&
           m.description.includes(purchase.supplierName),
       );
       if (movIdx !== -1) {
@@ -974,7 +1112,7 @@ export class InventoryService {
           (b) => b.id === mov.bankAccountId,
         );
         if (bank) {
-          bank.balanceCents += purchase.paidCents;
+          bank.balanceCents += paidAtPurchaseCents;
           bank.updatedAt = nowIso;
         }
         movs.splice(movIdx, 1);

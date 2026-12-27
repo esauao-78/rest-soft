@@ -80,6 +80,8 @@ export interface OrderLineItem {
   canceledAt: string | null;
   cancelReason: string | null;
   canceledBy: string | null;
+  /** Insumos ya descontados del inventario por esta línea (id del insumo → cantidad base) */
+  stockUsed?: Record<string, number>;
 }
 
 export interface KitchenTicketLine {

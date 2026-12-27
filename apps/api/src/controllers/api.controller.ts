@@ -515,6 +515,63 @@ export class ApiController {
     return { requestId: req.requestId ?? 'req-cat-create', category: res.category };
   }
 
+  @Patch('branches/:branchId/catalog/categories/:categoryId')
+  updateCategory(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('categoryId') categoryId: string,
+    @Body() body: { name?: string; onlineVisible?: boolean },
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    const res = this.store.updateCategory(
+      session.organization.id,
+      categoryId,
+      body ?? {},
+      this.toActor(session),
+    );
+    if (!res.ok) throw new BadRequestException(res.error);
+    return { category: res.category };
+  }
+
+  @Delete('branches/:branchId/catalog/categories/:categoryId')
+  deleteCategory(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('categoryId') categoryId: string,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    const res = this.store.deleteCategory(
+      session.organization.id,
+      categoryId,
+      this.toActor(session),
+    );
+    if (!res.ok) throw new ConflictException(res.error);
+    return { ok: true };
+  }
+
+  @Post('branches/:branchId/catalog/prep-areas')
+  createPrepArea(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { name?: string; kind?: string },
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    const res = this.store.createPrepArea(
+      session.organization.id,
+      branchId,
+      body ?? {},
+      this.toActor(session),
+    );
+    if (!res.ok) throw new BadRequestException(res.error);
+    return { prepArea: res.prepArea };
+  }
+
   @Post('branches/:branchId/catalog/products')
   createProduct(
     @Headers('authorization') authHeader: string | undefined,
@@ -1948,6 +2005,25 @@ export class ApiController {
         this.toActor(session),
       ),
     };
+  }
+
+  @Put('branches/:branchId/inventory/product-stock/:productId')
+  setProductStock(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('productId') productId: string,
+    @Body() body: { onHand?: number; min?: number },
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return this.inventory.setProductStock(
+      session.organization.id,
+      branchId,
+      productId,
+      body ?? {},
+      this.toActor(session),
+    );
   }
 
   @Delete('branches/:branchId/inventory/recipes/:productId')

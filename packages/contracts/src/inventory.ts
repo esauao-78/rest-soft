@@ -64,6 +64,8 @@ export interface InventoryIngredient {
   wastePercent?: number;
   /** Costo promedio ponderado en centavos MXN por unidad mayor (1 kg, 1 L o 1 pza) */
   avgCostPerMajorUnitCents: number;
+  /** Existencia propia de un producto que se vende por pieza (refrescos, postres comprados) */
+  productId?: string;
   updatedAt: string;
 }
 
@@ -98,6 +100,21 @@ export interface SubRecipe {
   updatedAt: string;
 }
 
+/** Cómo se prepara y se sirve un producto */
+export interface TechnicalSheet {
+  prepMinutes: number | null;
+  cookMinutes: number | null;
+  steps: string[];
+  presentation: string;
+  /** Multiplicadores de la receta que se muestran como columnas (siempre incluye 1) */
+  columns: number[];
+  portion: string;
+  equipment: string;
+  storage: string;
+  allergens: string;
+  notes: string;
+}
+
 export interface ProductRecipe {
   productId: string;
   organizationId: string;
@@ -108,7 +125,23 @@ export interface ProductRecipe {
   yieldPercent: number;
   lines: RecipeLine[];
   computedCostCents: number;
+  sheet?: TechnicalSheet;
   updatedAt: string;
+}
+
+/** Receta ligada al producto; las guardadas antes que el producto se ligan por nombre */
+export function recipeOfProduct(
+  recipes: readonly ProductRecipe[],
+  product: { id: string; name: string },
+): ProductRecipe | null {
+  const name = product.name.trim().toLowerCase();
+  return (
+    recipes.find((r) => r.productId === product.id) ??
+    recipes.find(
+      (r) => r.productId.startsWith('recipe-') && r.recipeName?.trim().toLowerCase() === name,
+    ) ??
+    null
+  );
 }
 
 export interface SupplierRecord {
@@ -120,10 +153,54 @@ export interface SupplierRecord {
   rfc: string;
   phone: string;
   email: string;
+  address?: string;
   /** Saldo por pagar al proveedor en centavos MXN enteros */
   balanceCents: number;
   active: boolean;
   updatedAt: string;
+}
+
+export type SupplierEntryKind = 'compra' | 'devolucion' | 'cargo' | 'gasto' | 'pago';
+
+export const SUPPLIER_ENTRY_LABELS: Record<SupplierEntryKind, string> = {
+  compra: 'Compra',
+  devolucion: 'Devolución',
+  cargo: 'Cargo',
+  gasto: 'Gasto',
+  pago: 'Pago',
+};
+
+/** Movimiento de la cuenta corriente de un proveedor */
+export interface SupplierEntry {
+  id: string;
+  supplierId: string;
+  branchId: string;
+  branchName: string;
+  date: string;
+  createdAt: string;
+  kind: SupplierEntryKind;
+  description: string;
+  reference: string;
+  /** Positivo = aumenta lo que se le debe; negativo = lo reduce */
+  amountCents: number;
+  /** Lo que se debía después de este movimiento */
+  balanceCents: number;
+  /** Se puede deshacer desde la cuenta corriente (pagos y cargos sin pagos) */
+  removable: boolean;
+}
+
+export interface SupplierAccount extends SupplierRecord {
+  /** Parte del saldo que se puede pagar desde la cuenta corriente */
+  payableCents: number;
+  /** Gastos por pagar capturados en Gastos */
+  pendingExpensesCents: number;
+  overdueCents: number;
+}
+
+export interface SuppliersResponse {
+  today: string;
+  suppliers: SupplierAccount[];
+  entries: SupplierEntry[];
 }
 
 export interface PurchaseLineItem {
@@ -175,6 +252,7 @@ export type InventoryMovementType =
   | 'liberacion_reserva'
   | 'consumo_preparacion'
   | 'consumo_entrega'
+  | 'venta'
   | 'recuperacion_cancelacion'
   | 'merma_cancelacion'
   | 'merma_manual'
@@ -189,6 +267,7 @@ export const INVENTORY_MOVEMENT_LABELS: Record<InventoryMovementType, string> = 
   liberacion_reserva: 'Liberación de reserva',
   consumo_preparacion: 'Consumo al preparar',
   consumo_entrega: 'Consumo al entregar',
+  venta: 'Venta',
   recuperacion_cancelacion: 'Recuperación tras cancelación',
   merma_cancelacion: 'Merma tras cancelación',
   merma_manual: 'Merma registrada',

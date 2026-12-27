@@ -36,9 +36,23 @@ import {
   type ProductRecipe,
   type SalesChannel,
   type SubRecipe,
+  type SupplierRecord,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+import { CategoriesManager } from '@/components/catalog/CategoriesManager';
 import { ProductEditorView } from '@/components/catalog/ProductEditorView';
+import {
+  SaleFields,
+  StockFields,
+  salePayload,
+  saleValuesOf,
+  stockInput,
+  type SaleValues,
+  type StockInput,
+} from '@/components/catalog/ProductSaleFields';
+import { TechnicalSheets } from '@/components/catalog/TechnicalSheets';
+import { useUrlTab } from '@/components/suite/hooks';
+import { Notice, Tabs } from '@/components/suite/kit';
 
 const SAMPLE_CSV = [
   'sku,nombre,categoria,precio,combo',
@@ -47,7 +61,18 @@ const SAMPLE_CSV = [
   'CSV-003,Agua de Jamaica,Bebidas,40,no',
 ].join('\n');
 
+const TABS = [
+  ['productos', 'Productos'],
+  ['categorias', 'Categorías'],
+  ['fichas', 'Fichas técnicas'],
+] as const;
+
 export default function ProductosCatalogoPage() {
+  const [tab, setTab] = useUrlTab(
+    TABS.map(([key]) => key),
+    'productos',
+  );
+  const [sheetProductId, setSheetProductId] = useState<string | null>(null);
   const [branchId, setBranchId] = useState<string | null>(null);
   const [branchName, setBranchName] = useState('');
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
@@ -81,7 +106,11 @@ export default function ProductosCatalogoPage() {
   const [invSubRecipes, setInvSubRecipes] = useState<SubRecipe[]>([]);
   const [selectedRecipeId, setSelectedRecipeId] = useState('');
   const [newIsCombo, setNewIsCombo] = useState(false);
-  const [newPrepAreaId, setNewPrepAreaId] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+  const [newSale, setNewSale] = useState<SaleValues>(() => saleValuesOf(null));
+  const changeNewSale = (change: Partial<SaleValues>) =>
+    setNewSale((prev) => ({ ...prev, ...change }));
+  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
   const [newSelectedTemplateIds, setNewSelectedTemplateIds] = useState<string[]>([]);
 
   // Modal Biblioteca de Grupos de Extras reutilizables
@@ -153,12 +182,13 @@ export default function ProductosCatalogoPage() {
     setModifierTemplates(res.modifierTemplates ?? []);
     setPrepAreas(res.prepAreas);
     setNewCategoryId((prev) => prev || res.categories[0]?.id || '');
-    setNewPrepAreaId((prev) => prev || res.prepAreas[0]?.id || '');
+    setNewSale((prev) => ({ ...prev, prepAreaId: prev.prepAreaId || res.prepAreas[0]?.id || '' }));
     try {
       const invRes = await apiClient.getBranchInventory(targetBranchId);
       setAvailableRecipes(invRes.productRecipes ?? []);
       setInvIngredients(invRes.ingredients ?? []);
       setInvSubRecipes(invRes.subRecipes ?? []);
+      setSuppliers(invRes.suppliers ?? []);
     } catch {
       // Plan básico o sin módulo recetas: continuar sin bloquear catálogo
     }
@@ -236,7 +266,7 @@ export default function ProductosCatalogoPage() {
       });
       await loadCatalog(branchId);
       setNotice(
-        `${product.name} marcado como ${!product.available ? 'Disponible' : 'Agotado'}.`,
+        `${product.name}: ${!product.available ? 'activo en el menú' : 'fuera del menú'}.`,
       );
     } catch (err) {
       setError(
@@ -253,6 +283,7 @@ export default function ProductosCatalogoPage() {
     const platPesos = Number.parseFloat(newPlataformasPesos);
     const parsedCostPesos = Number.parseFloat(newCostPesos);
     const chosenRecipe = availableRecipes.find((r) => r.productId === selectedRecipeId);
+    const copiesRecipe = newCostMode === 'auto_recipe' && Boolean(chosenRecipe?.lines.length);
     const costCents =
       newCostMode === 'auto_recipe'
         ? (chosenRecipe?.computedCostCents ?? null)
@@ -293,9 +324,28 @@ export default function ProductosCatalogoPage() {
         costCents,
         branchChannelPrices,
         isCombo: newIsCombo,
-        prepAreaId: newPrepAreaId || null,
+        description: newDescription.trim(),
+        ...salePayload(newSale),
         modifierGroups: chosenTemplates,
       });
+      const productId = createdRes.product.id;
+      // El producto ya existe: si falla la receta o la existencia se avisa y se corrige en su ficha
+      let warning: string | null = null;
+      try {
+        if (copiesRecipe) {
+          await apiClient.saveProductRecipe(branchId, productId, {
+            requiresPreparation: chosenRecipe!.requiresPreparation,
+            yieldPercent: chosenRecipe!.yieldPercent,
+            lines: chosenRecipe!.lines,
+            ...(chosenRecipe!.sheet ? { sheet: chosenRecipe!.sheet } : {}),
+          });
+        } else {
+          const stock = stockInput(newSale, null);
+          if (stock) await apiClient.setProductStock(branchId, productId, stock);
+        }
+      } catch (err) {
+        warning = err instanceof Error ? err.message : 'No se guardó la existencia del producto.';
+      }
       setShowNewModal(false);
       setNewName('');
       setNewSku('');
@@ -305,11 +355,15 @@ export default function ProductosCatalogoPage() {
       setNewCostMode('manual');
       setNewCostPesos('');
       setNewIsCombo(false);
+      setNewDescription('');
+      setSelectedRecipeId('');
+      setNewSale({ ...saleValuesOf(null), prepAreaId: prepAreas[0]?.id ?? '' });
       setNewSelectedTemplateIds([]);
       await loadCatalog(branchId);
       // Abrir automáticamente la ficha completa del producto recién capturado (foto, tiempo prep, stock, modificadores)
-      setEditingProductId(createdRes.product.id);
+      setEditingProductId(productId);
       setNotice('Producto creado. Ahora puedes subir su foto, tiempo de preparación y ajustar extras.');
+      if (warning) setError(`El producto se creó, pero: ${warning}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo crear el producto.');
     }
@@ -373,12 +427,16 @@ export default function ProductosCatalogoPage() {
     }
   };
 
-  const handleSaveEditedProduct = async (payload: Partial<CatalogProduct>) => {
+  const handleSaveEditedProduct = async (
+    payload: Partial<CatalogProduct>,
+    stock: StockInput | null,
+  ) => {
     if (!branchId || !editingProductId) return;
     setSavingProduct(true);
     setError(null);
     try {
       await apiClient.updateProduct(branchId, editingProductId, payload);
+      if (stock) await apiClient.setProductStock(branchId, editingProductId, stock);
       await loadCatalog(branchId);
       setEditingProductId(null);
       setNotice('Cambios del producto guardados correctamente.');
@@ -451,6 +509,19 @@ export default function ProductosCatalogoPage() {
     }
   };
 
+  const openSheet = (productId: string) => {
+    setEditingProductId(null);
+    setNotice(null);
+    setSheetProductId(productId);
+    setTab('fichas');
+    window.scrollTo(0, 0);
+  };
+  const doneInTab = async (message: string) => {
+    setError(null);
+    await loadCatalog(branchId!);
+    setNotice(message);
+  };
+
   const editingProduct = editingProductId
     ? products.find((p) => p.id === editingProductId) ?? null
     : null;
@@ -467,6 +538,8 @@ export default function ProductosCatalogoPage() {
         saving={savingProduct}
         onBack={() => setEditingProductId(null)}
         onSave={handleSaveEditedProduct}
+        onAreaCreated={() => loadCatalog(branchId)}
+        onOpenSheet={() => openSheet(editingProduct.id)}
         onSaveAsTemplate={handleSaveModifierTemplate}
         onDelete={handleDeleteProduct}
       />
@@ -475,18 +548,18 @@ export default function ProductosCatalogoPage() {
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
-      <header className="flex h-16 items-center justify-between gap-2 bg-[#103D40] px-4 text-white">
+      <header className="flex min-h-16 flex-wrap items-center justify-between gap-2 bg-[#103D40] px-4 py-2 text-white">
         <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/operacion/mesas"
             className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/25"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Volver a Mesas</span>
+            <span>Mesas</span>
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
-              Catálogo de Productos
+              Productos
             </h1>
             {branchName && (
               <p className="truncate text-xs text-white/80">{branchName}</p>
@@ -519,7 +592,10 @@ export default function ProductosCatalogoPage() {
           </button>
           <button
             type="button"
-            onClick={() => setShowNewModal(true)}
+            onClick={() => {
+              setError(null);
+              setShowNewModal(true);
+            }}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -529,6 +605,7 @@ export default function ProductosCatalogoPage() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
+        <Tabs label="Secciones de productos" tabs={TABS} value={tab} onChange={setTab} />
         {error && (
           <div
             role="alert"
@@ -548,6 +625,35 @@ export default function ProductosCatalogoPage() {
           </div>
         )}
 
+        {branchId && tab === 'categorias' && (
+          <CategoriesManager
+            branchId={branchId}
+            categories={categories}
+            products={products}
+            onDone={doneInTab}
+          />
+        )}
+        {branchId && tab === 'fichas' && (
+          <TechnicalSheets
+            branchId={branchId}
+            businessName={branchName}
+            categories={categories}
+            products={products}
+            recipes={availableRecipes}
+            ingredients={invIngredients}
+            subRecipes={invSubRecipes}
+            loading={loading}
+            productId={sheetProductId}
+            onOpen={(id) => {
+              setSheetProductId(id);
+              if (id) setNotice(null);
+            }}
+            onSaved={doneInTab}
+          />
+        )}
+
+        {tab === 'productos' && (
+          <>
         {/* Controles y filtros */}
         <div className="flex flex-col gap-3 rounded-xl border border-[#DFE5E8] bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
@@ -802,16 +908,23 @@ export default function ProductosCatalogoPage() {
                     <button
                       type="button"
                       onClick={() => void handleToggleAvailable(product)}
-                      className={`min-h-[38px] rounded-lg px-2.5 py-1 text-xs font-bold ${
+                      className={`min-h-[38px] whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-bold ${
                         product.available
                           ? 'bg-[#E8F7F0] text-[#0B6640]'
                           : 'bg-[#FFF2F2] text-[#9B1C1C]'
                       }`}
                     >
-                      {product.available ? 'Disponible' : 'Agotado'}
+                      {product.available ? 'En el menú' : 'Fuera del menú'}
                     </button>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openSheet(product.id)}
+                        className="inline-flex min-h-[38px] items-center rounded-lg border border-[#103D40]/30 bg-white px-2.5 py-1.5 text-xs font-bold text-[#103D40] hover:bg-[#F0F7F7]"
+                      >
+                        Ficha técnica
+                      </button>
                       <button
                         type="button"
                         onClick={() => setEditingProductId(product.id)}
@@ -843,6 +956,8 @@ export default function ProductosCatalogoPage() {
               );
             })}
           </div>
+        )}
+          </>
         )}
       </main>
 
@@ -1108,7 +1223,7 @@ export default function ProductosCatalogoPage() {
             if (e.target === e.currentTarget) setShowNewModal(false);
           }}
         >
-          <div className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-[#DFE5E8] bg-white shadow-xl">
+          <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[#DFE5E8] bg-white shadow-xl">
             <div className="flex shrink-0 items-center justify-between border-b border-[#DFE5E8] px-6 py-4">
               <h2 id="new-prod-title" className="text-lg font-bold">
                 Nuevo producto
@@ -1405,20 +1520,40 @@ export default function ProductosCatalogoPage() {
                   );
                 })()}
               </div>
+              {branchId && (
+                <fieldset className="rounded-xl border border-[#DFE5E8] p-3">
+                  <legend className="px-1 text-sm font-bold">Venta</legend>
+                  <SaleFields
+                    values={newSale}
+                    onChange={changeNewSale}
+                    branchId={branchId}
+                    prepAreas={prepAreas}
+                    onAreaCreated={() => loadCatalog(branchId)}
+                  />
+                </fieldset>
+              )}
               <div>
-                <label className="block text-xs font-bold">Área de preparación</label>
-                <select
-                  value={newPrepAreaId}
-                  onChange={(e) => setNewPrepAreaId(e.target.value)}
-                  className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
-                >
-                  {prepAreas.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                <label htmlFor="new-prod-description" className="block text-xs font-bold">
+                  Descripción
+                </label>
+                <textarea
+                  id="new-prod-description"
+                  rows={2}
+                  value={newDescription}
+                  onChange={(e) => setNewDescription(e.target.value)}
+                  placeholder="Lo que verán tus clientes en el menú"
+                  className="mt-1 w-full rounded-xl border border-[#DFE5E8] p-3 text-sm"
+                />
               </div>
+              <fieldset className="rounded-xl border border-[#DFE5E8] p-3">
+                <legend className="px-1 text-sm font-bold">Control de stock</legend>
+                <StockFields
+                  values={newSale}
+                  onChange={changeNewSale}
+                  suppliers={suppliers}
+                  recipe={newCostMode === 'auto_recipe' && Boolean(selectedRecipeId)}
+                />
+              </fieldset>
               {/* Seleccionar grupos de extras reutilizables ya capturados */}
               {modifierTemplates.length > 0 && (
                 <div className="rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-3">
@@ -1474,7 +1609,12 @@ export default function ProductosCatalogoPage() {
               </label>
               </div>
 
-              <div className="flex shrink-0 justify-end gap-2 border-t border-[#DFE5E8] bg-[#F6F7F9] px-6 py-3">
+              <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-[#DFE5E8] bg-[#F6F7F9] px-6 py-3">
+                {error && (
+                  <div className="w-full">
+                    <Notice kind="error">{error}</Notice>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowNewModal(false)}
