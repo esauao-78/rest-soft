@@ -211,5 +211,7 @@ export interface SaleTicketView {
   }>;
   payments: OrderPaymentEntry[];
   refunds: OrderRefundEntry[];
+  /** Para que el cliente facture en línea; null si no está disponible */
+  invoiceCode?: string | null;
   generatedAt: string;
 }

@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import {
   ORDER_CHANNEL_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -76,6 +77,19 @@ export function billHtml(order: PersistedOrder, businessName: string): string {
     <hr><p class="c">${settled ? 'Pagado' : 'Por cobrar'} · No es comprobante fiscal</p>`;
 }
 
+/** QR y código para que el cliente facture desde su teléfono */
+function invoiceInvitation(code: string): string {
+  const url = `${window.location.origin}/facturar?ticket=${encodeURIComponent(code)}`;
+  const { data, size } = QRCode.create(url, { errorCorrectionLevel: 'M' }).modules;
+  let path = '';
+  data.forEach((dark, i) => {
+    if (dark) path += `M${i % size} ${Math.floor(i / size)}h1v1h-1z`;
+  });
+  return `<p class="c"><b>¿Necesitas factura?</b></p>
+    <svg viewBox="-2 -2 ${size + 4} ${size + 4}" shape-rendering="crispEdges" style="display:block;width:32mm;margin:2mm auto"><path d="${path}"/></svg>
+    <p class="c">Código: <b>${esc(code)}</b></p><p class="c">${esc(window.location.host)}/facturar</p>`;
+}
+
 /** Ticket de una venta con lo pagado, el cambio y la propina */
 export function ticketHtml(ticket: SaleTicketView): string {
   return `<h2>${esc(ticket.organizationName)}</h2><p class="c">${esc(ticket.branchName)}</p>
@@ -99,7 +113,9 @@ export function ticketHtml(ticket: SaleTicketView): string {
     ${ticket.changeTotalCents > 0 ? row('Cambio', formatMxn(ticket.changeTotalCents)) : ''}
     ${ticket.refundedCents > 0 ? row('Reembolsado', `-${formatMxn(ticket.refundedCents)}`) : ''}
     ${ticket.balanceDueCents > 0 ? row('Por cobrar', formatMxn(ticket.balanceDueCents), 't') : ''}
-    <hr><p class="c">¡Gracias por tu visita!</p><p class="c">No es comprobante fiscal</p>`;
+    <hr><p class="c">¡Gracias por tu visita!</p>
+    ${ticket.invoiceCode ? invoiceInvitation(ticket.invoiceCode) : ''}
+    <p class="c">No es comprobante fiscal</p>`;
 }
 
 /** Comanda de una estación: solo lo que se prepara ahí */

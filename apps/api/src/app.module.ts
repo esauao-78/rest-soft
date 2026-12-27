@@ -42,6 +42,8 @@ import { OpsService } from './ops/ops.service';
 import { PilotService } from './pilot/pilot.service';
 import { PaymentsCfdiService } from './payments-cfdi/payments-cfdi.service';
 import { FacturamaCsdService } from './payments-cfdi/facturama-csd.service';
+import { InvoicingController } from './controllers/invoicing.controller';
+import { InvoicingService } from './invoicing/invoicing.service';
 import { FiscalCycleService } from './payments-cfdi/fiscal-cycle.service';
 import { CfdiVaultService } from './payments-cfdi/cfdi-vault.service';
 import { PrintingService } from './printing/printing.service';
@@ -52,7 +54,7 @@ import { TenantStoreService } from './store/tenant-store.service';
 import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
-  controllers: [FinanceController, ApiController],
+  controllers: [FinanceController, InvoicingController, ApiController],
   providers: [
     { provide: APP_GUARD, useClass: SubscriptionGuard },
     TenantStoreService,
@@ -80,6 +82,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     AiWhatsappService,
     WhatsappInboxService,
     PaymentsCfdiService,
+    InvoicingService,
     SaasBillingService,
     MercadoPagoBillingService,
     HrService,

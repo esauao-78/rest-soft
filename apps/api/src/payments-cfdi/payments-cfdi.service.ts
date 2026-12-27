@@ -36,9 +36,9 @@ import {
   decryptValue,
   encryptValue,
   processKey,
-  ticketSigningKeys,
 } from '../common/data-cipher';
 import { testShortcutsAllowed } from '../common/runtime-env';
+import { findOrderByTicketCode, ticketCode } from '../invoicing/ticket-code';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface UpdateMerchantPaymentConfigInput {
@@ -253,49 +253,6 @@ export class PaymentsCfdiService {
     return cfg;
   }
 
-  /** Token protegido determinista por pedido para autofacturación en /facturar */
-  generateTicketToken(
-    organizationId: string,
-    branchId: string,
-    orderId: string,
-    key: string | Buffer = ticketSigningKeys().current,
-  ): string {
-    const raw = `${organizationId}:${branchId}:${orderId}`;
-    const sig = crypto
-      .createHmac('sha256', key)
-      .update(raw)
-      .digest('hex')
-      .slice(0, 12)
-      .toUpperCase();
-    const shortOrd = orderId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase();
-    return `TKT-${shortOrd}-${sig}`;
-  }
-
-  private findOrderByTicketToken(
-    ticketToken: string,
-  ): { organizationId: string; branchId: string; order: PersistedOrder } | null {
-    const normalized = ticketToken.trim().toUpperCase();
-    const db = this.store.getRawDatabase();
-    const { current, previous } = ticketSigningKeys();
-    const since = db.encryptionKeyState?.since ?? '';
-    for (const [branchId, orders] of Object.entries(db.ordersByBranch)) {
-      for (const order of orders) {
-        // Los tickets impresos antes de cambiar la clave siguen sirviendo para facturar
-        const keys = order.createdAt < since ? [current, ...previous] : [current];
-        if (
-          keys.some(
-            (key) =>
-              this.generateTicketToken(order.organizationId, branchId, order.id, key) ===
-              normalized,
-          )
-        ) {
-          return { organizationId: order.organizationId, branchId, order };
-        }
-      }
-    }
-    return null;
-  }
-
   private buildXmlAndPdf(invoice: {
     series: string;
     folio: string;
@@ -431,7 +388,7 @@ export class PaymentsCfdiService {
           totalCents: money.totalCents,
           paidCents: money.paidCents,
           balanceCents: money.balanceCents,
-          ticketToken: this.generateTicketToken(session.organization.id, branchId, o.id),
+          ticketToken: ticketCode(session.organization.id, branchId, o.id),
           invoicedUuid: activeInv?.uuid ?? null,
         };
       });
@@ -1266,7 +1223,7 @@ export class PaymentsCfdiService {
     const totalCents = this.invoiceableCents(branchId, order);
     const { subtotalCents, ivaCents } = this.splitSubtotalAndIva(totalCents);
     const paymentForm = input.paymentForm || '04';
-    const ticketToken = this.generateTicketToken(session.organization.id, branchId, order.id);
+    const ticketToken = ticketCode(session.organization.id, branchId, order.id);
 
     if (input.simulatePacTimeout && !existingPacRecord) {
       const pacGeneratedUuid = crypto.randomUUID().toUpperCase();
@@ -1711,7 +1668,7 @@ export class PaymentsCfdiService {
     const { subtotalCents, ivaCents } = this.splitSubtotalAndIva(preview.totalEligibleCents);
     const orderIds = preview.eligibleOrders.map((o) => o.orderId);
     const ticketTokens = orderIds.map((id) =>
-      this.generateTicketToken(session.organization.id, branchId, id),
+      ticketCode(session.organization.id, branchId, id),
     );
 
     const { xmlContent, pdfSummaryText } = this.buildXmlAndPdf({
@@ -1798,7 +1755,7 @@ export class PaymentsCfdiService {
   // ==================== PORTAL PÚBLICO DE AUTOFACTURACIÓN ====================
 
   lookupSelfInvoiceTicket(ticketToken: string): SelfInvoiceTicketInfo {
-    const found = this.findOrderByTicketToken(ticketToken);
+    const found = findOrderByTicketCode(this.store.getRawDatabase(), ticketToken);
     if (!found) {
       throw new NotFoundException({
         code: 'TICKET_TOKEN_INVALID',
@@ -1855,7 +1812,7 @@ export class PaymentsCfdiService {
   }
 
   selfInvoiceByTicket(input: SelfInvoiceInput): CfdiInvoiceRecord {
-    const found = this.findOrderByTicketToken(input.ticketToken);
+    const found = findOrderByTicketCode(this.store.getRawDatabase(), input.ticketToken);
     if (!found) {
       throw new NotFoundException({
         code: 'TICKET_TOKEN_INVALID',

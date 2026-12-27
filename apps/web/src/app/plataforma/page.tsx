@@ -23,6 +23,7 @@ import {
 } from '@mesa-norte/contracts';
 
 const ALL_SAAS_MODULES = SAAS_MODULE_CATALOG;
+import { PlatformInvoicingCard } from '@/components/invoicing/PlatformInvoicingCard';
 import { PlatformAiCard } from '@/components/ai/PlatformAiCard';
 import { StorePaymentsSettings } from '@/components/billing/StorePaymentsSettings';
 import { PLATFORM_TOKEN_KEY } from '@/lib/platform-token';
@@ -1124,6 +1125,9 @@ export default function PlataformaOwnerPage() {
         </section>
 
         {platformToken && <PlatformAiCard platformToken={platformToken} />}
+        {platformToken && (
+          <PlatformInvoicingCard platformToken={platformToken} tenants={overview.tenants} />
+        )}
 
         {/* Accesos de soporte temporales y auditados */}
         <section className="rounded-xl border border-[#DFE5E8] bg-white p-4">

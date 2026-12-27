@@ -37,6 +37,7 @@ import {
 } from '@mesa-norte/contracts';
 import { addBankMovement, findActiveAccount, localDate } from '../finance/bank-ledger';
 import { expenseCategories } from '../finance/operation-entries';
+import { printableInvoiceCode } from '../invoicing/invoicing-state';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { consumeOrderStock } from '../inventory/order-stock';
 import { checkCoupon, customerCoupons } from './coupons';
@@ -1470,6 +1471,7 @@ export class CashService {
       })),
       payments,
       refunds,
+      invoiceCode: printableInvoiceCode(db, order),
       generatedAt: new Date().toISOString(),
     };
   }

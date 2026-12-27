@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { KdsTicket, PersistedOrder, SaleTicketView } from '@mesa-norte/contracts';
 import { billHtml, kitchenHtml, stationHtml, ticketHtml } from './print-order';
 import { parsePrintSettings } from './print-settings';
@@ -48,6 +48,19 @@ describe('impresión de pedidos', () => {
       payments: [{ method: 'efectivo', tenderedCents: 20000, amountAppliedCents: 10000 }],
     } as unknown as SaleTicketView);
     for (const text of ['Mesa 4', '$100.00', '$200.00', '$90.00', '$10.00']) expect(html).toContain(text);
+  });
+
+  it('invita a facturar solo si el servidor mandó el código', () => {
+    vi.stubGlobal('window', { location: { origin: 'https://restia.mx', host: 'restia.mx' } });
+    const ticket = {
+      organizationName: 'Mi negocio', branchName: 'Centro', folio: 'S-1', channelLabel: 'Mesa',
+      waiterName: 'Eva', generatedAt: '2026-12-26T18:00:00.000Z', items: [], payments: [],
+    } as unknown as SaleTicketView;
+    expect(ticketHtml(ticket)).not.toContain('factura?');
+    const html = ticketHtml({ ...ticket, invoiceCode: 'TKT-ABC123-0123456789AB' });
+    expect(html).toContain('TKT-ABC123-0123456789AB');
+    expect(html).toContain('<svg');
+    vi.unstubAllGlobals();
   });
 
   it('la comanda de estación escapa el texto y no lleva precios', () => {

@@ -227,7 +227,6 @@ import type {
   CfdiUso,
   GlobalCfdiPreview,
   PacProviderKind,
-  SelfInvoiceTicketInfo,
   PlatformOverviewResponse,
   PlatformSupportAccessGrant,
   SaasBillingEvent,
@@ -2409,26 +2408,6 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ periodicity }),
     });
-  },
-
-  lookupPublicSelfInvoiceTicket(ticketToken: string) {
-    return apiFetch<{ requestId: string; ticket: SelfInvoiceTicketInfo }>(
-      `/public/self-invoice/${encodeURIComponent(ticketToken)}`,
-    );
-  },
-
-  issuePublicSelfInvoice(payload: {
-    ticketToken: string;
-    recipientRfc: string;
-    recipientName: string;
-    recipientPostalCode: string;
-    recipientRegimenFiscal: CfdiRegimenFiscal;
-    usoCfdi: CfdiUso;
-  }) {
-    return apiFetch<{ requestId: string; invoice: CfdiInvoiceRecord }>(
-      `/public/self-invoice`,
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
   },
 
   // ---------- Fase 14 · Suscripciones SaaS y Panel /plataforma ----------

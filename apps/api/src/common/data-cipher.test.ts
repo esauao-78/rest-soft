@@ -1,3 +1,4 @@
+import { ticketCode } from '../invoicing/ticket-code';
 import * as crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaymentsCfdiService } from '../payments-cfdi/payments-cfdi.service';
@@ -144,12 +145,12 @@ describe('Uso de la clave en cobros y facturación', () => {
 
   it('el ticket impreso antes del cambio sigue sirviendo; uno posterior exige la clave nueva', () => {
     const { store, service, branchId, order } = setup();
-    const oldToken = service.generateTicketToken(order.organizationId, branchId, order.id);
+    const oldToken = ticketCode(order.organizationId, branchId, order.id);
     vi.stubEnv('APP_ENCRYPTION_KEY', KEY_A);
     order.createdAt = new Date(Date.now() - 60_000).toISOString();
     rotateStoredSecrets(store.getRawDatabase());
 
-    const newToken = service.generateTicketToken(order.organizationId, branchId, order.id);
+    const newToken = ticketCode(order.organizationId, branchId, order.id);
     expect(newToken).not.toBe(oldToken);
     expect(service.lookupSelfInvoiceTicket(newToken).orderId).toBe(order.id);
     expect(service.lookupSelfInvoiceTicket(oldToken).orderId).toBe(order.id);

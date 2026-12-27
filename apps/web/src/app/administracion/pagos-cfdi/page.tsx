@@ -432,11 +432,7 @@ export default function PagosCfdiPage() {
   // Con dinero y facturas reales se quitan los simuladores
   if (!simulatorEnabled && branchId) {
     return (
-      <PaymentsLive
-        branchId={branchId}
-        label={session.organization.name}
-        isOwner={session.role === 'owner'}
-      />
+      <PaymentsLive label={session.organization.name} isOwner={session.role === 'owner'} />
     );
   }
 

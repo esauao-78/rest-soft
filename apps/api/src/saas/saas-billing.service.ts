@@ -32,6 +32,7 @@ import {
 import { testShortcutsAllowed } from '../common/runtime-env';
 import { decryptValue, encryptValue } from '../common/data-cipher';
 import { storeImageFiles } from '../store/store-images';
+import { deleteInvoicingOf, planStampsUsed } from '../invoicing/invoicing-state';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface SelfServiceRegisterInput {
@@ -797,7 +798,7 @@ export class SaasBillingService {
     }
     const cfdiStampsUsed = (db.cfdiInvoicesByOrg[organizationId] ?? []).filter(
       (i) => i.scope === 'restaurant_to_guest' && i.status === 'timbrado',
-    ).length;
+    ).length + planStampsUsed(db, organizationId);
 
     const aiRunsQuota = plan.quotas.aiRunsMonthly * sub.branchCount;
     const whatsappMessagesQuota = plan.quotas.whatsappMessagesMonthly * sub.branchCount;
@@ -1722,6 +1723,7 @@ export class SaasBillingService {
     delete db.loyaltyConfigByOrg[organizationId];
     delete db.loyaltyLedgerByOrg[organizationId];
     delete db.cfdiInvoicesByOrg[organizationId];
+    deleteInvoicingOf(db, organizationId, branchIds);
 
     for (const bId of branchIds) {
       delete db.floorsByBranch[bId];

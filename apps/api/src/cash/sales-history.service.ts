@@ -33,6 +33,7 @@ import {
 } from '../finance/bank-ledger';
 import type { Actor } from '../finance/expenses.service';
 import { expenseCategories } from '../finance/operation-entries';
+import { invoicedOrders } from '../invoicing/invoicing-state';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 const RECONCILED_LOCK =
@@ -80,11 +81,12 @@ export class SalesHistoryService {
     const driverOf = new Map(
       (db.deliveryAssignmentsByBranch[branchId] ?? []).map((d) => [d.orderId, d.driverName]),
     );
-    const invoiced = new Set(
-      (db.cfdiInvoicesByOrg[organizationId] ?? [])
+    const invoiced = new Set([
+      ...(db.cfdiInvoicesByOrg[organizationId] ?? [])
         .filter((i) => i.status === 'timbrado')
         .flatMap((i) => i.orderIds),
-    );
+      ...invoicedOrders(db, organizationId, 'live').keys(),
+    ]);
 
     let hidesOpenShift = false;
     const sales: SaleRow[] = [];

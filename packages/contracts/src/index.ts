@@ -34,6 +34,7 @@ export * from './portfolio';
 export * from './v4-logistics';
 export * from './v3-accounting-suite';
 export * from './coupons';
+export * from './invoicing';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 

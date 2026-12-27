@@ -47,6 +47,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     items: [
       { href: '/operacion/caja', label: 'Cobrar', views: ['caja'] },
       { href: '/ventas', label: 'Historial de ventas', views: ['caja'] },
+      { href: '/administracion/facturacion', label: 'Facturación', views: ['caja', 'pagos_cfdi'] },
       { href: '/ventas?ver=movimientos', label: 'Movimientos de caja', views: ['caja'] },
       { href: '/ventas?ver=arqueos', label: 'Arqueos de caja', views: ['caja'] },
       { href: '/ventas?ver=propinas', label: 'Propinas', views: ['caja'] },
@@ -128,7 +129,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
       { href: '/administracion/finanzas?ver=otras', label: 'Otras transacciones', views: ['finanzas'] },
       { href: '/administracion/finanzas?ver=reportes', label: 'Reportes', views: ['finanzas'] },
       { href: '/administracion/contabilidad', label: 'Contabilidad', views: ['finanzas'] },
-      { href: '/administracion/pagos-cfdi', label: 'Pagos y facturación', views: ['pagos_cfdi'] },
+      { href: '/administracion/pagos-cfdi', label: 'Cobros en línea', views: ['pagos_cfdi'] },
     ],
   },
   {

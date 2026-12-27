@@ -1,3 +1,4 @@
+import type { InvoicingState, StoredInvoice } from '../invoicing/invoicing-state';
 import type {
   AccountingAccount,
   AccountingCostCenter,
@@ -226,6 +227,8 @@ export interface PersistedTenantDatabase {
   storeMercadoPagoByOrg?: Record<string, StoreMercadoPagoConnection>;
   storePayments?: Record<string, StorePaymentRecord>;
   storeDesignByBranch?: Record<string, StoreDesignState>;
+  invoicing?: InvoicingState;
+  invoicesByOrg?: Record<string, StoredInvoice[]>;
   encryptedPaymentSecrets?: Record<string, string>;
   /** Claves de IA: `global:<proveedor>` o `org:<id>:<proveedor>` */
   encryptedProviderSecrets?: Record<string, string>;
