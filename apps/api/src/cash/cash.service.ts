@@ -700,7 +700,7 @@ export class CashService {
           order.coupon = {
             code: coupon.code,
             label: coupon.label,
-            customerId: input.customerId ?? null,
+            customerId: input.customerId || null,
             redeemedAt: now,
           };
         } else if (discountCents !== currentDiscountCents) order.coupon = null;
@@ -785,8 +785,10 @@ export class CashService {
         let pointsEarned = 0;
         const orgCustomers = db.customersByOrg[organizationId] ?? [];
         const orderPhoneDigits = (order.customer?.phone ?? '').replace(/\D/g, '');
-        const customer = input.customerId
-          ? orgCustomers.find((c) => c.id === input.customerId)
+        const cardCustomerId = input.customerId ?? order.customer?.customerId;
+        // Texto vacío: quien cobra quitó al cliente
+        const customer = cardCustomerId !== undefined
+          ? orgCustomers.find((c) => c.id === cardCustomerId)
           : orderPhoneDigits.length >= 7
             ? orgCustomers.find((c) =>
                 c.phone.replace(/\D/g, '').endsWith(orderPhoneDigits.slice(-8)),

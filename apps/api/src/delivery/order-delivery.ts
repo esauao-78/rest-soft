@@ -117,6 +117,9 @@ export function cleanCustomer(input: OrderCustomerInfo | null | undefined): Orde
   };
   return {
     name,
+    ...(typeof input.customerId === 'string' && input.customerId
+      ? { customerId: input.customerId.slice(0, 80) }
+      : {}),
     phone: input.phone?.trim(),
     address: parts?.street ? formatOrderAddress(parts) : input.address?.trim(),
     ...(parts?.street ? { addressParts: parts } : {}),

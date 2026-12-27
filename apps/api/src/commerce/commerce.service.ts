@@ -502,6 +502,11 @@ export class CommerceService {
             c.phone.replace(/\D/g, '').endsWith(cleanDigits.slice(-8)),
           )
         : undefined);
+    // Al pagar en caja los puntos van a su tarjeta aunque haya dado otro teléfono
+    if (matchedCustomer && created.order.customer) {
+      created.order.customer.customerId = matchedCustomer.id;
+      this.store.persistAndAudit();
+    }
 
     const loyaltyCfg = db.loyaltyConfigByOrg[config.organizationId];
     let pointsEarned = 0;

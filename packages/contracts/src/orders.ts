@@ -121,6 +121,8 @@ export interface OrderCorrectionMovement {
 
 export interface OrderCustomerInfo {
   name: string;
+  /** Cliente registrado al que se le suman los puntos al cobrar */
+  customerId?: string;
   phone?: string;
   /** Dirección completa, como se imprime y la ve el repartidor */
   address?: string;

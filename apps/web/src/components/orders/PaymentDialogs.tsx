@@ -11,6 +11,7 @@ import {
   calculatePolicyDiscountCents,
   formatMxn,
   isPromotionActiveOnDate,
+  linkedCustomer,
   type CouponCheck,
   type PaymentMethod,
   type PersistedOrder,
@@ -21,7 +22,8 @@ import { orderBalanceCents, splitPayments } from '@/lib/order-payments';
 import { Field, FormDialog, INPUT, MoneyInput, Notice } from '@/components/suite/kit';
 import { CouponBox } from '@/components/cash/CouponBox';
 import { promoDiscountCents, toPromoItems } from '@/components/cash/CheckoutPanel';
-import { lastDigits, type OrderDesk } from './desk';
+import { MemberCard } from '@/components/crm/MemberCard';
+import type { OrderDesk } from './desk';
 
 interface DialogProps {
   desk: OrderDesk;
@@ -29,14 +31,6 @@ interface DialogProps {
   onClose: () => void;
   onDone: (message: string) => Promise<void>;
 }
-
-/** Cliente registrado con el mismo teléfono: suma puntos y usa su descuento */
-const registeredCustomer = (desk: OrderDesk, order: PersistedOrder) => {
-  const phone = lastDigits(order.customer?.phone);
-  return phone.length === 10
-    ? desk.customers.find((c) => lastDigits(c.phone) === phone)
-    : undefined;
-};
 
 interface Row {
   id: number;
@@ -65,6 +59,8 @@ export function PayDialog({
       reference: '',
     })),
   );
+  const [cardId, setCardId] = useState(order.customer?.customerId);
+  const linked = { customerId: cardId, phone: order.customer?.phone };
   const [cashId, setCashId] = useState(desk.openSessions[0]?.id ?? '');
   const parsed = rows.map((r) => ({
     method: r.method,
@@ -96,24 +92,37 @@ export function PayDialog({
           });
           return onDone(`Forma de pago guardada.${change}`);
         }
-        await apiClient.payOrder(
+        const paid = await apiClient.payOrder(
           desk.branchId,
           order.id,
           {
             cashSessionId: cashId,
             expectedBalanceCents: dueCents,
-            customerId: registeredCustomer(desk, order)?.id ?? null,
+            // Vacío = se quitó a propósito: no usar el del pedido
+            customerId:
+              cardId ??
+              linkedCustomer(desk.customers, linked)?.id ??
+              (order.customer?.customerId ? '' : null),
             payments: split.payments,
           },
           `pay-${order.id}-v${order.version}`,
         );
-        await onDone(`Pedido ${order.folio} cobrado.${change}`);
+        const points = paid.pointsEarned ? ` El cliente ganó ${paid.pointsEarned} puntos.` : '';
+        await onDone(`Pedido ${order.folio} cobrado.${change}${points}`);
       }}
     >
       <p className="flex justify-between text-lg font-bold tabular-nums">
         <span>Por cobrar</span>
         <span>{formatMxn(dueCents)}</span>
       </p>
+      {charge && (
+        <MemberCard
+          branchId={desk.branchId}
+          customers={desk.customers}
+          linked={linked}
+          onChange={(c) => setCardId(c?.id)}
+        />
+      )}
       {charge && desk.openSessions.length > 1 && (
         <Field label="Caja">
           <select value={cashId} onChange={(e) => setCashId(e.target.value)} className={INPUT}>
@@ -213,7 +222,7 @@ export function DiscountDialog({ desk, order, onClose, onDone }: DialogProps) {
   const [label, setLabel] = useState(order.discountReason ?? '');
   const [pin, setPin] = useState('');
   const [coupon, setCoupon] = useState<CouponCheck | null>(null);
-  const customer = registeredCustomer(desk, order);
+  const customer = linkedCustomer(desk.customers, order.customer);
   const cents = Math.min(pesosToCents(amount), subtotalCents);
   const promotions = desk.promotions
     .filter((p) => isPromotionActiveOnDate(p))

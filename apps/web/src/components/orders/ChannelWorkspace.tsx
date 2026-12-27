@@ -15,6 +15,7 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { isPastDay } from '@/lib/suite';
 import { BUTTON, Field, INPUT, Notice, Tabs } from '@/components/suite/kit';
+import { MemberCard } from '@/components/crm/MemberCard';
 import { OrderDetail } from './OrderDetail';
 import { OrderForm, type OrderFormValue } from './OrderForm';
 import { CartLines, CounterCatalog, cartItems, useCart } from './products';
@@ -61,6 +62,7 @@ export function ChannelWorkspace({
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [customerId, setCustomerId] = useState<string>();
   const cart = useCart(desk.branchId, channel);
   const selected = history.find((o) => o.id === selectedId) ?? null;
 
@@ -86,6 +88,7 @@ export function ChannelWorkspace({
     cart.clear();
     setName('');
     setPhone('');
+    setCustomerId(undefined);
     select(order.id);
   };
   const createCounter = async (sendRound: boolean) => {
@@ -95,7 +98,9 @@ export function ChannelWorkspace({
       if (phone.trim() && !name.trim()) throw new Error('Escribe también el nombre del cliente.');
       await create(
         {
-          customer: name.trim() ? { name: name.trim(), phone: phone.trim() || undefined } : null,
+          customer: name.trim()
+            ? { name: name.trim(), phone: phone.trim() || undefined, customerId }
+            : null,
           tag: null,
         },
         sendRound,
@@ -247,6 +252,17 @@ export function ChannelWorkspace({
               ) : (
                 <CartLines cart={cart} />
               )}
+              <MemberCard
+                branchId={desk.branchId}
+                customers={desk.customers}
+                linked={{ customerId, phone }}
+                onChange={(c) => {
+                  setCustomerId(c?.id);
+                  if (!c) return;
+                  setName(c.name);
+                  setPhone(c.phone);
+                }}
+              />
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Cliente (opcional)">
                   <input

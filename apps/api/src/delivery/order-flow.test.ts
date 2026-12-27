@@ -3,8 +3,11 @@ import type { INestApplication } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import {
+  buildLoyaltyCardCode,
+  findCustomerByCard,
   orderStage,
   type AccountingSyncResult,
+  type CustomerRecord,
   type DeliveryDriverOption,
   type OrderStage,
   type PersistedOrder,
@@ -137,9 +140,43 @@ describe('Pedidos a domicilio, formas de pago y avisos de reserva', () => {
     expect((await track(order)).stage).toBe('cancelado');
   });
 
+  it('la tarjeta ligada al pedido recibe los puntos al cobrar', async () => {
+    const crm = (await send('get', '/crm').expect(200)).body as { customers: CustomerRecord[] };
+    const [member, other] = crm.customers as [CustomerRecord, CustomerRecord];
+    const card = ` ${buildLoyaltyCardCode(member.id).toLowerCase()} `;
+    expect(findCustomerByCard(crm.customers, card)).toBe(member);
+    expect(findCustomerByCard(crm.customers, member.phone)).toBe(member);
+    expect(findCustomerByCard(crm.customers, 'MN-CLUB-0000')).toBeUndefined();
+    const sessionId = await openCash();
+    const pointsOf = (id: string) =>
+      Object.values(db().customersByOrg).flat().find((c) => c.id === id)!.pointsBalance;
+    const charge = async (customerId: string | undefined, pay: object) => {
+      const order = await create({
+        customer: { name: 'Familiar', phone: other.phone, addressParts: ADDRESS, customerId },
+      });
+      expect(order.customer?.customerId).toBe(customerId);
+      return (
+        await send('post', `/orders/${order.id}/payments`, {
+          cashSessionId: sessionId,
+          payments: [{ method: 'transferencia', amountAppliedCents: SODA + FEE }],
+          ...pay,
+        }).expect(201)
+      ).body.pointsEarned as number;
+    };
+
+    const before = [pointsOf(member.id), pointsOf(other.id)];
+    const earned = await charge(member.id, {});
+    expect(earned).toBeGreaterThan(0);
+    // Gana la tarjeta aunque el teléfono sea de otro cliente
+    expect([pointsOf(member.id), pointsOf(other.id)]).toEqual([before[0]! + earned, before[1]]);
+    expect(await charge(member.id, { customerId: '' })).toBe(0);
+    await charge(undefined, {});
+    expect(pointsOf(other.id)).toBe(before[1]! + earned);
+  });
+
   it('un cancelado se quita del historial sin repetir su folio', async () => {
     const open = await create();
-    // El de folio m�s alto: el siguiente no debe repetirlo
+    // El de folio más alto: el siguiente no debe repetirlo
     const order = await create();
     const remove = (ids: string[], auth = token) =>
       request(app.getHttpServer())

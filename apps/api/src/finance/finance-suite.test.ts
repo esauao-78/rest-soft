@@ -386,7 +386,7 @@ describe('Ventas, gastos y finanzas cuadran con contabilidad', () => {
     expect(info.businessName).not.toBe('');
     const body = { customerName: 'Rosa', partySize: 2, timeLocal: '20:00' };
     await request(server).post(portal).send({ ...body, dateLocal: '2020-01-01' }).expect(400);
-    await request(server).post(portal).send({ ...body, dateLocal: 'mañana' }).expect(400);
+    await request(server).post(portal).send({ ...body, dateLocal: 'maÃ±ana' }).expect(400);
     await request(server).post(portal).send({ ...body, dateLocal: today }).expect(201);
   });
 

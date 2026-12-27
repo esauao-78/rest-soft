@@ -149,3 +149,33 @@ export function buildLoyaltyCardCode(customerId: string): string {
   const suffix = clean.slice(-8).padStart(6, '0');
   return `MN-CLUB-${suffix}`;
 }
+
+/** Cliente de una tarjeta escaneada, su código o su teléfono */
+export function findCustomerByCard<T extends Pick<CustomerRecord, 'id' | 'phone'>>(
+  customers: readonly T[],
+  raw: string,
+): T | undefined {
+  const text = raw.trim().toUpperCase();
+  if (!text) return undefined;
+  const byCode = customers.find(
+    (c) => buildLoyaltyCardCode(c.id) === text || c.id.toUpperCase() === text,
+  );
+  // Con letras es un código: sus números no son un teléfono
+  if (byCode || /[A-Z]/.test(text)) return byCode;
+  const digits = text.replace(/\D/g, '').slice(-10);
+  if (digits.length < 7) return undefined;
+  const byPhone = customers.filter((c) => c.phone.replace(/\D/g, '').endsWith(digits));
+  return byPhone.length === 1 ? byPhone[0] : undefined;
+}
+
+/** Cliente registrado de un pedido: el de su tarjeta o, si no, el de su teléfono */
+export function linkedCustomer<T extends Pick<CustomerRecord, 'id' | 'phone'>>(
+  customers: readonly T[],
+  info: { customerId?: string; phone?: string } | null | undefined,
+): T | undefined {
+  const byCard = info?.customerId && customers.find((c) => c.id === info.customerId);
+  if (byCard) return byCard;
+  const lastTen = (phone: string) => phone.replace(/\D/g, '').slice(-10);
+  const phone = lastTen(info?.phone ?? '');
+  return phone.length === 10 ? customers.find((c) => lastTen(c.phone) === phone) : undefined;
+}

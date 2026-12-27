@@ -34,7 +34,7 @@ describe('importes, bÃºsqueda y CSV', () => {
     );
   });
 
-  it('un pedido pasa a días anteriores al siguiente día, no al cruzar la medianoche', () => {
+  it('un pedido pasa a dÃ­as anteriores al siguiente dÃ­a, no al cruzar la medianoche', () => {
     const at = (day: number, hour: number) => new Date(2026, 11, day, hour);
     expect(isPastDay(at(25, 23).toISOString(), at(26, 1))).toBe(false);
     expect(isPastDay(at(25, 20).toISOString(), at(26, 10))).toBe(true);

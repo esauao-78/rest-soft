@@ -18,7 +18,6 @@ import {
   ORDER_CHANNEL_LABELS,
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
-  buildLoyaltyCardCode,
   calculateDiscountCents,
   calculateOrderDeliveryFeeCents,
   calculatePersistedOrderDiscountCents,
@@ -28,6 +27,7 @@ import {
   formatMxn,
   isCardMethod,
   isPromotionActiveOnDate,
+  linkedCustomer,
   promotionRequiresManager,
   splitAmountEvenlyCents,
   type CatalogProduct,
@@ -39,6 +39,7 @@ import {
   type PaymentMethod,
   type PersistedOrder,
 } from '@mesa-norte/contracts';
+import { MemberCard } from '@/components/crm/MemberCard';
 import { CouponBox } from './CouponBox';
 import {
   buildPayments,
@@ -238,9 +239,11 @@ export function CheckoutPanel({
   const [coupon, setCoupon] = useState<CouponCheck | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [pin, setPin] = useState('');
-  const [customerId, setCustomerId] = useState('');
-  const [cardCode, setCardCode] = useState('');
-  const [cardError, setCardError] = useState<string | null>(null);
+  /** null = sin tocar: vale el cliente que ya trae el pedido */
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  /** De la tarjeta leída: puede ser más nueva que la lista */
+  const [card, setCard] = useState<CustomerRecord | null>(null);
+  const customerId = chosenId ?? linkedCustomer(customers, order.customer)?.id ?? '';
 
   const [partMxn, setPartMxn] = useState<string | null>(null);
   const [partItemIds, setPartItemIds] = useState<string[]>([]);
@@ -293,7 +296,9 @@ export function CheckoutPanel({
   const dueCents = chargeCents + tipCents;
   const change = changeCents(draft);
 
-  const customer = customers.find((c) => c.id === customerId) ?? null;
+  const customer =
+    customers.find((c) => c.id === customerId) ?? (card?.id === customerId ? card : null);
+  const customerPercent = customer?.autoDiscountPercent ?? 0;
   // Mismo criterio que el servidor: promociones y descuento del cliente no piden PIN
   const needsPin =
     extraDiscountCents > 0 &&
@@ -377,31 +382,15 @@ export function CheckoutPanel({
       return next.map((r) => (r.id === id ? r : { ...r, amountMxn: centsToInput(rest) }));
     });
 
-  const chooseCustomer = (id: string) => {
-    setCustomerId(id);
-    setCardError(null);
+  const applyCustomerDiscount = (percent: number, replaced = extraDiscountCents) => {
+    const cents = Math.round((baseBalanceCents * percent) / 100);
+    if (cents > replaced) setDiscount(cents, `Cliente ${percent}%`);
+  };
+  const chooseCustomer = (id: string, percent: number) => {
+    setChosenId(id);
     // El cupón se revisó con el cliente anterior
     if (coupon) setDiscount(0, '');
-    const percent = customers.find((c) => c.id === id)?.autoDiscountPercent ?? 0;
-    const cents = Math.round((baseBalanceCents * percent) / 100);
-    if (cents > (coupon ? 0 : extraDiscountCents)) setDiscount(cents, `Cliente ${percent}%`);
-  };
-  const readCard = () => {
-    const raw = cardCode.trim().toUpperCase();
-    const digits = raw.replace(/\D/g, '');
-    if (!raw) return;
-    const match = customers.find(
-      (c) =>
-        buildLoyaltyCardCode(c.id).toUpperCase() === raw ||
-        c.id.toUpperCase() === raw ||
-        (digits.length >= 7 && c.phone.replace(/\D/g, '').endsWith(digits.slice(-8))),
-    );
-    if (!match) {
-      setCardError('No encontré un cliente con esa tarjeta o teléfono.');
-      return;
-    }
-    setCardCode('');
-    chooseCustomer(match.id);
+    applyCustomerDiscount(percent, coupon ? 0 : extraDiscountCents);
   };
 
   const title = `${ORDER_CHANNEL_LABELS[order.channel]}${order.tableNumber ? ` ${order.tableNumber}` : ''}`;
@@ -422,7 +411,8 @@ export function CheckoutPanel({
           discountReason: discountLabel || null,
           couponCode: coupon?.code,
           couponLineId: coupon?.lineId,
-          customerId: customerId || null,
+          // Vacío = se quitó a propósito: no usar el del pedido
+          customerId: customerId || (chosenId === null ? null : ''),
           managerPin: needsPin ? pin.trim() : undefined,
         });
       }}
@@ -767,6 +757,24 @@ export function CheckoutPanel({
           </>
         )}
 
+        <div className="space-y-2">
+          <MemberCard
+            branchId={order.branchId}
+            customers={customer ? [customer, ...customers] : customers}
+            linked={{ customerId }}
+            onChange={(c) => {
+              setCard(c);
+              chooseCustomer(c?.id ?? '', c?.autoDiscountPercent ?? 0);
+            }}
+          />
+          {customerPercent > 0 &&
+            Math.round((baseBalanceCents * customerPercent) / 100) > extraDiscountCents && (
+              <Chip active={false} onClick={() => applyCustomerDiscount(customerPercent, 0)}>
+                Aplicar su {customerPercent}% de descuento
+              </Chip>
+            )}
+        </div>
+
         <fieldset>
           <legend className="mb-2 text-sm font-semibold text-[#162A32]">Cupón</legend>
           <CouponBox
@@ -865,13 +873,18 @@ export function CheckoutPanel({
           </Option>
 
           <Option
-            title="Cliente y puntos"
+            title="Elegir cliente de la lista"
             value={customer ? `${customer.name}${points > 0 ? ` · +${points} pts` : ''}` : null}
           >
             <select
               aria-label="Cliente"
               value={customerId}
-              onChange={(e) => chooseCustomer(e.target.value)}
+              onChange={(e) => 
+                chooseCustomer(
+                  e.target.value,
+                  customers.find((c) => c.id === e.target.value)?.autoDiscountPercent ?? 0,
+                )
+              }
               className={INPUT}
             >
               <option value="">Sin cliente</option>
@@ -882,27 +895,6 @@ export function CheckoutPanel({
                 </option>
               ))}
             </select>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                aria-label="Tarjeta Mi Club o teléfono"
-                placeholder="Escanea la tarjeta o escribe el teléfono"
-                value={cardCode}
-                onChange={(e) => setCardCode(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') readCard();
-                }}
-                className={INPUT}
-              />
-              <button
-                type="button"
-                onClick={readCard}
-                className="min-h-[44px] rounded-lg border border-[#103D40] px-4 text-sm font-semibold text-[#103D40]"
-              >
-                Buscar
-              </button>
-            </div>
-            {cardError && <p className="text-sm text-[#9B1C1C]">{cardError}</p>}
           </Option>
 
           {balanceCents > 0 && (

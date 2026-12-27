@@ -27,6 +27,7 @@ import {
   formatMxn,
   isOrderSettled,
   isRemovableOrder,
+  linkedCustomer,
   orderStage,
   type OrderLineItem,
   type PersistedOrder,
@@ -104,6 +105,7 @@ export function OrderDetail({
   const canAdd = !canceled && !settled && stage !== 'enviado' && stage !== 'entregado';
   const lines = order.items.filter((i) => i.elaborationStatus !== 'cancelado');
   const open = !canceled && !settled;
+  const member = linkedCustomer(desk.customers, order.customer);
   const paid = desk.payments.filter((p) => p.orderId === order.id);
   const plan = open ? (order.paymentPlan ?? []) : [];
   const planChange = plan.reduce((sum, p) => sum + p.amountCents, 0) - balanceCents;
@@ -240,6 +242,10 @@ export function OrderDetail({
         <Facts
           rows={[
             order.customer && ['Cliente', order.customer.name],
+            member !== undefined && [
+              'Puntos',
+              `${member.name} · ${member.pointsBalance}`,
+            ],
             Boolean(order.customer?.phone) && ['Teléfono', order.customer!.phone!],
             Boolean(order.customer?.address) && ['Dirección', order.customer!.address!],
             order.channel === 'domicilio' && [

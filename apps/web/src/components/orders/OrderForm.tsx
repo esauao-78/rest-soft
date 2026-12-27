@@ -11,6 +11,7 @@ import {
 import type { OrderDeliveryDraft } from '@/lib/api-client';
 import { matchesText, parseMoney } from '@/lib/suite';
 import { BUTTON, Field, INPUT, MoneyInput, Notice, requireMoney } from '@/components/suite/kit';
+import { MemberCard } from '@/components/crm/MemberCard';
 import { lastDigits, type OrderDesk } from './desk';
 
 export interface OrderFormValue {
@@ -47,6 +48,7 @@ export function OrderForm({
   const [search, setSearch] = useState('');
   const [name, setName] = useState(order?.customer?.name ?? '');
   const [phone, setPhone] = useState(order?.customer?.phone ?? '');
+  const [customerId, setCustomerId] = useState(order?.customer?.customerId);
   const [address, setAddress] = useState(partsOf(order?.customer));
   const [driverId, setDriverId] = useState(order?.delivery?.driverId ?? '');
   const [minutes, setMinutes] = useState(String(order?.delivery?.estimatedMinutes ?? ''));
@@ -70,13 +72,21 @@ export function OrderForm({
     }
     for (const c of desk.customers) {
       const key = lastDigits(c.phone) || c.name.toLowerCase();
-      byKey.set(key, { ...byKey.get(key), name: c.name, phone: c.phone });
+      byKey.set(key, { ...byKey.get(key), name: c.name, phone: c.phone, customerId: c.id });
     }
     return [...byKey.values()];
   }, [orders, desk.customers]);
   const matches = search.trim()
     ? known.filter((c) => matchesText(search, c.name, c.phone)).slice(0, 6)
     : [];
+
+  const choose = (c: OrderCustomerInfo) => {
+    setName(c.name);
+    setPhone(c.phone ?? '');
+    setCustomerId(c.customerId);
+    if (c.address) setAddress(partsOf(c));
+    setSearch('');
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -88,6 +98,7 @@ export function OrderForm({
           ? {
               name: name.trim(),
               phone: phone.trim() || undefined,
+              customerId,
               ...(isDelivery ? { addressParts: address } : {}),
             }
           : null,
@@ -133,6 +144,20 @@ export function OrderForm({
           <X className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
+      <MemberCard
+        branchId={desk.branchId}
+        customers={desk.customers}
+        linked={{ customerId, phone }}
+        onChange={(c) => {
+          if (!c) return setCustomerId(undefined);
+          choose({
+            ...known.find((k) => k.customerId === c.id),
+            name: c.name,
+            phone: c.phone,
+            customerId: c.id,
+          });
+        }}
+      />
       {known.length > 0 && (
         <div>
           <Field label="Buscar cliente">
@@ -151,12 +176,7 @@ export function OrderForm({
                 <li key={`${c.name}|${c.phone}`}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setName(c.name);
-                      setPhone(c.phone ?? '');
-                      if (c.address) setAddress(partsOf(c));
-                      setSearch('');
-                    }}
+                    onClick={() => choose(c)}
                     className="min-h-[44px] w-full px-3 py-2 text-left text-sm hover:bg-[#F6F7F9]"
                   >
                     <span className="font-semibold">{c.name}</span> {c.phone}
