@@ -10,7 +10,6 @@ import {
   Copy,
   Gift,
   QrCode,
-  Receipt,
   RefreshCw,
   Search,
   ShoppingBag,
@@ -26,11 +25,15 @@ import {
   formatMxn,
   type CatalogProduct,
   type CustomerGroup,
+  type DemoCoupon,
+  type DemoPromotion,
   type LoyaltyProgramConfig,
   type PersistedOrder,
   type StorefrontConfig,
 } from '@mesa-norte/contracts';
 import { apiClient, getStoredBranchId, getStoredToken } from '@/lib/api-client';
+import { BirthdayField } from '@/components/crm/BirthdayField';
+import { describeCoupon, describeCouponRules } from '@/lib/coupons';
 import { PwaInstallShareBar } from '@/components/club/PwaInstallShareBar';
 import {
   ProductExtrasModal,
@@ -71,17 +74,12 @@ export default function MiClubAppPage() {
   const [activeTab, setActiveTab] = useState<ClubTab>('tarjeta');
   const [config, setConfig] = useState<StorefrontConfig | null>(null);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
-  const [coupons, setCoupons] = useState<
-    Array<{ code: string; label: string; type: 'descuento_porcentaje' | 'descuento_fijo'; value: number }>
-  >([]);
-  const [promotions, setPromotions] = useState<
-    Array<{ id: string; label: string; description: string; type: 'descuento_porcentaje' | 'descuento_fijo'; value: number }>
-  >([]);
+  const [coupons, setCoupons] = useState<DemoCoupon[]>([]);
+  const [promotions, setPromotions] = useState<DemoPromotion[]>([]);
   const [loyaltyConfig, setLoyaltyConfig] = useState<LoyaltyProgramConfig | null>(null);
   const [member, setMember] = useState<ClubMember | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [lastOrder, setLastOrder] = useState<PersistedOrder | null>(null);
-  const [demoHintPhone, setDemoHintPhone] = useState('669-100-2030');
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -93,14 +91,15 @@ export default function MiClubAppPage() {
   const [phoneInput, setPhoneInput] = useState('');
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regBirthday, setRegBirthday] = useState('');
 
   // Pedido rápido en pestaña Pedir
   const [search, setSearch] = useState('');
   const [cartLines, setCartLines] = useState<ClubCartLine[]>([]);
   const [extrasModalProduct, setExtrasModalProduct] = useState<CatalogProduct | null>(null);
   const [fulfillment, setFulfillment] = useState<'domicilio' | 'recoleccion'>('recoleccion');
-  const [zipCode, setZipCode] = useState('82000');
-  const [address, setAddress] = useState('Av. Olas Altas 120');
+  const [zipCode, setZipCode] = useState('');
+  const [address, setAddress] = useState('');
 
   const loadClub = useCallback(async (phone?: string, targetSlug?: string) => {
     const activeSlug = targetSlug ?? slug;
@@ -115,7 +114,6 @@ export default function MiClubAppPage() {
       setLoyaltyConfig(res.loyaltyConfig);
       setMember(res.member);
       setLastOrder(res.lastOrder);
-      setDemoHintPhone(res.demoHintPhone);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cargar Mi Club.');
     } finally {
@@ -182,7 +180,6 @@ export default function MiClubAppPage() {
         setLoyaltyConfig(res.loyaltyConfig);
         setMember(res.member);
         setLastOrder(res.lastOrder);
-        setDemoHintPhone(res.demoHintPhone);
       } catch (err) {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'No se pudo cargar Mi Club.');
@@ -232,6 +229,7 @@ export default function MiClubAppPage() {
         name: regName.trim(),
         phone: phoneInput.trim(),
         email: regEmail.trim() || undefined,
+        birthday: regBirthday || undefined,
       });
       if (res.member) {
         if (typeof window !== 'undefined') {
@@ -487,7 +485,7 @@ export default function MiClubAppPage() {
                         required
                         value={phoneInput}
                         onChange={(e) => setPhoneInput(e.target.value)}
-                        placeholder={`Tu teléfono / WhatsApp (ej. ${demoHintPhone})`}
+                        placeholder="Tu teléfono / WhatsApp"
                         className="h-11 w-full rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-sm"
                       />
                       <button
@@ -496,16 +494,6 @@ export default function MiClubAppPage() {
                         className="h-11 w-full rounded-xl bg-[#103D40] text-sm font-bold text-white"
                       >
                         Ver mi QR y mis puntos
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPhoneInput(demoHintPhone);
-                          void loadClub(demoHintPhone);
-                        }}
-                        className="w-full text-center text-xs font-bold text-[#BD400D] hover:underline"
-                      >
-                        Probar con socia demo ({demoHintPhone})
                       </button>
                     </form>
                   ) : (
@@ -533,6 +521,7 @@ export default function MiClubAppPage() {
                         placeholder="Tu correo (opcional)"
                         className="h-11 w-full rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-sm"
                       />
+                      <BirthdayField value={regBirthday} onChange={setRegBirthday} />
                       <button
                         type="submit"
                         disabled={busy}
@@ -706,7 +695,15 @@ export default function MiClubAppPage() {
                 >
                   <div>
                     <div className="font-mono text-sm font-black text-[#103D40]">{c.code}</div>
-                    <div className="text-[#48606A]">{c.label}</div>
+                    <div className="font-semibold">{c.label}</div>
+                    <div className="text-[#48606A]">
+                      {c.description || describeCoupon(c, products, [])}
+                    </div>
+                    {describeCouponRules({ ...c, requiresManager: false }).map((rule) => (
+                      <div key={rule} className="text-[#48606A]">
+                        {rule}
+                      </div>
+                    ))}
                   </div>
                   <button
                     type="button"
@@ -947,16 +944,6 @@ export default function MiClubAppPage() {
                 <span className="flex items-center gap-2.5">
                   <CalendarClock className="h-5 w-5 text-[#103D40]" aria-hidden="true" />
                   Reservar mesa
-                </span>
-                <span className="text-xs text-[#BD400D]">Abrir →</span>
-              </Link>
-              <Link
-                href="/facturar"
-                className="flex items-center justify-between rounded-2xl border border-[#DFE5E8] bg-white p-4 text-sm font-bold"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Receipt className="h-5 w-5 text-[#103D40]" aria-hidden="true" />
-                  Autofacturación CFDI 4.0
                 </span>
                 <span className="text-xs text-[#BD400D]">Abrir →</span>
               </Link>

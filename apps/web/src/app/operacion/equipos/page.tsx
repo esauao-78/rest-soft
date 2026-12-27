@@ -40,10 +40,10 @@ export default function EquiposMantenimientoPage() {
   // Nueva orden
   const [ordEqId, setOrdEqId] = useState('');
   const [ordTitle, setOrdTitle] = useState('');
-  const [ordExtCostMxn, setOrdExtCostMxn] = useState('700');
-  const [ordPartDesc, setOrdPartDesc] = useState('Refacción estándar');
-  const [ordPartQty, setOrdPartQty] = useState('2');
-  const [ordPartPriceMxn, setOrdPartPriceMxn] = useState('150');
+  const [ordExtCostMxn, setOrdExtCostMxn] = useState('');
+  const [ordPartDesc, setOrdPartDesc] = useState('');
+  const [ordPartQty, setOrdPartQty] = useState('');
+  const [ordPartPriceMxn, setOrdPartPriceMxn] = useState('');
 
   // Nuevo plan
   const [planEqId, setPlanEqId] = useState('');

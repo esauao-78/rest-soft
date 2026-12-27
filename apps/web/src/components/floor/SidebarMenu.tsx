@@ -128,7 +128,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
       { href: '/administracion/finanzas?ver=otras', label: 'Otras transacciones', views: ['finanzas'] },
       { href: '/administracion/finanzas?ver=reportes', label: 'Reportes', views: ['finanzas'] },
       { href: '/administracion/contabilidad', label: 'Contabilidad', views: ['finanzas'] },
-      { href: '/administracion/pagos-cfdi', label: 'Pagos y facturas', views: ['pagos_cfdi'] },
+      { href: '/administracion/pagos-cfdi', label: 'Pagos y facturación', views: ['pagos_cfdi'] },
     ],
   },
   {

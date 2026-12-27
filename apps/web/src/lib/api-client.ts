@@ -1,4 +1,8 @@
 import type {
+  CouponCheck,
+  CouponInput,
+  DemoCoupon,
+  DemoPromotion,
   DeliveryDriverOption,
   OrderStage,
   PlannedPayment,
@@ -26,14 +30,12 @@ import type {
   AttendanceEventKind,
   AttendanceOverviewResponse,
   AuditLogEntry,
-  BackupSnapshotRecord,
   BankAccountRecord,
   BankMovementRecord,
   BankCandidateMatchResult,
   BankImportBatchSummary,
   BankReconciliationOverviewResponse,
   BankStatementLine,
-  BranchContingencyPolicy,
   TaxObligationsOverviewResponse,
   TaxRuleConfig,
   TaxWorkpaperRecord,
@@ -58,9 +60,7 @@ import type {
   CustomerGroup,
   CustomerRecord,
   DeliveryAssignmentRecord,
-  DeploymentReleaseState,
   DiningTable,
-  EndToEndShiftValidationResult,
   EmployeeDailyAttendanceSummary,
   EquipmentAsset,
   EquipmentCategory,
@@ -140,7 +140,6 @@ import type {
   PortalDashboardResponse,
   PortalDeviceKind,
   PortalSensitiveProfile,
-  IncidentSeverity,
   IncomeStatementSummary,
   InventoryBaseUnit,
   InventoryIngredient,
@@ -155,16 +154,8 @@ import type {
   KdsTicketStatus,
   KitchenTicket,
   LlmProviderKind,
-  LoadBenchmarkResult,
   LoyaltyLedgerType,
   LoyaltyPointEntry,
-  OpsStatusOverview,
-  PilotIncidentRecord,
-  PilotOverviewResponse,
-  PilotRestaurantRecord,
-  PilotStage,
-  ResilienceSimulationResult,
-  RestoreDrillResult,
   LoyaltyProgramConfig,
   LoyaltyReward,
   MemberRecord,
@@ -181,15 +172,9 @@ import type {
   OrderRefundEntry,
   OrganizationSummary,
   OwnDriverRecord,
-  PaperWidthMm,
   PaymentMethod,
   PersistedOrder,
   PrepAreaConfig,
-  PrintAgentPairing,
-  PrintDestination,
-  PrintJobRecord,
-  PrinterConnectionMode,
-  PrinterDeviceConfig,
   ProductRecipe,
   PurchaseRecord,
   ReceivablePayableRecord,
@@ -251,6 +236,7 @@ import type {
   SaasSubscriptionRecord,
   SaasUsageSummary,
   TechnicalSheet,
+  BackupFile,
 } from '@mesa-norte/contracts';
 
 const API_BASE =
@@ -478,6 +464,29 @@ export const apiClient = {
       method: 'PUT',
       body: JSON.stringify({ floor }),
     });
+  },
+
+  saveBenefits(
+    branchId: string,
+    payload: { promotions?: DemoPromotion[]; coupons?: CouponInput[] },
+  ) {
+    return apiFetch<{ promotions: DemoPromotion[]; coupons: DemoCoupon[] }>(
+      `/branches/${encodeURIComponent(branchId)}/benefits`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    );
+  },
+
+  getOrderCoupons(
+    branchId: string,
+    orderId: string,
+    query: { customerId?: string; code?: string },
+  ) {
+    const qs = new URLSearchParams();
+    if (query.customerId) qs.set('customerId', query.customerId);
+    if (query.code) qs.set('code', query.code);
+    return apiFetch<{ coupons: CouponCheck[] }>(
+      `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/coupons?${qs}`,
+    );
   },
 
   listTeam() {
@@ -792,6 +801,8 @@ export const apiClient = {
       expectedVersion: number;
       discountCents: number;
       discountReason?: string | null;
+      couponCode?: string | null;
+      couponLineId?: string | null;
       customerId?: string | null;
       managerPin?: string;
     },
@@ -1133,6 +1144,8 @@ export const apiClient = {
       discountCents?: number;
       discountReason?: string | null;
       appliedBenefit?: AppliedBenefit | null;
+      couponCode?: string | null;
+      couponLineId?: string | null;
       customerId?: string | null;
       managerPin?: string;
     },
@@ -1187,108 +1200,6 @@ export const apiClient = {
   getOrderTicket(branchId: string, orderId: string) {
     return apiFetch<{ requestId: string; ticket: SaleTicketView }>(
       `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/ticket`,
-    );
-  },
-
-  getBranchPrinting(branchId: string) {
-    return apiFetch<{
-      requestId: string;
-      branchId: string;
-      pairings: PrintAgentPairing[];
-      printers: PrinterDeviceConfig[];
-      jobs: PrintJobRecord[];
-      policy: BranchContingencyPolicy;
-    }>(`/branches/${encodeURIComponent(branchId)}/printing`);
-  },
-
-  pairWindowsPrintAgent(branchId: string, deviceName: string) {
-    return apiFetch<{
-      requestId: string;
-      pairing: PrintAgentPairing;
-      pairingSecretOnce: string;
-    }>(`/branches/${encodeURIComponent(branchId)}/printing/pair`, {
-      method: 'POST',
-      body: JSON.stringify({ deviceName }),
-    });
-  },
-
-  upsertPrinter(
-    branchId: string,
-    payload: {
-      id?: string;
-      name: string;
-      destination: PrintDestination;
-      paperWidthMm: PaperWidthMm;
-      copies: number;
-      physicalModel: string;
-      connectionMode: PrinterConnectionMode;
-      portOrQueue: string;
-      allowed?: boolean;
-      connected?: boolean;
-      hardwareVerified?: boolean;
-      verifiedNotes?: string;
-    },
-  ) {
-    return apiFetch<{ requestId: string; printer: PrinterDeviceConfig }>(
-      `/branches/${encodeURIComponent(branchId)}/printing/printers`,
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-    );
-  },
-
-  enqueuePrintJob(
-    branchId: string,
-    payload: {
-      printerId: string;
-      documentTitle: string;
-      orderFolio?: string;
-      lines: Array<{ label: string; right?: string; note?: string }>;
-      footerLines?: string[];
-      simulateNoConfirmation?: boolean;
-    },
-  ) {
-    return apiFetch<{ requestId: string; job: PrintJobRecord }>(
-      `/branches/${encodeURIComponent(branchId)}/printing/jobs`,
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-    );
-  },
-
-  reprintJob(branchId: string, jobId: string) {
-    return apiFetch<{ requestId: string; job: PrintJobRecord }>(
-      `/branches/${encodeURIComponent(branchId)}/printing/jobs/${encodeURIComponent(jobId)}/reprint`,
-      { method: 'POST' },
-    );
-  },
-
-  resolvePrintJob(branchId: string, jobId: string, mode: 'retry' | 'confirm_printed') {
-    return apiFetch<{ requestId: string; job: PrintJobRecord }>(
-      `/branches/${encodeURIComponent(branchId)}/printing/jobs/${encodeURIComponent(jobId)}/resolve`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ mode }),
-      },
-    );
-  },
-
-  updateContingencyPolicy(
-    branchId: string,
-    payload: {
-      authorizedCashDeviceId: string;
-      authorizedCashDeviceLabel: string;
-      allowOnlyCashWhenOffline?: boolean;
-    },
-  ) {
-    return apiFetch<{ requestId: string; policy: BranchContingencyPolicy }>(
-      `/branches/${encodeURIComponent(branchId)}/contingency-policy`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      },
     );
   },
 
@@ -1734,6 +1645,8 @@ export const apiClient = {
       group?: CustomerGroup;
       preferences?: string;
       autoDiscountPercent?: number;
+      /** MM-DD; null lo borra */
+      birthday?: string | null;
       creditLimitCents?: number;
       consentEmail?: boolean;
       consentWhatsapp?: boolean;
@@ -1882,19 +1795,8 @@ export const apiClient = {
       config: StorefrontConfig;
       categories: CatalogCategory[];
       products: CatalogProduct[];
-      coupons: Array<{
-        code: string;
-        label: string;
-        type: 'descuento_porcentaje' | 'descuento_fijo';
-        value: number;
-      }>;
-      promotions: Array<{
-        id: string;
-        label: string;
-        description: string;
-        type: 'descuento_porcentaje' | 'descuento_fijo';
-        value: number;
-      }>;
+      coupons: DemoCoupon[];
+      promotions: DemoPromotion[];
       loyaltyConfig: LoyaltyProgramConfig;
       member: {
         id: string;
@@ -1908,13 +1810,12 @@ export const apiClient = {
         loyaltyCardCode: string;
       } | null;
       lastOrder: PersistedOrder | null;
-      demoHintPhone: string;
     }>(`/public/club/${encodeURIComponent(slug)}${suffix}`);
   },
 
   registerPublicClubMember(
     slug: string,
-    payload: { name: string; phone: string; email?: string },
+    payload: { name: string; phone: string; email?: string; birthday?: string },
   ) {
     return apiFetch<{
       requestId: string;
@@ -3401,120 +3302,23 @@ export const apiClient = {
     );
   },
 
-  // ===== FASE 15 · SEGURIDAD, DESPLIEGUE DE PRUEBA Y RECUPERACIÓN =====
+  // ---------- Respaldos del servidor (dueño de la plataforma) ----------
 
-  getOpsOverview() {
-    return apiFetch<{ requestId: string } & OpsStatusOverview>('/ops/overview');
+  getBackups(platformToken: string) {
+    return apiFetch<{ backups: BackupFile[] }>('/platform/backups', {}, platformToken);
   },
 
-  createOpsBackup() {
-    return apiFetch<{ requestId: string; backup: BackupSnapshotRecord }>('/ops/backups/create', {
-      method: 'POST',
+  createBackup(platformToken: string) {
+    return apiFetch<{ backup: BackupFile }>('/platform/backups', { method: 'POST' }, platformToken);
+  },
+
+  async downloadBackup(platformToken: string, name: string): Promise<Blob> {
+    const res = await fetch(`${API_BASE}/platform/backups/${encodeURIComponent(name)}`, {
+      headers: { Authorization: `Bearer ${platformToken}` },
+      cache: 'no-store',
     });
-  },
-
-  runOpsRestoreDrill(backupId: string) {
-    return apiFetch<{ requestId: string; drill: RestoreDrillResult }>(
-      `/ops/backups/${encodeURIComponent(backupId)}/restore-drill`,
-      { method: 'POST' },
-    );
-  },
-
-  simulateOpsResilience() {
-    return apiFetch<{ requestId: string; simulation: ResilienceSimulationResult }>(
-      '/ops/resilience/simulate',
-      { method: 'POST' },
-    );
-  },
-
-  runOpsLoadBenchmark(payload?: {
-    companies?: number;
-    operatorsPerCompany?: number;
-    roundsPerOperator?: number;
-  }) {
-    return apiFetch<{ requestId: string; benchmark: LoadBenchmarkResult }>(
-      '/ops/benchmarks/load-test',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload ?? {}),
-      },
-    );
-  },
-
-  rollbackOpsDeployment(reason: string) {
-    return apiFetch<{ requestId: string; deployment: DeploymentReleaseState }>(
-      '/ops/deployments/rollback',
-      {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      },
-    );
-  },
-
-  // ===== FASE 16 · PILOTO MAZATLÁN Y SALIDA COMERCIAL =====
-
-  getPilotOverview() {
-    return apiFetch<{ requestId: string } & PilotOverviewResponse>('/pilot/overview');
-  },
-
-  addPilotRestaurant(payload: {
-    name: string;
-    concept: string;
-    contactName: string;
-    contactPhone: string;
-    branchesCount?: number;
-    supportOwner?: string;
-  }) {
-    return apiFetch<{ requestId: string; restaurant: PilotRestaurantRecord }>(
-      '/pilot/restaurants',
-      { method: 'POST', body: JSON.stringify(payload) },
-    );
-  },
-
-  updatePilotRestaurant(
-    pilotId: string,
-    payload: {
-      stage?: PilotStage;
-      menuImported?: boolean;
-      staffTrained?: boolean;
-      contingencyReady?: boolean;
-      rehearsalPassed?: boolean;
-      authorizeActivation?: boolean;
-      authorizedByName?: string;
-    },
-  ) {
-    return apiFetch<{ requestId: string; restaurant: PilotRestaurantRecord }>(
-      `/pilot/restaurants/${encodeURIComponent(pilotId)}/stage`,
-      { method: 'PATCH', body: JSON.stringify(payload) },
-    );
-  },
-
-  createPilotIncident(payload: {
-    pilotRestaurantId: string;
-    severity: IncidentSeverity;
-    category: string;
-    title: string;
-    description: string;
-    ownerName: string;
-  }) {
-    return apiFetch<{ requestId: string; incident: PilotIncidentRecord }>('/pilot/incidents', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-
-  resolvePilotIncident(incidentId: string, resolutionNote: string) {
-    return apiFetch<{ requestId: string; incident: PilotIncidentRecord }>(
-      `/pilot/incidents/${encodeURIComponent(incidentId)}/resolve`,
-      { method: 'PATCH', body: JSON.stringify({ resolutionNote }) },
-    );
-  },
-
-  runPilotEndToEndShiftCheck() {
-    return apiFetch<{ requestId: string; validation: EndToEndShiftValidationResult }>(
-      '/pilot/e2e-shift-check',
-      { method: 'POST' },
-    );
+    if (!res.ok) throw new Error('No se pudo descargar el respaldo. Vuelve a entrar a la plataforma.');
+    return res.blob();
   },
 
   // ---------- Fase 22 · Portal del Empleado PWA ----------
@@ -3566,6 +3370,13 @@ export const apiClient = {
       headers: { 'x-portal-token': portalToken },
       body: JSON.stringify({ channel }),
     });
+  },
+
+  issueHrStepUpCode(branchId: string, challengeId: string) {
+    return apiFetch<{ code: string; employeeName: string; expiresAt: string }>(
+      `/branches/${encodeURIComponent(branchId)}/hr/portal/step-up/${encodeURIComponent(challengeId)}/code`,
+      { method: 'POST' },
+    );
   },
 
   portalVerifyStepUp(portalToken: string, challengeId: string, code: string) {

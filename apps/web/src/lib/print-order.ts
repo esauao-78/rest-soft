@@ -7,8 +7,11 @@ import {
   calculatePersistedOrderTotalCents,
   formatMxn,
   isOrderSettled,
+  type KdsTicket,
   type PersistedOrder,
+  type SaleTicketView,
 } from '@mesa-norte/contracts';
+import { getPrintSettings } from './print-settings';
 
 export const esc = (text: string) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`).replace(/&#38;/g, '&amp;');
@@ -19,10 +22,10 @@ const row = (left: string, right: string, cls = '') =>
 const line = (label: string, value: string | null | undefined) =>
   value ? `<p>${label}: <b>${esc(value)}</b></p>` : '';
 
-const STYLE = `
-  @page { size: 80mm auto; margin: 3mm }
+const receiptStyle = (widthMm: number) => `
+  @page { size: ${widthMm}mm auto; margin: 3mm }
   * { box-sizing: border-box; margin: 0 }
-  body { width: 72mm; font: 13px/1.35 Arial, sans-serif; color: #000 }
+  body { width: ${widthMm - 8}mm; font: 13px/1.35 Arial, sans-serif; color: #000 }
   h1 { font-size: 20px; text-align: center } h2 { font-size: 15px; text-align: center }
   hr { border: 0; border-top: 1px dashed #000; margin: 6px 0 }
   .r { display: flex; justify-content: space-between; gap: 8px } .t { font-size: 17px; font-weight: 700 }
@@ -73,8 +76,56 @@ export function billHtml(order: PersistedOrder, businessName: string): string {
     <hr><p class="c">${settled ? 'Pagado' : 'Por cobrar'} · No es comprobante fiscal</p>`;
 }
 
-/** Imprime con el diálogo del navegador sin salir de la pantalla; por omisión, en papel de 80 mm */
-export function printHtml(body: string, style = STYLE, title = ''): void {
+/** Ticket de una venta con lo pagado, el cambio y la propina */
+export function ticketHtml(ticket: SaleTicketView): string {
+  return `<h2>${esc(ticket.organizationName)}</h2><p class="c">${esc(ticket.branchName)}</p>
+    <h1>${esc(ticket.folio)}</h1>
+    <p class="c">${esc(ticket.channelLabel)}${ticket.tableNumber ? ` ${ticket.tableNumber}` : ''} · ${moment(ticket.generatedAt)}</p>
+    <p class="c">Atendió ${esc(ticket.waiterName)}</p><hr>
+    ${ticket.items.map((i) => row(`${i.quantity} ${i.name}`, formatMxn(i.lineTotalCents))).join('')}<hr>
+    ${ticket.discountCents + ticket.deliveryFeeCents > 0 ? row('Subtotal', formatMxn(ticket.subtotalCents)) : ''}
+    ${ticket.discountCents > 0 ? row('Descuento', `-${formatMxn(ticket.discountCents)}`) : ''}
+    ${ticket.deliveryFeeCents > 0 ? row('Envío', formatMxn(ticket.deliveryFeeCents)) : ''}
+    ${row('Total', formatMxn(ticket.netSalesTotalCents), 't')}
+    ${ticket.payments
+      .map((p) =>
+        row(
+          PAYMENT_METHOD_LABELS[p.method],
+          formatMxn(p.method === 'efectivo' && p.tenderedCents > 0 ? p.tenderedCents : p.amountAppliedCents),
+        ),
+      )
+      .join('')}
+    ${ticket.tipsTotalCents > 0 ? row('Propina', formatMxn(ticket.tipsTotalCents)) : ''}
+    ${ticket.changeTotalCents > 0 ? row('Cambio', formatMxn(ticket.changeTotalCents)) : ''}
+    ${ticket.refundedCents > 0 ? row('Reembolsado', `-${formatMxn(ticket.refundedCents)}`) : ''}
+    ${ticket.balanceDueCents > 0 ? row('Por cobrar', formatMxn(ticket.balanceDueCents), 't') : ''}
+    <hr><p class="c">¡Gracias por tu visita!</p><p class="c">No es comprobante fiscal</p>`;
+}
+
+/** Comanda de una estación: solo lo que se prepara ahí */
+export function stationHtml(ticket: KdsTicket): string {
+  return `<h1>${ticket.tableNumber ? `Mesa ${ticket.tableNumber}` : ORDER_CHANNEL_LABELS[ticket.channel]}</h1>
+    <h2>${esc(ticket.stationName)}</h2>
+    <p class="c">${esc(ticket.orderFolio)} · Ronda ${ticket.roundNumber} · ${moment(ticket.createdAt)}</p>
+    ${line('Pidió', ticket.createdBy)}<hr>${ticket.items
+      .map(
+        (i) =>
+          `<p class="i">${i.quantity} ${esc(i.name)}</p>${i.note ? `<p class="n">${esc(i.note)}</p>` : ''}`,
+      )
+      .join('')}`;
+}
+
+/** Imprime en la impresora de tickets con el ancho y las copias de este equipo */
+export function printReceipt(body: string): void {
+  const { widthMm, copies } = getPrintSettings();
+  printHtml(
+    Array.from({ length: copies }, () => `<section>${body}</section>`).join(''),
+    `${receiptStyle(widthMm)} section + section { break-before: page }`,
+  );
+}
+
+/** Imprime con el diálogo del navegador sin salir de la pantalla */
+export function printHtml(body: string, style: string, title = ''): void {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
@@ -89,9 +140,10 @@ export function printHtml(body: string, style = STYLE, title = ''): void {
   document.body.appendChild(frame);
 }
 
-export const printKitchen = (order: PersistedOrder) => printHtml(kitchenHtml(order));
+export const printKitchen = (order: PersistedOrder) => printReceipt(kitchenHtml(order));
 export const printBill = (order: PersistedOrder, businessName: string) =>
-  printHtml(billHtml(order, businessName));
+  printReceipt(billHtml(order, businessName));
+export const printTicket = (ticket: SaleTicketView) => printReceipt(ticketHtml(ticket));
 /** La impresora abre el cajón al imprimir si así está configurada */
 export const printDrawerSlip = (registerName: string) =>
-  printHtml(`<p class="c">Cajón abierto · ${esc(registerName)}<br>${moment(new Date())}</p>`);
+  printReceipt(`<p class="c">Cajón abierto · ${esc(registerName)}<br>${moment(new Date())}</p>`);

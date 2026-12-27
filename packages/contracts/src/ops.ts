@@ -155,3 +155,10 @@ export function scrubPii(input: string): string {
     .replace(RFC_RE, '[REDACTED_RFC]')
     .replace(PHONE_RE, '[REDACTED_PHONE]');
 }
+
+/** Copia completa de los datos guardada en el servidor */
+export interface BackupFile {
+  name: string;
+  sizeBytes: number;
+  createdAt: string;
+}

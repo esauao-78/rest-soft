@@ -26,7 +26,7 @@ export default function PlanesLandingPage() {
   const [loading, setLoading] = useState(true);
 
   const [restaurantName, setRestaurantName] = useState('');
-  const [city, setCity] = useState('Mazatlán, Sin.');
+  const [city, setCity] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [selectedPlan, setSelectedPlan] = useState<SaasPlanCode>('profesional');

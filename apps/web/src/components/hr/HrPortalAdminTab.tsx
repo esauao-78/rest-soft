@@ -29,6 +29,8 @@ export function HrPortalAdminTab({ branchId, employees, onNotice, onError }: Pro
   const [crsTitle, setCrsTitle] = useState('');
   const [crsCategory, setCrsCategory] = useState('Higiene y Servicio');
 
+  const [issued, setIssued] = useState<{ employeeName: string; code: string } | null>(null);
+
   const refresh = useCallback(async () => {
     try {
       const res = await apiClient.getHrPortalAdminOverview(branchId);
@@ -78,6 +80,40 @@ export function HrPortalAdminTab({ branchId, employees, onNotice, onError }: Pro
           Abrir Portal del Empleado ↗
         </Link>
       </div>
+
+      {(issued || (overview.pendingStepUps?.length ?? 0) > 0) && (
+        <section className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+          <h3 className="font-bold">Códigos por entregar</h3>
+          <p>Entrega el código en persona. Sirve 15 minutos para ver recibos y datos bancarios.</p>
+          {issued && (
+            <p role="status" className="rounded-lg bg-white p-3">
+              {issued.employeeName}: <strong className="font-mono text-xl">{issued.code}</strong>
+            </p>
+          )}
+          {overview.pendingStepUps?.map((p) => (
+            <div key={p.id} className="flex items-center justify-between gap-3">
+              <span>{p.employeeName}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    setIssued(await apiClient.issueHrStepUpCode(branchId, p.id));
+                  } catch (err) {
+                    onError(err instanceof Error ? err.message : 'No se pudo crear el código.');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="min-h-[44px] rounded-xl bg-[#103D40] px-4 text-sm font-bold text-white"
+              >
+                Ver código
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Publicar comunicado */}

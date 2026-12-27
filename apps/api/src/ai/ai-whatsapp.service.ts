@@ -27,6 +27,7 @@ import { FinanceService } from '../finance/finance.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { OrdersService } from '../orders/orders.service';
 import { encryptValue } from '../common/data-cipher';
+import { testShortcutsAllowed } from '../common/runtime-env';
 import { metaTokenKey } from '../notifications/whatsapp-sender.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { onlineProducts } from '../commerce/online-products';
@@ -220,6 +221,15 @@ export class AiWhatsappService {
     const evo = this.getEvolutionCredentials();
     const qr = cfg.qrSession;
 
+    // Una conexión de ejemplo no debe verse como WhatsApp conectado en un negocio real
+    if (qr?.mode === 'sandbox' && qr.status !== 'disconnected' && !testShortcutsAllowed()) {
+      qr.status = 'disconnected';
+      qr.qrPayload = null;
+      qr.pairingCode = null;
+      qr.connectedPhone = null;
+      qr.connectedDeviceLabel = null;
+      qr.connectedAt = null;
+    }
     // Si Evolution API está activa y esperando escaneo, consultamos el estado real
     if (evo && qr && qr.mode === 'evolution_live' && qr.status === 'qr_ready') {
       try {
@@ -1258,7 +1268,12 @@ export class AiWhatsappService {
       }
     }
 
-    // Modo sandbox cuando EVOLUTION_API_URL no está configurada todavía
+    if (!testShortcutsAllowed()) {
+      throw new BadRequestException(
+        'La conexión por QR no está disponible: falta configurar Evolution API (EVOLUTION_API_URL y EVOLUTION_API_KEY) en el servidor.',
+      );
+    }
+    // En pruebas se dibuja un QR de ejemplo
     const randomToken = crypto.randomBytes(24).toString('base64url');
     const codeRaw = crypto.randomBytes(4).toString('hex').toUpperCase();
 

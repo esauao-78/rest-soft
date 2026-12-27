@@ -18,6 +18,7 @@ import {
   calculatePersistedOrderSubtotalCents,
   calculatePersistedOrderTotalCents,
   type AppliedBenefit,
+  type CouponCheck,
   type CashMovement,
   type CashMovementType,
   type CashPostCloseAdjustment,
@@ -38,6 +39,7 @@ import { addBankMovement, findActiveAccount, localDate } from '../finance/bank-l
 import { expenseCategories } from '../finance/operation-entries';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { consumeOrderStock } from '../inventory/order-stock';
+import { checkCoupon, customerCoupons } from './coupons';
 
 export interface OpenCashSessionInput {
   registerId: string;
@@ -76,6 +78,10 @@ export interface PayOrderInput {
   /** Motivo elegido al dar el descuento */
   discountReason?: string | null;
   appliedBenefit?: AppliedBenefit | null;
+  /** Cupón o premio; su descuento lo calcula el servidor y sustituye al de la cuenta */
+  couponCode?: string | null;
+  /** Platillo que se regala cuando hay varios posibles */
+  couponLineId?: string | null;
   /** Cliente opcional para acumular puntos automáticamente al cobrar */
   customerId?: string | null;
   /** Saldo que el cajero tenía en pantalla; si cambió, no se cobra */
@@ -564,9 +570,23 @@ export class CashService {
             : {}),
           ...(input.appliedBenefit ? { appliedBenefit: input.appliedBenefit } : {}),
         };
+        const coupon = input.couponCode
+          ? this.requireCoupon(organizationId, branchId, order, input.couponCode, input)
+          : null;
+        if (coupon) {
+          priced.discountCents = coupon.discountCents;
+          priced.appliedBenefit = null;
+        }
         const discountCents = calculatePersistedOrderDiscountCents(priced);
         let discountAuthorizedBy: string | null = null;
-        if (
+        if (coupon) {
+          if (coupon.requiresManager) {
+            if (!authorizeDiscount) {
+              throw new ForbiddenException('Este cupón requiere autorización de gerencia.');
+            }
+            discountAuthorizedBy = authorizeDiscount();
+          }
+        } else if (
           Boolean(input.appliedBenefit) ||
           (discountCents > currentDiscountCents &&
             discountCents > this.policyDiscountCents(organizationId, branchId, order, input))
@@ -675,7 +695,16 @@ export class CashService {
 
         // Al cobrar, el descuento queda fijo en pesos para reportes, ticket y factura
         order.discountCents = discountCents;
-        if (discountCents === 0) order.discountReason = null;
+        if (coupon) {
+          order.coupon = {
+            code: coupon.code,
+            label: coupon.label,
+            customerId: input.customerId ?? null,
+            redeemedAt: now,
+          };
+        } else if (discountCents !== currentDiscountCents) order.coupon = null;
+        if (coupon) order.discountReason = `${coupon.label} (${coupon.code})`.slice(0, 90);
+        else if (discountCents === 0) order.discountReason = null;
         else if (input.discountReason !== undefined) {
           order.discountReason = input.discountReason?.trim().slice(0, 60) || null;
         }
@@ -834,6 +863,8 @@ export class CashService {
       discountCents: number;
       discountReason?: string | null;
       customerId?: string | null;
+      couponCode?: string | null;
+      couponLineId?: string | null;
     },
     actor: { userId: string; fullName: string },
     authorizeDiscount: () => string,
@@ -851,7 +882,10 @@ export class CashService {
     if (order.channel === 'mesa') {
       throw new BadRequestException('El descuento de una mesa se aplica en Mesas o al cobrar.');
     }
-    const requested = Number(input.discountCents);
+    const coupon = input.couponCode
+      ? this.requireCoupon(organizationId, branchId, order, input.couponCode, input)
+      : null;
+    const requested = coupon ? coupon.discountCents : Number(input.discountCents);
     if (!Number.isInteger(requested) || requested < 0) {
       throw new BadRequestException('El descuento no es válido.');
     }
@@ -864,7 +898,9 @@ export class CashService {
       throw new BadRequestException('El descuento es mayor al saldo pendiente.');
     }
     let authorizedBy = actor.fullName;
-    if (
+    if (coupon) {
+      if (coupon.requiresManager) authorizedBy = authorizeDiscount();
+    } else if (
       discountCents > calculatePersistedOrderDiscountCents(order) &&
       discountCents >
         this.policyDiscountCents(organizationId, branchId, order, {
@@ -877,8 +913,19 @@ export class CashService {
     }
     order.discountCents = discountCents;
     order.appliedBenefit = null;
-    order.discountReason =
-      discountCents > 0 ? input.discountReason?.trim().slice(0, 60) || null : null;
+    order.coupon = coupon
+      ? {
+          code: coupon.code,
+          label: coupon.label,
+          customerId: input.customerId ?? null,
+          redeemedAt: new Date().toISOString(),
+        }
+      : null;
+    order.discountReason = coupon
+      ? `${coupon.label} (${coupon.code})`.slice(0, 90)
+      : discountCents > 0
+        ? input.discountReason?.trim().slice(0, 60) || null
+        : null;
     // El total cambió: la forma de pago acordada ya no suma
     order.paymentPlan = undefined;
     order.version += 1;
@@ -894,6 +941,51 @@ export class CashService {
       reason: `Descuento de ${order.folio}: $${(discountCents / 100).toFixed(2)}${order.discountReason ? ` (${order.discountReason})` : ''}${authorizedBy !== actor.fullName ? ` · Autorizó: ${authorizedBy}` : ''}`,
     });
     return order;
+  }
+
+  /** Con código revisa ese cupón; sin código, los que le tocan al cliente */
+  orderCoupons(
+    organizationId: string,
+    branchId: string,
+    orderId: string,
+    query: { customerId?: string | null; code?: string | null; lineId?: string | null },
+  ): CouponCheck[] {
+    const db = this.store.getRawDatabase();
+    const order = (db.ordersByBranch[branchId] ?? []).find(
+      (o) => o.id === orderId && o.organizationId === organizationId,
+    );
+    if (!order) throw new NotFoundException('Pedido no encontrado.');
+    const ctx = { db, organizationId, branchId, order, customerId: query.customerId };
+    return query.code?.trim()
+      ? [checkCoupon(ctx, query.code, query.lineId)]
+      : customerCoupons(ctx);
+  }
+
+  private requireCoupon(
+    organizationId: string,
+    branchId: string,
+    order: PersistedOrder,
+    code: string,
+    input: { customerId?: string | null; couponLineId?: string | null },
+  ): CouponCheck {
+    const coupon = checkCoupon(
+      {
+        db: this.store.getRawDatabase(),
+        organizationId,
+        branchId,
+        order,
+        customerId: input.customerId,
+      },
+      code,
+      input.couponLineId,
+    );
+    if (coupon.reason) throw new BadRequestException(coupon.reason);
+    if (coupon.discountCents <= calculatePersistedOrderDiscountCents(order)) {
+      throw new BadRequestException(
+        'La cuenta ya tiene un descuento igual o mayor. Los descuentos no se acumulan.',
+      );
+    }
+    return coupon;
   }
 
   /** Deja constancia de quién abrió el cajón sin un cobro */

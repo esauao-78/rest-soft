@@ -25,9 +25,9 @@ import {
 const ALL_SAAS_MODULES = SAAS_MODULE_CATALOG;
 import { PlatformAiCard } from '@/components/ai/PlatformAiCard';
 import { StorePaymentsSettings } from '@/components/billing/StorePaymentsSettings';
+import { PLATFORM_TOKEN_KEY } from '@/lib/platform-token';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 
-const PLATFORM_TOKEN_KEY = 'mesa-norte:platform:mfa-token:v1';
 
 export default function PlataformaOwnerPage() {
   const [platformToken, setPlatformToken] = useState<string | null>(() => {
@@ -48,12 +48,12 @@ export default function PlataformaOwnerPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   // Support grant form
-  const [supportOrgId, setSupportOrgId] = useState('org-brisa');
+  const [supportOrgId, setSupportOrgId] = useState('');
   const [supportReason, setSupportReason] = useState('');
   const [supportMinutes, setSupportMinutes] = useState(30);
 
   // Module entitlements (add-ons & exceptions por empresa/sucursal)
-  const [entOrgId, setEntOrgId] = useState('org-brisa');
+  const [entOrgId, setEntOrgId] = useState('');
   const [entModuleKey, setEntModuleKey] = useState<SaasModuleKey>('rh.base');
   const [entSource, setEntSource] = useState<ModuleEntitlementSource>('exception');
   const [entEnabled, setEntEnabled] = useState(true);
@@ -354,13 +354,7 @@ export default function PlataformaOwnerPage() {
               href="/plataforma/operaciones"
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
             >
-              <span>Seguridad y Respaldos</span>
-            </Link>
-            <Link
-              href="/plataforma/piloto"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
-            >
-              <span>Piloto Mazatlán</span>
+              <span>Respaldos</span>
             </Link>
             <button
               type="button"

@@ -1,5 +1,6 @@
 import { calculateDiscountCents, type AppliedBenefit } from './index';
 import type { PaymentMethod } from './cash';
+import type { OrderCoupon } from './coupons';
 import type { SalesChannel } from './catalog';
 
 export type OrderChannel =
@@ -192,6 +193,7 @@ export interface PersistedOrder {
   appliedBenefit?: AppliedBenefit | null;
   /** Motivo del descuento elegido al cobrar */
   discountReason?: string | null;
+  coupon?: OrderCoupon | null;
   /** Costo de envío de la tienda en línea; no recibe descuentos */
   deliveryFeeCents?: number;
   /** Solo domicilio; los pedidos antiguos no lo tienen */

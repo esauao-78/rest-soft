@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { PersistedOrder } from '@mesa-norte/contracts';
-import { billHtml, kitchenHtml } from './print-order';
+import type { KdsTicket, PersistedOrder, SaleTicketView } from '@mesa-norte/contracts';
+import { billHtml, kitchenHtml, stationHtml, ticketHtml } from './print-order';
+import { parsePrintSettings } from './print-settings';
 
 const order = {
   folio: 'S-0001',
@@ -35,5 +36,33 @@ describe('impresión de pedidos', () => {
     const html = billHtml(order, 'Mi negocio');
     expect(html).toContain('$140.00');
     expect(html).toContain('$60.00');
+  });
+
+  it('el ticket lleva lo recibido, el cambio y la propina', () => {
+    const html = ticketHtml({
+      organizationName: 'Mi negocio', branchName: 'Centro', folio: 'S-1', channelLabel: 'Mesa',
+      tableNumber: 4, waiterName: 'Eva', generatedAt: '2026-12-26T18:00:00.000Z',
+      items: [{ name: 'Taco', quantity: 2, unitPriceCents: 5000, lineTotalCents: 10000, note: '' }],
+      subtotalCents: 10000, discountCents: 0, deliveryFeeCents: 0, netSalesTotalCents: 10000,
+      tipsTotalCents: 1000, changeTotalCents: 9000, refundedCents: 0, balanceDueCents: 0,
+      payments: [{ method: 'efectivo', tenderedCents: 20000, amountAppliedCents: 10000 }],
+    } as unknown as SaleTicketView);
+    for (const text of ['Mesa 4', '$100.00', '$200.00', '$90.00', '$10.00']) expect(html).toContain(text);
+  });
+
+  it('la comanda de estación escapa el texto y no lleva precios', () => {
+    const html = stationHtml({
+      tableNumber: null, channel: 'mostrador', stationName: 'Barra', orderFolio: 'S-2', roundNumber: 1,
+      createdAt: '2026-12-26T18:00:00.000Z', createdBy: 'Eva',
+      items: [{ name: 'Agua <b>', quantity: 1, note: 'sin hielo' }],
+    } as unknown as KdsTicket);
+    expect(html).toContain('sin hielo');
+    expect(html).not.toContain('Agua <b>');
+    expect(html).not.toContain('$');
+  });
+
+  it('una configuración dañada usa los valores normales', () => {
+    expect(parsePrintSettings('{')).toMatchObject({ widthMm: 80, copies: 1, autoKitchen: false });
+    expect(parsePrintSettings('{"widthMm":58,"copies":9}')).toMatchObject({ widthMm: 58, copies: 3 });
   });
 });

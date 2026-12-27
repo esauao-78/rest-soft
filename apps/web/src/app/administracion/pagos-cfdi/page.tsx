@@ -33,6 +33,7 @@ import {
   type PacProviderKind,
   type SessionContext,
 } from '@mesa-norte/contracts';
+import { PaymentsLive } from '@/components/billing/PaymentsLive';
 import { StorePaymentsCard } from '@/components/billing/StorePaymentsCard';
 import {
   apiClient,
@@ -425,6 +426,17 @@ export default function PagosCfdiPage() {
           </Link>
         </div>
       </div>
+    );
+  }
+
+  // Con dinero y facturas reales se quitan los simuladores
+  if (!simulatorEnabled && branchId) {
+    return (
+      <PaymentsLive
+        branchId={branchId}
+        label={session.organization.name}
+        isOwner={session.role === 'owner'}
+      />
     );
   }
 

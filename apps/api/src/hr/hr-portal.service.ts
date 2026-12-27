@@ -25,6 +25,7 @@ import type {
 } from '@mesa-norte/contracts';
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { encryptValue } from '../common/data-cipher';
+import { testShortcutsAllowed } from '../common/runtime-env';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface PortalLoginInput {
@@ -83,6 +84,9 @@ function verifyPinScrypt(pin: string, storedHash: string): boolean {
   if (derived.length !== expected.length) return false;
   return crypto.timingSafeEqual(derived, expected);
 }
+
+/** Alcanza para que el gerente dicte el código en persona */
+const STEP_UP_MS = 15 * 60_000;
 
 function hashOtp(code: string, salt: string): string {
   return crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex');
@@ -400,7 +404,7 @@ export class HrPortalService {
     const code = String(crypto.randomInt(100_000, 999_999));
     const id = `hrsu-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
     const now = new Date().toISOString();
-    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    const expiresAt = new Date(Date.now() + STEP_UP_MS).toISOString();
 
     const challenge: HrPortalStepUpChallenge = {
       id,
@@ -410,7 +414,7 @@ export class HrPortalService {
       channel,
       maskedDestination,
       codeHash: hashOtp(code, id),
-      sandboxCodePreview: process.env.NODE_ENV === 'production' ? undefined : code,
+      sandboxCodePreview: testShortcutsAllowed() ? code : undefined,
       attempts: 0,
       maxAttempts: 3,
       expiresAt,
@@ -437,6 +441,49 @@ export class HrPortalService {
       expiresAt: challenge.expiresAt,
       sandboxCodePreview: challenge.sandboxCodePreview,
     };
+  }
+
+  /** El gerente da el código en persona: comprueba quién es sin depender de correo ni SMS */
+  issueStepUpCode(session: SessionContext, branchId: string, challengeId: string) {
+    this.assertAdminAccess(session, branchId);
+    const orgId = session.organization.id;
+    const pending = this.pendingStepUps(orgId, branchId).find((p) => p.id === challengeId);
+    const challenge = this.ensureCollections(orgId).stepUps.find((c) => c.id === challengeId);
+    if (!pending || !challenge) {
+      throw new NotFoundException('La solicitud venció. Pide a la persona que la repita.');
+    }
+    const code = String(crypto.randomInt(100_000, 999_999));
+    challenge.codeHash = hashOtp(code, challenge.id);
+    challenge.attempts = 0;
+    challenge.expiresAt = new Date(Date.now() + STEP_UP_MS).toISOString();
+    this.store.persistAndAudit({
+      organizationId: orgId,
+      branchId,
+      actorUserId: session.user.id,
+      actorName: session.user.fullName,
+      action: 'hr.portal.stepup_code_issued',
+      targetType: 'hr_portal_stepup',
+      targetId: challenge.id,
+      reason: `Código de verificación entregado a ${pending.employeeName}`,
+    });
+    return { code, employeeName: pending.employeeName, expiresAt: challenge.expiresAt };
+  }
+
+  private pendingStepUps(orgId: string, branchId: string) {
+    const { db, sessions, stepUps } = this.ensureCollections(orgId);
+    return stepUps.flatMap((c) => {
+      const portal = sessions.find((s) => s.id === c.sessionId && s.status === 'active');
+      if (!portal || portal.branchId !== branchId) return [];
+      if (c.verifiedAt || Date.parse(c.expiresAt) <= Date.now()) return [];
+      const person = (db.hrPeopleByOrg?.[orgId] ?? []).find((p) => p.id === portal.personId);
+      return [
+        {
+          id: c.id,
+          employeeName: person?.fullName ?? portal.employeeCode,
+          requestedAt: c.createdAt,
+        },
+      ];
+    });
   }
 
   verifyStepUp(portalToken: string | undefined, challengeId: string, code: string) {
@@ -1233,6 +1280,7 @@ export class HrPortalService {
       courses: courses.filter((c) => c.branchId === branchId),
       corrections: corrections.filter((c) => c.branchId === branchId),
       documentDeliveries: deliveries.filter((d) => d.branchId === branchId),
+      pendingStepUps: this.pendingStepUps(orgId, branchId),
     };
   }
 

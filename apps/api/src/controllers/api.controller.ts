@@ -26,6 +26,9 @@ import type {
   BranchFloorResponse,
   BranchOperationalConfig,
   CatalogProduct,
+  CouponInput,
+  DemoCoupon,
+  DemoPromotion,
   FloorState,
   KdsStationKind,
   KdsTicketStatus,
@@ -115,6 +118,9 @@ import {
   type UpdateOrderDetailsInput,
   type TransferTableInput,
 } from '../orders/orders.service';
+import { testShortcutsAllowed } from '../common/runtime-env';
+import { RequiresPac, TestOnly } from '../common/test-only.guard';
+import { BackupsService } from '../ops/backups.service';
 import { OpsService } from '../ops/ops.service';
 import {
   PilotService,
@@ -290,6 +296,7 @@ export class ApiController {
     @Inject(FiscalCycleService) private readonly fiscalCycle: FiscalCycleService,
     @Inject(CfdiVaultService) private readonly cfdiVault: CfdiVaultService,
     @Inject(OpsService) private readonly ops: OpsService,
+    @Inject(BackupsService) private readonly backups: BackupsService,
     @Inject(PilotService) private readonly pilot: PilotService,
   ) {}
 
@@ -1111,6 +1118,8 @@ export class ApiController {
       discountCents: number;
       discountReason?: string | null;
       customerId?: string | null;
+      couponCode?: string | null;
+      couponLineId?: string | null;
       managerPin?: string;
     },
     @Req() req: RequestWithId,
@@ -1130,6 +1139,43 @@ export class ApiController {
           this.auth.authorizeProtectedAction(session, branchId, 'descuentos.aplicar', managerPin),
       ),
     };
+  }
+
+  @Get('branches/:branchId/orders/:orderId/coupons')
+  orderCoupons(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('orderId') orderId: string,
+    @Query('customerId') customerId: string | undefined,
+    @Query('code') code: string | undefined,
+    @Query('lineId') lineId: string | undefined,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    return {
+      coupons: this.cash.orderCoupons(session.organization.id, branchId, orderId, {
+        customerId,
+        code,
+        lineId,
+      }),
+    };
+  }
+
+  @Put('branches/:branchId/benefits')
+  saveBenefits(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { promotions?: DemoPromotion[]; coupons?: CouponInput[] },
+  ): { promotions: DemoPromotion[]; coupons: DemoCoupon[] } {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    this.auth.assertOperationalAction(session, 'descuentos.aplicar');
+    return this.store.saveBenefits(
+      session.organization.id,
+      branchId,
+      body ?? {},
+      this.toActor(session),
+    );
   }
 
   @Get('branches/:branchId/delivery-drivers')
@@ -1803,6 +1849,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/printing/pair')
+  @TestOnly()
   pairWindowsPrintAgent(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -1845,6 +1892,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/printing/jobs')
+  @TestOnly()
   enqueuePrintJob(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -1865,6 +1913,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/printing/jobs/:jobId/reprint')
+  @TestOnly()
   reprintJob(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -1885,6 +1934,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/printing/jobs/:jobId/resolve')
+  @TestOnly()
   resolvePrintJob(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -2809,7 +2859,7 @@ export class ApiController {
   @Post('public/club/:slug/register')
   registerPublicClubMember(
     @Param('slug') slug: string,
-    @Body() body: { name?: string; phone?: string; email?: string },
+    @Body() body: { name?: string; phone?: string; email?: string; birthday?: string },
     @Req() req: RequestWithId,
   ) {
     return {
@@ -2818,6 +2868,7 @@ export class ApiController {
         name: body?.name ?? '',
         phone: body?.phone ?? '',
         email: body?.email,
+        birthday: body?.birthday,
       }),
     };
   }
@@ -3114,6 +3165,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/ai-whatsapp/inbound')
+  @TestOnly()
   async processInboundWhatsApp(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -3214,6 +3266,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/ai-whatsapp/qr/confirm')
+  @TestOnly()
   confirmWhatsAppQr(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -3392,6 +3445,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/payments-cfdi/cfdi/individual')
+  @RequiresPac()
   stampIndividualCfdi(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -3407,6 +3461,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/payments-cfdi/cfdi/:invoiceId/verify-pac')
+  @RequiresPac()
   verifyPendingPacInvoice(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -3422,6 +3477,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/payments-cfdi/cfdi/:invoiceId/cancel')
+  @RequiresPac()
   cancelCfdiInvoice(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -3443,6 +3499,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/payments-cfdi/cfdi/:invoiceId/substitute')
+  @RequiresPac()
   substituteCfdiInvoice(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -3466,6 +3523,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/payments-cfdi/cfdi/global')
+  @RequiresPac()
   issueGlobalCfdi(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -3485,6 +3543,7 @@ export class ApiController {
   }
 
   @Get('public/self-invoice/:ticketToken')
+  @RequiresPac()
   lookupPublicSelfInvoiceTicket(
     @Param('ticketToken') ticketToken: string,
     @Req() req: RequestWithId,
@@ -3496,6 +3555,7 @@ export class ApiController {
   }
 
   @Post('public/self-invoice')
+  @RequiresPac()
   issuePublicSelfInvoice(
     @Body() body: SelfInvoiceInput,
     @Req() req: RequestWithId,
@@ -3693,6 +3753,41 @@ export class ApiController {
       requestId: req.requestId ?? 'req-plat-overview',
       ...this.saas.getPlatformOverview(authHeader),
     };
+  }
+
+  @Get('platform/backups')
+  listPlatformBackups(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    this.saas.assertPlatformAdmin(authHeader);
+    return { requestId: req.requestId ?? 'req-plat-backups', backups: this.backups.list() };
+  }
+
+  @Post('platform/backups')
+  createPlatformBackup(
+    @Headers('authorization') authHeader: string | undefined,
+    @Req() req: RequestWithId,
+  ) {
+    this.saas.assertPlatformAdmin(authHeader);
+    return { requestId: req.requestId ?? 'req-plat-backup', backup: this.backups.create() };
+  }
+
+  @Get('platform/backups/:name')
+  downloadPlatformBackup(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('name') name: string,
+    @Res() res: Response,
+  ) {
+    this.saas.assertPlatformAdmin(authHeader);
+    const file = this.backups.read(name);
+    res
+      .set({
+        'Content-Type': 'application/gzip',
+        'Content-Disposition': `attachment; filename="${name}"`,
+        'Cache-Control': 'no-store',
+      })
+      .send(file);
   }
 
   @Patch('platform/plans/:planCode')
@@ -4312,6 +4407,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/hr/payroll/receipts/:receiptId/stamp-sandbox')
+  @RequiresPac()
   stampPayrollReceiptSandbox(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -4327,6 +4423,7 @@ export class ApiController {
   }
 
   @Post('branches/:branchId/hr/payroll/receipts/:receiptId/substitute-cfdi')
+  @RequiresPac()
   substitutePayrollReceiptCfdi(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
@@ -4412,11 +4509,14 @@ export class ApiController {
   healthReady(@Req() req: RequestWithId) {
     return {
       requestId: req.requestId ?? 'req-health-ready',
-      ...this.ops.getHealthReady(),
+      ...(testShortcutsAllowed()
+        ? this.ops.getHealthReady()
+        : { ...this.ops.getHealthLive(), ready: true }),
     };
   }
 
   @Get('ops/overview')
+  @TestOnly()
   getOpsOverview(
     @Headers('authorization') authHeader: string | undefined,
     @Req() req: RequestWithId,
@@ -4430,6 +4530,7 @@ export class ApiController {
   }
 
   @Post('ops/backups/create')
+  @TestOnly()
   createOpsBackup(
     @Headers('authorization') authHeader: string | undefined,
     @Req() req: RequestWithId,
@@ -4443,6 +4544,7 @@ export class ApiController {
   }
 
   @Post('ops/backups/:backupId/restore-drill')
+  @TestOnly()
   runOpsRestoreDrill(
     @Headers('authorization') authHeader: string | undefined,
     @Param('backupId') backupId: string,
@@ -4457,6 +4559,7 @@ export class ApiController {
   }
 
   @Post('ops/resilience/simulate')
+  @TestOnly()
   simulateOpsResilience(
     @Headers('authorization') authHeader: string | undefined,
     @Req() req: RequestWithId,
@@ -4470,6 +4573,7 @@ export class ApiController {
   }
 
   @Post('ops/benchmarks/load-test')
+  @TestOnly()
   async runOpsLoadBenchmark(
     @Headers('authorization') authHeader: string | undefined,
     @Body()
@@ -4489,6 +4593,7 @@ export class ApiController {
   }
 
   @Post('ops/deployments/rollback')
+  @TestOnly()
   rollbackOpsDeployment(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: { reason?: string },
@@ -4505,6 +4610,7 @@ export class ApiController {
   // ===== FASE 16 · PILOTO ESCALONADO MAZATLÁN Y SALIDA COMERCIAL =====
 
   @Get('pilot/overview')
+  @TestOnly()
   getPilotOverview(
     @Headers('authorization') authHeader: string | undefined,
     @Req() req: RequestWithId,
@@ -4518,6 +4624,7 @@ export class ApiController {
   }
 
   @Post('pilot/restaurants')
+  @TestOnly()
   addPilotRestaurant(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: CreatePilotRestaurantInput,
@@ -4532,6 +4639,7 @@ export class ApiController {
   }
 
   @Patch('pilot/restaurants/:pilotId/stage')
+  @TestOnly()
   updatePilotRestaurant(
     @Headers('authorization') authHeader: string | undefined,
     @Param('pilotId') pilotId: string,
@@ -4547,6 +4655,7 @@ export class ApiController {
   }
 
   @Post('pilot/incidents')
+  @TestOnly()
   createPilotIncident(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: CreatePilotIncidentInput,
@@ -4561,6 +4670,7 @@ export class ApiController {
   }
 
   @Patch('pilot/incidents/:incidentId/resolve')
+  @TestOnly()
   resolvePilotIncident(
     @Headers('authorization') authHeader: string | undefined,
     @Param('incidentId') incidentId: string,
@@ -4580,6 +4690,7 @@ export class ApiController {
   }
 
   @Post('pilot/e2e-shift-check')
+  @TestOnly()
   runPilotEndToEndShiftCheck(
     @Headers('authorization') authHeader: string | undefined,
     @Req() req: RequestWithId,
@@ -4795,6 +4906,19 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-hr-portal-admin',
       ...this.hrPortal.getAdminOverview(session, branchId),
+    };
+  }
+
+  @Post('branches/:branchId/hr/portal/step-up/:challengeId/code')
+  issueHrPortalStepUpCode(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('challengeId') challengeId: string,
+    @Req() req: RequestWithId,
+  ) {
+    return {
+      requestId: req.requestId ?? 'req-hr-portal-code',
+      ...this.hrPortal.issueStepUpCode(this.requireSession(authHeader), branchId, challengeId),
     };
   }
 
@@ -5069,6 +5193,7 @@ export class ApiController {
   }
 
   @Post('fiscal/entities/:entityId/csd-sandbox')
+  @RequiresPac()
   uploadFacturamaCsdSandbox(
     @Headers('authorization') authHeader: string | undefined,
     @Param('entityId') entityId: string,
@@ -5387,6 +5512,7 @@ export class ApiController {
   }
 
   @Post('fiscal/cycle/stamps/top-up')
+  @RequiresPac()
   topUpFiscalStamps(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: TopUpStampsInput & { branchId: string },
@@ -5400,6 +5526,7 @@ export class ApiController {
   }
 
   @Post('fiscal/cycle/stamps/reconcile')
+  @RequiresPac()
   reconcileFiscalStamps(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: ReconcileStampsInput & { branchId: string },
@@ -5413,6 +5540,7 @@ export class ApiController {
   }
 
   @Post('fiscal/cycle/stamps/reserve')
+  @RequiresPac()
   reserveFiscalStamp(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: ReserveStampInput & { branchId: string },
@@ -5463,6 +5591,7 @@ export class ApiController {
   }
 
   @Post('fiscal/cycle/global-corrections')
+  @RequiresPac()
   requestGlobalTicketCorrection(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: RequestGlobalCorrectionInput,
@@ -5476,6 +5605,7 @@ export class ApiController {
   }
 
   @Post('fiscal/cycle/payment-complements')
+  @RequiresPac()
   createFiscalPaymentComplement(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: CreatePaymentComplementInput,
@@ -5489,6 +5619,7 @@ export class ApiController {
   }
 
   @Post('fiscal/cycle/credit-notes')
+  @RequiresPac()
   createFiscalCreditNote(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: CreateCreditNoteInput,
@@ -5502,6 +5633,7 @@ export class ApiController {
   }
 
   @Post('fiscal/cycle/cancellations')
+  @RequiresPac()
   requestFiscalCancellationWorkflow(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: RequestCancellationWorkflowInput,
@@ -5515,6 +5647,7 @@ export class ApiController {
   }
 
   @Post('fiscal/cycle/payroll-stamps')
+  @RequiresPac()
   stampFiscalPayrollReceipt(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: StampPayrollReceiptInput,
@@ -5586,6 +5719,7 @@ export class ApiController {
   }
 
   @Post('fiscal/vault/sat-connector')
+  @RequiresPac()
   configureSatDownloadConnector(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: ConfigureSatDownloadInput,
@@ -5599,6 +5733,7 @@ export class ApiController {
   }
 
   @Post('fiscal/vault/sat-requests')
+  @RequiresPac()
   createSatDownloadBatchRequest(
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: CreateSatDownloadRequestInput,

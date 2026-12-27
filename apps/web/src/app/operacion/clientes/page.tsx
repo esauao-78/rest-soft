@@ -25,7 +25,10 @@ import {
   type LoyaltyReward,
   type PersistedOrder,
 } from '@mesa-norte/contracts';
+import { PointsDialog } from '@/components/crm/PointsDialog';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+import { BirthdayField } from '@/components/crm/BirthdayField';
+import { formatBirthday } from '@/lib/coupons';
 import { PromotionsCouponsTab } from '@/components/crm/PromotionsCouponsTab';
 
 type CrmTab = 'clientes' | 'puntos' | 'promos' | 'importar';
@@ -46,7 +49,7 @@ export default function ClientesPage() {
   const [newRewardType, setNewRewardType] = useState<'producto_gratis' | 'descuento_fijo'>(
     'producto_gratis',
   );
-  const [newRewardProductId, setNewRewardProductId] = useState('prod-california');
+  const [newRewardProductId, setNewRewardProductId] = useState('');
   const [newRewardDiscountMxn, setNewRewardDiscountMxn] = useState('50');
 
   const [loading, setLoading] = useState(true);
@@ -61,6 +64,9 @@ export default function ClientesPage() {
   const [custEmail, setCustEmail] = useState('');
   const [custGroup, setCustGroup] = useState<CustomerGroup>('nuevo');
   const [custPrefs, setCustPrefs] = useState('');
+  const [custBirthday, setCustBirthday] = useState('');
+  /** Cambia al terminar de guardar para vaciar el selector de cumpleaños */
+  const [formKey, setFormKey] = useState(0);
   const [canDiscount, setCanDiscount] = useState(false);
   const [custAutoDiscount, setCustAutoDiscount] = useState('0');
   const [lastOrderPreview, setLastOrderPreview] = useState<{
@@ -69,9 +75,8 @@ export default function ClientesPage() {
   } | null>(null);
 
   // Importar CSV
-  const [csvText, setCsvText] = useState(
-    'nombre,telefono,correo,grupo\nLucía Beltrán,669-300-1122,lucia@ejemplo.mx,vip\nJorge Tirado,669-400-3344,jorge@ejemplo.mx,frecuente',
-  );
+  const [csvText, setCsvText] = useState('');
+  const [pointsFor, setPointsFor] = useState<CustomerRecord | null>(null);
 
   const loadAll = useCallback(async (targetBranchId: string) => {
     const res = await apiClient.getBranchCrm(targetBranchId);
@@ -132,6 +137,7 @@ export default function ClientesPage() {
         email: custEmail.trim(),
         group: custGroup,
         preferences: custPrefs.trim(),
+        birthday: custBirthday || null,
         ...(canDiscount ? { autoDiscountPercent: autoDisc } : {}),
         consentEmail: Boolean(custEmail.trim()),
         consentWhatsapp: Boolean(custPhone.trim()),
@@ -141,6 +147,8 @@ export default function ClientesPage() {
       setCustPhone('');
       setCustEmail('');
       setCustPrefs('');
+      setCustBirthday('');
+      setFormKey((k) => k + 1);
       setCustAutoDiscount('0');
       await loadAll(branchId);
       setNotice(
@@ -227,38 +235,6 @@ export default function ClientesPage() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo actualizar consentimiento.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleLoyaltyAction = async (
-    customer: CustomerRecord,
-    type: 'acumulacion' | 'reversion_reembolso',
-  ) => {
-    if (!branchId) return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const res = await apiClient.applyLoyaltyEvent(branchId, {
-        customerId: customer.id,
-        type,
-        points: 20,
-        reference: type === 'acumulacion' ? 'COMPRA-DEMO' : 'REEMBOLSO-DEMO',
-        eventKey:
-          type === 'reversion_reembolso'
-            ? `rev-${customer.id}-demo`
-            : `acc-${customer.id}-${Date.now()}`,
-      });
-      await loadAll(branchId);
-      setNotice(
-        res.duplicateIgnored
-          ? `Reversión ya aplicada anteriormente para ${customer.name} (no revierte puntos dos veces).`
-          : `Puntos de ${customer.name} actualizados: ${res.customer.pointsBalance} pts.`,
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo actualizar puntos.');
     } finally {
       setBusy(false);
     }
@@ -537,6 +513,11 @@ export default function ClientesPage() {
                         {c.phone || 'Sin tel.'} · {c.email || 'Sin correo'} · Visitas:{' '}
                         {c.visitsCount}
                       </div>
+                      {c.birthday && (
+                        <div className="mt-0.5 text-[#48606A]">
+                          Cumpleaños: {formatBirthday(c.birthday)}
+                        </div>
+                      )}
                       {c.preferences && (
                         <div className="mt-0.5 text-[11px] text-[#48606A]">
                           Preferencias: {c.preferences}
@@ -556,19 +537,11 @@ export default function ClientesPage() {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void handleLoyaltyAction(c, 'acumulacion')}
+                      onClick={() => setPointsFor(c)}
                       className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#103D40] px-2.5 text-[11px] font-bold text-white"
                     >
                       <Gift className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>+20 pts</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleLoyaltyAction(c, 'reversion_reembolso')}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-[11px] font-bold text-[#162A32]"
-                    >
-                      Revertir 20 pts (reembolso único)
+                      <span>Ajustar puntos</span>
                     </button>
                     <button
                       type="button"
@@ -580,6 +553,8 @@ export default function ClientesPage() {
                         setCustEmail(c.email ?? '');
                         setCustGroup(c.group);
                         setCustPrefs(c.preferences ?? '');
+                        setCustBirthday(c.birthday ?? '');
+                        setFormKey((k) => k + 1);
                         setCustAutoDiscount(String(c.autoDiscountPercent ?? 0));
                       }}
                       className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-[11px] font-bold text-[#162A32]"
@@ -686,6 +661,8 @@ export default function ClientesPage() {
                         setCustPhone('');
                         setCustEmail('');
                         setCustPrefs('');
+                        setCustBirthday('');
+                        setFormKey((k) => k + 1);
                         setCustAutoDiscount('0');
                       }}
                       className="text-[11px] font-bold text-[#BD400D]"
@@ -736,6 +713,7 @@ export default function ClientesPage() {
                   placeholder="Preferencias / alergias..."
                   className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs"
                 />
+                <BirthdayField key={formKey} value={custBirthday} onChange={setCustBirthday} />
                 <label className="block space-y-1">
                   <span className="text-[11px] font-bold text-[#48606A]">
                     Descuento automático en caja (%)
@@ -822,15 +800,18 @@ export default function ClientesPage() {
                   }
                   className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
                 >
-                  <option value="producto_gratis">Producto gratis (ej. 100 pts = California)</option>
+                  <option value="producto_gratis">Producto gratis </option>
                   <option value="descuento_fijo">Descuento en pesos ($ MXN)</option>
                 </select>
                 {newRewardType === 'producto_gratis' ? (
                   <select
+                    required
+                    aria-label="Producto gratis"
                     value={newRewardProductId}
                     onChange={(e) => setNewRewardProductId(e.target.value)}
                     className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-semibold"
                   >
+                    <option value="">Elige el producto</option>
                     {products.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} ({formatMxn(p.basePriceCents)})
@@ -943,6 +924,18 @@ export default function ClientesPage() {
           </form>
         )}
       </main>
+      {pointsFor && branchId && (
+        <PointsDialog
+          customer={pointsFor}
+          branchId={branchId}
+          onClose={() => setPointsFor(null)}
+          onSaved={async (text) => {
+            setPointsFor(null);
+            setNotice(text);
+            await loadAll(branchId);
+          }}
+        />
+      )}
     </div>
   );
 }

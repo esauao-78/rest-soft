@@ -23,6 +23,10 @@ export interface CustomerRecord {
   /** Porcentaje de descuento automático al cobrar a este cliente (0-100) */
   autoDiscountPercent?: number;
   assignedCoupons: string[];
+  /** Premios canjeados con puntos; su código se usa una vez en Caja */
+  rewardCoupons?: RewardCoupon[];
+  /** MM-DD */
+  birthday?: string | null;
   consentEmail: boolean;
   consentWhatsapp: boolean;
   consentSms: boolean;
@@ -55,6 +59,11 @@ export interface LoyaltyReward {
   discountCents: number;
   active: boolean;
 }
+
+export type RewardCoupon = Pick<
+  LoyaltyReward,
+  'name' | 'rewardType' | 'productId' | 'discountCents'
+> & { code: string };
 
 export interface LoyaltyProgramConfig {
   organizationId: string;

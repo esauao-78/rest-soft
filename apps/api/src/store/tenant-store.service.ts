@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import {
@@ -28,7 +28,11 @@ import {
   isSoldAlone,
   isPromotionActiveOnDate,
   promotionRequiresManager,
+  couponNeedsCheckout,
   type AppliedBenefit,
+  type CouponInput,
+  type DemoCoupon,
+  type DemoPromotion,
   type DiningTable,
   type OperationalActionKey,
   type OperationalProfileConfig,
@@ -41,6 +45,7 @@ import {
   type UserViewKey,
 } from '@mesa-norte/contracts';
 import { createSeedDatabase, type PersistedTenantDatabase } from './seed-data';
+import { cleanCoupons } from '../cash/coupons';
 import { describeRotation, rotateStoredSecrets } from '../common/data-cipher';
 import { readStateFile, writeStateFile } from './state-file';
 
@@ -472,7 +477,7 @@ export class TenantStoreService {
         ...(current?.promotions ?? []).filter(
           (promo) => isPromotionActiveOnDate(promo) && !promotionRequiresManager(promo),
         ),
-        ...(current?.coupons ?? []),
+        ...(current?.coupons ?? []).filter((c) => !couponNeedsCheckout(c)),
       ];
       // Un descuento manual sin permiso no se guarda: la mesa conserva el que tenía
       // en el servidor, sin perder el resto de los cambios del mesero.
@@ -533,6 +538,34 @@ export class TenantStoreService {
     });
     this.saveToDisk(this.db);
     return { ok: true, floor: sanitized };
+  }
+
+  /** Promociones y cupones aparte del salón: no toca el estado de las mesas */
+  saveBenefits(
+    organizationId: string,
+    branchId: string,
+    input: { promotions?: DemoPromotion[]; coupons?: CouponInput[] },
+    actor: { userId: string; fullName: string },
+  ): { promotions: DemoPromotion[]; coupons: DemoCoupon[] } {
+    const floor = this.findBranchScoped(organizationId, branchId)
+      ? this.db.floorsByBranch[branchId]
+      : undefined;
+    if (!floor) throw new NotFoundException('Sucursal no encontrada en tu empresa.');
+    if (Array.isArray(input.coupons)) {
+      floor.coupons = cleanCoupons(this.db, organizationId, input.coupons);
+    }
+    if (Array.isArray(input.promotions)) floor.promotions = input.promotions;
+    this.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'benefits.updated',
+      targetType: 'branch_floor',
+      targetId: branchId,
+      reason: `Promociones (${floor.promotions?.length ?? 0}) y cupones (${floor.coupons?.length ?? 0}) actualizados`,
+    });
+    return { promotions: floor.promotions ?? [], coupons: floor.coupons ?? [] };
   }
 
   /**

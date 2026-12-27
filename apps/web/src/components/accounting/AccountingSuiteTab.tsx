@@ -15,9 +15,9 @@ export function AccountingSuiteTab({ entityId, onNotice, onError }: Props) {
   const [data, setData] = useState<AccountingSuiteOverviewResponse | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [assetCode, setAssetCode] = useState('AF-001');
-  const [assetName, setAssetName] = useState('Horno industrial');
-  const [assetCostMxn, setAssetCostMxn] = useState('60000');
+  const [assetCode, setAssetCode] = useState('');
+  const [assetName, setAssetName] = useState('');
+  const [assetCostMxn, setAssetCostMxn] = useState('');
   const [assetMonths, setAssetMonths] = useState('60');
   const [aiQuestion, setAiQuestion] = useState('¿Cuál es mi efectivo y resultado actual?');
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);

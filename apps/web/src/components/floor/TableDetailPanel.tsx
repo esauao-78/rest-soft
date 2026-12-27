@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   calculateDiscountCents,
+  couponNeedsCheckout,
   calculateOrderTotalCents,
   calculateSubtotalCents,
   formatMxn,
@@ -429,7 +430,7 @@ export function TableDetailPanel({
                   onClick={() => onReleaseTable(table.id)}
                   className="min-h-[44px] w-full rounded-xl border border-[#DFE5E8] bg-white px-4 py-2.5 text-sm font-semibold text-[#48606A] hover:bg-[#F6F7F9]"
                 >
-                  Liberar reserva (Demo)
+                  Liberar reserva
                 </button>
               </div>
             )}
@@ -1066,7 +1067,7 @@ export function TableDetailPanel({
                             setCouponInput(e.target.value.toUpperCase());
                             setBenefitError(null);
                           }}
-                          placeholder="Código (ej. BRISA10)"
+                          placeholder="Código del cupón"
                           aria-label="Código de cupón"
                           className="h-10 flex-1 rounded-lg border border-[#DFE5E8] px-2.5 text-xs font-bold uppercase text-[#162A32]"
                         />
@@ -1076,9 +1077,11 @@ export function TableDetailPanel({
                             const code = couponInput.trim().toUpperCase();
                             const match = coupons.find((c) => c.code === code);
                             if (!match) {
-                              setBenefitError(
-                                'Cupón no reconocido. Prueba BRISA10, MAZATLAN50 o VIP15.',
-                              );
+                              setBenefitError('No existe un cupón con ese código.');
+                              return;
+                            }
+                            if (couponNeedsCheckout(match)) {
+                              setBenefitError('Este cupón se aplica en Caja, al cobrar la cuenta.');
                               return;
                             }
                             const err = onApplyBenefit(table.id, {
@@ -1101,7 +1104,7 @@ export function TableDetailPanel({
                       </div>
 
                       <div className="flex flex-wrap gap-1.5">
-                        {coupons.map((c) => (
+                        {coupons.filter((c) => !couponNeedsCheckout(c)).map((c) => (
                           <button
                             key={c.code}
                             type="button"
@@ -1200,14 +1203,14 @@ export function TableDetailPanel({
                 <span data-testid="table-detail-total">{formatMxn(totalCents)}</span>
               </div>
               <div className="mt-0.5 flex justify-between text-xs font-semibold text-[#48606A]">
-                <span>Saldo pendiente (Demo)</span>
+                <span>Saldo pendiente</span>
                 <span>{formatMxn(totalCents)}</span>
               </div>
             </div>
 
             {table.status === 'cuenta_solicitada' && (
               <div className="rounded-xl border border-[#F5C065] bg-[#FFFBF2] p-3 text-xs text-[#8C4300]">
-                <strong>Cuenta solicitada (Demostración):</strong> En la Fase 06 se habilitará el cobro en efectivo/tarjeta y el cierre de caja.
+                <strong>Cuenta solicitada.</strong> Cóbrala en Caja.
               </div>
             )}
           </div>
@@ -1243,7 +1246,7 @@ export function TableDetailPanel({
             className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#BD400D] px-4 py-3 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[#9F350A]"
           >
             <Receipt className="h-4 w-4" aria-hidden="true" />
-            Solicitar cuenta (Demo)
+            Solicitar cuenta
           </button>
         )}
 

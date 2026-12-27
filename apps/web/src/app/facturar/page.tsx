@@ -90,7 +90,7 @@ function SelfInvoiceContent() {
             <h1 className="text-lg font-bold">Portal de Autofacturación CFDI 4.0</h1>
           </div>
           <p className="mt-1 text-xs text-white/80">
-            Ingresa el código protegido de tu ticket de consumo para generar tu XML y resumen PDF (Entorno de pruebas PAC).
+            Ingresa el código protegido de tu ticket de consumo para generar tu XML y resumen PDF.
           </p>
         </div>
 

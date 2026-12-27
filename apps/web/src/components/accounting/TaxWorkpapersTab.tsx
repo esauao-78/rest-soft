@@ -18,7 +18,7 @@ export function TaxWorkpapersTab({ entityRfc, onNotice, onError }: Props) {
   const [stateCode, setStateCode] = useState('SIN');
   const [isnPct, setIsnPct] = useState('3');
   const [sourceRef, setSourceRef] = useState('LIF / LIVA / Ley Hacienda Estatal 2026');
-  const [periodLabel, setPeriodLabel] = useState('2026-12');
+  const [periodLabel, setPeriodLabel] = useState(() => new Date().toISOString().slice(0, 7));
 
   const refresh = useCallback(async () => {
     try {

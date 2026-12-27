@@ -9,6 +9,7 @@ import {
   KeyRound,
   LogOut,
   Maximize2,
+  Printer,
   Volume2,
   VolumeX,
   Wine,
@@ -22,6 +23,8 @@ import {
   apiClient,
   getStoredBranchId,
 } from '@/lib/api-client';
+import { printReceipt, stationHtml } from '@/lib/print-order';
+import { getPrintSettings, savePrintSettings } from '@/lib/print-settings';
 import { useLogout } from '@/components/auth/ClerkWrapper';
 import { SwitchEmployeeModal } from '@/components/auth/SwitchEmployeeModal';
 
@@ -37,6 +40,12 @@ function formatCountdown(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function isAllowedStation(ticket: KdsTicket, stations: string[] = []): boolean {
+  if (stations.length === 0) return true;
+  const name = ticket.stationName.toLowerCase();
+  return stations.some((s) => name.includes(s.toLowerCase()) || s.toLowerCase().includes(name));
+}
+
 export function ExclusiveKdsMonitor({ stationKind, title }: Props) {
   const logout = useLogout();
   const [session, setSession] = useState<SessionContext | null>(null);
@@ -49,9 +58,14 @@ export function ExclusiveKdsMonitor({ stationKind, title }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSwitchModal, setShowSwitchModal] = useState(false);
+  const [autoPrint, setAutoPrint] = useState(false);
+  useEffect(() => setAutoPrint(getPrintSettings().autoKitchen), []);
 
+  const allowedStations = session?.operationalProfile?.allowedStations;
   const seenTicketIdsRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
+  const allowedStationsRef = useRef(allowedStations);
+  allowedStationsRef.current = allowedStations;
 
   const playChime = useCallback(() => {
     if (!soundEnabled || typeof window === 'undefined') return;
@@ -86,14 +100,19 @@ export function ExclusiveKdsMonitor({ stationKind, title }: Props) {
         );
 
         if (initializedRef.current) {
-          let hasNew = false;
+          const fresh: KdsTicket[] = [];
           for (const t of activeTickets) {
             if (!seenTicketIdsRef.current.has(t.id)) {
-              hasNew = true;
+              fresh.push(t);
               seenTicketIdsRef.current.add(t.id);
             }
           }
-          if (hasNew) playChime();
+          if (fresh.length > 0) playChime();
+          const mine = fresh.filter((t) => isAllowedStation(t, allowedStationsRef.current));
+          // Todas en un solo trabajo: el navegador no imprime dos a la vez
+          if (mine.length > 0 && getPrintSettings().autoKitchen) {
+            printReceipt(mine.map(stationHtml).join('<div style="break-after:page"></div>'));
+          }
         } else {
           for (const t of activeTickets) seenTicketIdsRef.current.add(t.id);
           initializedRef.current = true;
@@ -144,18 +163,10 @@ export function ExclusiveKdsMonitor({ stationKind, title }: Props) {
     return () => window.clearInterval(poll);
   }, [branchId, fetchTickets]);
 
-  const visibleTickets = useMemo(() => {
-    const allowedStations = session?.operationalProfile?.allowedStations ?? [];
-    if (allowedStations.length === 0) return tickets;
-    const lower = allowedStations.map((s) => s.toLowerCase());
-    return tickets.filter((t) =>
-      lower.some(
-        (s) =>
-          t.stationName.toLowerCase().includes(s) ||
-          s.includes(t.stationName.toLowerCase()),
-      ),
-    );
-  }, [session?.operationalProfile?.allowedStations, tickets]);
+  const visibleTickets = useMemo(
+    () => tickets.filter((t) => isAllowedStation(t, allowedStations)),
+    [allowedStations, tickets],
+  );
 
   const handleTransition = async (ticket: KdsTicket, nextStatus: 'en_preparacion' | 'listo') => {
     if (!branchId) return;
@@ -203,6 +214,22 @@ export function ExclusiveKdsMonitor({ stationKind, title }: Props) {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={autoPrint}
+            onClick={() => {
+              savePrintSettings({ ...getPrintSettings(), autoKitchen: !autoPrint });
+              setAutoPrint(!autoPrint);
+            }}
+            className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold ${
+              autoPrint
+                ? 'border-emerald-500 bg-emerald-600 text-white'
+                : 'border-zinc-700 bg-zinc-900 text-zinc-100 hover:bg-zinc-800'
+            }`}
+          >
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            {autoPrint ? 'Imprime sola' : 'Imprimir al llegar'}
+          </button>
           <button
             type="button"
             onClick={() => setSoundEnabled((s) => !s)}
@@ -335,7 +362,16 @@ export function ExclusiveKdsMonitor({ stationKind, title }: Props) {
                     </ul>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-2 pt-2">
+                  <div className="mt-4 grid grid-cols-[auto_1fr_1fr] gap-2 pt-2">
+                    <button
+                      type="button"
+                      aria-label="Imprimir comanda"
+                      title="Imprimir comanda"
+                      onClick={() => printReceipt(stationHtml(t))}
+                      className="flex h-14 w-14 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-100 hover:bg-zinc-800"
+                    >
+                      <Printer className="h-5 w-5" aria-hidden="true" />
+                    </button>
                     <button
                       type="button"
                       disabled={busyId === t.id || t.status === 'en_preparacion'}

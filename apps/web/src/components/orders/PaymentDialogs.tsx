@@ -11,6 +11,7 @@ import {
   calculatePolicyDiscountCents,
   formatMxn,
   isPromotionActiveOnDate,
+  type CouponCheck,
   type PaymentMethod,
   type PersistedOrder,
 } from '@mesa-norte/contracts';
@@ -18,6 +19,7 @@ import { apiClient } from '@/lib/api-client';
 import { centsToInput, pesosToCents } from '@/lib/checkout';
 import { orderBalanceCents, splitPayments } from '@/lib/order-payments';
 import { Field, FormDialog, INPUT, MoneyInput, Notice } from '@/components/suite/kit';
+import { CouponBox } from '@/components/cash/CouponBox';
 import { promoDiscountCents, toPromoItems } from '@/components/cash/CheckoutPanel';
 import { lastDigits, type OrderDesk } from './desk';
 
@@ -210,6 +212,7 @@ export function DiscountDialog({ desk, order, onClose, onDone }: DialogProps) {
   const [amount, setAmount] = useState(currentCents > 0 ? centsToInput(currentCents) : '');
   const [label, setLabel] = useState(order.discountReason ?? '');
   const [pin, setPin] = useState('');
+  const [coupon, setCoupon] = useState<CouponCheck | null>(null);
   const customer = registeredCustomer(desk, order);
   const cents = Math.min(pesosToCents(amount), subtotalCents);
   const promotions = desk.promotions
@@ -235,13 +238,15 @@ export function DiscountDialog({ desk, order, onClose, onDone }: DialogProps) {
   // Mismo criterio que el servidor: promociones y descuento del cliente no piden PIN
   const needsPin =
     !desk.canDiscount &&
-    cents > currentCents &&
-    cents >
-      calculatePolicyDiscountCents({
-        orderItems: toPromoItems(order, desk.products),
-        promotions: desk.promotions,
-        customerAutoDiscountPercent: percent,
-      });
+    (coupon
+      ? coupon.requiresManager
+      : cents > currentCents &&
+        cents >
+          calculatePolicyDiscountCents({
+            orderItems: toPromoItems(order, desk.products),
+            promotions: desk.promotions,
+            customerAutoDiscountPercent: percent,
+          }));
   return (
     <FormDialog
       title="Descuento o promoción"
@@ -254,12 +259,24 @@ export function DiscountDialog({ desk, order, onClose, onDone }: DialogProps) {
           expectedVersion: order.version,
           discountCents: cents,
           discountReason: label.trim() || null,
+          couponCode: coupon?.code,
+          couponLineId: coupon?.lineId,
           customerId: customer?.id ?? null,
           managerPin: needsPin ? pin : undefined,
         });
         await onDone(cents > 0 ? `Descuento de ${formatMxn(cents)} aplicado.` : 'Descuento quitado.');
       }}
     >
+      <CouponBox
+        order={order}
+        customerId={customer?.id ?? ''}
+        applied={coupon}
+        onApply={(next) => {
+          setCoupon(next);
+          setAmount(next ? centsToInput(next.discountCents) : '');
+          setLabel(next?.label ?? '');
+        }}
+      />
       {options.length > 0 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Promociones y descuentos">
           {options.map((o, i) => (
@@ -268,6 +285,7 @@ export function DiscountDialog({ desk, order, onClose, onDone }: DialogProps) {
               type="button"
               aria-pressed={label === o.label}
               onClick={() => {
+                setCoupon(null);
                 setLabel(o.label);
                 if (o.cents !== null) setAmount(centsToInput(Math.min(o.cents, subtotalCents)));
               }}
@@ -293,13 +311,21 @@ export function DiscountDialog({ desk, order, onClose, onDone }: DialogProps) {
             placeholder="%"
             onChange={(e) => {
               const value = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+              setCoupon(null);
               setAmount(centsToInput(Math.round((subtotalCents * value) / 100)));
             }}
             className={INPUT}
           />
         </Field>
         <Field label="Importe">
-          <MoneyInput value={amount} onChange={setAmount} required={false} />
+          <MoneyInput
+            value={amount}
+            onChange={(value) => {
+              setCoupon(null);
+              setAmount(value);
+            }}
+            required={false}
+          />
         </Field>
       </div>
       <Field label="Motivo">

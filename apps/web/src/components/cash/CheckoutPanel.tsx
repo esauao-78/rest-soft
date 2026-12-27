@@ -31,6 +31,7 @@ import {
   promotionRequiresManager,
   splitAmountEvenlyCents,
   type CatalogProduct,
+  type CouponCheck,
   type CustomerRecord,
   type DemoPromotion,
   type DiscountReasonRecord,
@@ -38,6 +39,7 @@ import {
   type PaymentMethod,
   type PersistedOrder,
 } from '@mesa-norte/contracts';
+import { CouponBox } from './CouponBox';
 import {
   buildPayments,
   centsToInput,
@@ -56,6 +58,9 @@ export interface CheckoutSubmit {
   extraDiscountCents: number;
   /** Motivo o promoción del descuento */
   discountReason: string | null;
+  couponCode?: string;
+  /** Platillo que se regala */
+  couponLineId?: string | null;
   customerId: string | null;
   managerPin?: string;
 }
@@ -230,6 +235,8 @@ export function CheckoutPanel({
 
   const [discountMxn, setDiscountMxn] = useState(autoPromo ? centsToInput(autoPromo.cents) : '');
   const [discountLabel, setDiscountLabel] = useState(autoPromo?.promo.label ?? '');
+  const [coupon, setCoupon] = useState<CouponCheck | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
   const [pin, setPin] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [cardCode, setCardCode] = useState('');
@@ -291,12 +298,14 @@ export function CheckoutPanel({
   const needsPin =
     extraDiscountCents > 0 &&
     !canDiscount &&
-    currentDiscountCents + extraDiscountCents >
-      calculatePolicyDiscountCents({
-        orderItems: toPromoItems(order, products),
-        promotions,
-        customerAutoDiscountPercent: customer?.autoDiscountPercent,
-      });
+    (coupon
+      ? coupon.requiresManager
+      : currentDiscountCents + extraDiscountCents >
+        calculatePolicyDiscountCents({
+          orderItems: toPromoItems(order, products),
+          promotions,
+          customerAutoDiscountPercent: customer?.autoDiscountPercent,
+        }));
   const blocker =
     disabledReason ??
     (extraDiscountCents > baseBalanceCents ? 'El descuento es mayor al saldo.' : null) ??
@@ -313,7 +322,21 @@ export function CheckoutPanel({
     setDiscountMxn(cents > 0 ? centsToInput(cents) : '');
     setDiscountLabel(cents > 0 ? label : '');
     setPin('');
+    setCoupon(null);
+    setCouponError(null);
     clearPart();
+  };
+  /** El cupón sustituye a cualquier otro descuento: no se acumulan */
+  const applyCoupon = (next: CouponCheck | null) => {
+    const extra = (next?.discountCents ?? 0) - currentDiscountCents;
+    if (next && extra <= 0) {
+      setCouponError(
+        'La cuenta ya tiene un descuento igual o mayor. Los descuentos no se acumulan.',
+      );
+      return;
+    }
+    setDiscount(next ? extra : 0, next?.label ?? '');
+    setCoupon(next);
   };
   const clearPart = () => {
     setPartMxn(null);
@@ -357,9 +380,11 @@ export function CheckoutPanel({
   const chooseCustomer = (id: string) => {
     setCustomerId(id);
     setCardError(null);
+    // El cupón se revisó con el cliente anterior
+    if (coupon) setDiscount(0, '');
     const percent = customers.find((c) => c.id === id)?.autoDiscountPercent ?? 0;
     const cents = Math.round((baseBalanceCents * percent) / 100);
-    if (cents > extraDiscountCents) setDiscount(cents, `Cliente ${percent}%`);
+    if (cents > (coupon ? 0 : extraDiscountCents)) setDiscount(cents, `Cliente ${percent}%`);
   };
   const readCard = () => {
     const raw = cardCode.trim().toUpperCase();
@@ -395,6 +420,8 @@ export function CheckoutPanel({
           payments: buildPayments(draft),
           extraDiscountCents,
           discountReason: discountLabel || null,
+          couponCode: coupon?.code,
+          couponLineId: coupon?.lineId,
           customerId: customerId || null,
           managerPin: needsPin ? pin.trim() : undefined,
         });
@@ -740,6 +767,21 @@ export function CheckoutPanel({
           </>
         )}
 
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold text-[#162A32]">Cupón</legend>
+          <CouponBox
+            order={order}
+            customerId={customerId}
+            applied={coupon}
+            onApply={applyCoupon}
+          />
+          {couponError && (
+            <p role="alert" className="mt-2 text-sm font-semibold text-[#9B1C1C]">
+              {couponError}
+            </p>
+          )}
+        </fieldset>
+
         {/* Enter en estos campos no debe cobrar la cuenta */}
         <div
           onKeyDown={(e) => {
@@ -754,7 +796,8 @@ export function CheckoutPanel({
             {activePromos.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {activePromos.map(({ promo, cents }) => {
-                  const active = extraDiscountCents > 0 && discountLabel === promo.label;
+                  const active =
+                    !coupon && extraDiscountCents > 0 && discountLabel === promo.label;
                   return (
                     <Chip
                       key={promo.id}
@@ -809,6 +852,7 @@ export function CheckoutPanel({
                 value={discountMxn}
                 onChange={(e) => {
                   setDiscountMxn(e.target.value);
+                  setCoupon(null);
                   // El motivo libre se conserva al escribir su importe
                   if (!discountReasons.some((r) => r.type === 'libre' && r.name === discountLabel)) {
                     setDiscountLabel('');

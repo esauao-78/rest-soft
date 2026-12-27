@@ -48,7 +48,7 @@ export default function ContabilidadPage() {
   const [acctSat, setAcctSat] = useState('');
 
   // Apertura CSV
-  const [cutoffDate, setCutoffDate] = useState('2026-12-01');
+  const [cutoffDate, setCutoffDate] = useState(() => `${new Date().toISOString().slice(0, 8)}01`);
   const [csvText, setCsvText] = useState(SAMPLE_OPENING_CSV);
   const [preview, setPreview] = useState<OpeningBalanceValidationResult | null>(null);
 

@@ -10,6 +10,7 @@ import * as crypto from 'node:crypto';
 import {
   buildLoyaltyCardCode,
   calculatePersistedOrderTotalCents,
+  couponIsActiveOn,
   evaluateProductSelection,
   orderStage,
   resolveProductBasePriceCents,
@@ -23,6 +24,8 @@ import {
   type StorefrontQuoteResponse,
   type TableQrSession,
 } from '@mesa-norte/contracts';
+import { parseBirthday } from '../cash/coupons';
+import { localDate } from '../finance/bank-ledger';
 import { applyDeliveryInput, ensureTrackingToken } from '../delivery/order-delivery';
 import { OrdersService } from '../orders/orders.service';
 import { testShortcutsAllowed } from '../common/runtime-env';
@@ -121,8 +124,10 @@ export class CommerceService {
     const categories = db.categoriesByOrg[config.organizationId] ?? [];
     const products = onlineProducts(db, config.organizationId, config.branchId);
     const floor = db.floorsByBranch[config.branchId];
-    const coupons = floor?.coupons ?? [];
-    const promotions = floor?.promotions ?? [];
+    const branch = db.branches.find((b) => b.id === config.branchId);
+    const today = localDate(new Date().toISOString(), branch?.timezone ?? 'America/Mexico_City');
+    const coupons = (floor?.coupons ?? []).filter((c) => couponIsActiveOn(c, today));
+    const promotions = (floor?.promotions ?? []).filter((p) => !p.endDate || p.endDate >= today);
     const loyaltyConfig = db.loyaltyConfigByOrg[config.organizationId] ?? {
       enabled: true,
       pesosPerPoint: 10,
@@ -140,7 +145,8 @@ export class CommerceService {
             if (cleanCode && (cardCode === cleanCode || c.id.toUpperCase() === cleanCode)) {
               return true;
             }
-            if (cleanPhone && c.phone.replace(/\D/g, '').endsWith(cleanPhone.slice(-8))) {
+            // Con menos dígitos se podrían adivinar tarjetas de otras personas
+            if (cleanPhone.length >= 8 && c.phone.replace(/\D/g, '').endsWith(cleanPhone.slice(-8))) {
               return true;
             }
             return false;
@@ -175,26 +181,27 @@ export class CommerceService {
             pointsBalance: matched.pointsBalance,
             visitsCount: matched.visitsCount,
             autoDiscountPercent: matched.autoDiscountPercent ?? 0,
+            birthday: matched.birthday ?? null,
             loyaltyCardCode: `MN-CLUB-${matched.id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(-8).padStart(6, '0')}`,
           }
         : null,
-      lastOrder,
-      demoHintPhone: customers[0]?.phone ?? '669-100-2030',
+      // Basta el teléfono para entrar: no se exponen dirección ni datos de contacto
+      lastOrder: lastOrder ? { ...lastOrder, customer: null, delivery: null, trackingToken: undefined } : null,
     };
   }
 
   registerClubMember(
     slug: string,
-    input: { name: string; phone: string; email?: string },
+    input: { name: string; phone: string; email?: string; birthday?: string },
   ) {
     const config = this.findStorefrontBySlug(slug);
     const db = this.store.getRawDatabase();
     const name = (input.name ?? '').trim();
     const phone = (input.phone ?? '').trim();
     const cleanDigits = phone.replace(/\D/g, '');
-    if (name.length < 2 || cleanDigits.length < 7) {
+    if (name.length < 2 || cleanDigits.length < 8) {
       throw new BadRequestException(
-        'Ingresa tu nombre y un teléfono/WhatsApp válido (mínimo 7 dígitos).',
+        'Ingresa tu nombre y un teléfono/WhatsApp válido (mínimo 8 dígitos).',
       );
     }
 
@@ -222,6 +229,7 @@ export class CommerceService {
       pointsBalance: 20, // Bono de bienvenida
       autoDiscountPercent: 0,
       assignedCoupons: [] as string[],
+      birthday: parseBirthday(input.birthday),
       consentEmail: Boolean(input.email?.trim()),
       consentWhatsapp: true,
       consentSms: false,

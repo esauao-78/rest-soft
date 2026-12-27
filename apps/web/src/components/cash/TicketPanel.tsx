@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Printer, RotateCcw } from 'lucide-react';
 import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
@@ -10,6 +10,7 @@ import {
   type PaymentMethod,
   type SaleTicketView,
 } from '@mesa-norte/contracts';
+import { printTicket } from '@/lib/print-order';
 import { centsToInput, pesosToCents } from '@/lib/checkout';
 
 export interface RefundSubmit {
@@ -133,6 +134,15 @@ export function TicketPanel({
           <Row label="Falta por cobrar" cents={ticket.balanceDueCents} strong />
         )}
       </div>
+
+      <button
+        type="button"
+        onClick={() => printTicket(ticket)}
+        className="mr-2 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#103D40] px-4 text-sm font-semibold text-white"
+      >
+        <Printer className="h-4 w-4" aria-hidden="true" />
+        Imprimir ticket
+      </button>
 
       {canRefund && refundableCents > 0 && !refunding && (
         <button

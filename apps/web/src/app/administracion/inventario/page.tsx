@@ -32,7 +32,6 @@ import {
   type InventoryInputUnit,
   type InventoryMovement,
   type InventoryTransferRecord,
-  type OrderInventoryEventAction,
   type ProductRecipe,
   type SubRecipe,
 } from '@mesa-norte/contracts';
@@ -83,9 +82,9 @@ export default function InventarioRecetasPage() {
   const [ingName, setIngName] = useState('');
   const [ingQty, setIngQty] = useState('1');
   const [ingUnit, setIngUnit] = useState<InventoryInputUnit>('kg');
-  const [ingMin, setIngMin] = useState('300');
+  const [ingMin, setIngMin] = useState('');
   const [ingMinUnit, setIngMinUnit] = useState<InventoryInputUnit>('g');
-  const [ingPriceTotalMxn, setIngPriceTotalMxn] = useState('50.00');
+  const [ingPriceTotalMxn, setIngPriceTotalMxn] = useState('');
   const [ingWastePercent, setIngWastePercent] = useState('0');
 
   // Creador / Editor de recetas de productos (soporta ingredientes agrupados por categoría + subrecetas)
@@ -103,7 +102,7 @@ export default function InventarioRecetasPage() {
     }>
   >([]);
   const [recLineSelection, setRecLineSelection] = useState('');
-  const [recLineQty, setRecLineQty] = useState('150');
+  const [recLineQty, setRecLineQty] = useState('');
   const [recLineUnit, setRecLineUnit] = useState<InventoryInputUnit>('g');
 
   // Creador / Editor de subrecetas
@@ -117,7 +116,7 @@ export default function InventarioRecetasPage() {
   const [subYieldUnit, setSubYieldUnit] = useState<InventoryInputUnit>('kg');
   const [subYieldPct, setSubYieldPct] = useState('100');
   const [subLineIngId, setSubLineIngId] = useState('');
-  const [subLineQty, setSubLineQty] = useState('200');
+  const [subLineQty, setSubLineQty] = useState('');
   const [subLineUnit, setSubLineUnit] = useState<InventoryInputUnit>('g');
   const [subLines, setSubLines] = useState<
     Array<{ ingredientId: string; quantityInput: string; unit: InventoryInputUnit }>
@@ -129,12 +128,6 @@ export default function InventarioRecetasPage() {
   const [opUnit, setOpUnit] = useState<InventoryInputUnit>('g');
   const [opReason, setOpReason] = useState('');
   const [transferToBranchId, setTransferToBranchId] = useState('');
-
-  // Panel operativo de consumo (reserva -> preparación -> cancelar recuperación/merma)
-  const [evtProductId, setEvtProductId] = useState('prod-california');
-  const [evtQty, setEvtQty] = useState('2');
-  const [evtFolio, setEvtFolio] = useState('BP-0001');
-  const [evtKey, setEvtKey] = useState('evt-demo-1');
 
   const loadAll = useCallback(async (targetBranchId: string) => {
     const res = await apiClient.getBranchInventory(targetBranchId);
@@ -659,41 +652,6 @@ export default function InventarioRecetasPage() {
       await loadAll(branchId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo aplicar el movimiento.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleOrderEvent = async (
-    action: OrderInventoryEventAction,
-    cancelDisposition?: 'recuperacion' | 'merma',
-  ) => {
-    if (!branchId) return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const res = await apiClient.applyOrderInventoryEvent(branchId, {
-        eventKey: `${evtKey}-${action}${cancelDisposition ? `-${cancelDisposition}` : ''}`,
-        action,
-        orderFolio: evtFolio.trim() || 'BP-0001',
-        productId: evtProductId,
-        quantity: Math.max(1, Number.parseInt(evtQty, 10) || 1),
-        cancelDisposition,
-      });
-      await loadAll(branchId);
-      setNotice(
-        res.duplicateIgnored
-          ? 'Evento duplicado ignorado por idempotencia (no volvió a descontar).'
-          : `Evento «${action}» aplicado. ${res.affectedIngredients
-              .map(
-                (i) =>
-                  `${i.name}: físico ${i.onHandBaseQty}, disponible ${i.availableBaseQty}${i.lowStockAlert ? ' [ALERTA MÍNIMO]' : ''}`,
-              )
-              .join(' · ')}`,
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo aplicar el evento.');
     } finally {
       setBusy(false);
     }
@@ -1947,109 +1905,6 @@ export default function InventarioRecetasPage() {
               </div>
             </section>
 
-            {/* Panel operativo de consumo idempotente */}
-            <section className="space-y-3 rounded-xl border-2 border-[#103D40] bg-white p-5 lg:col-span-6">
-              <h2 className="text-sm font-extrabold text-[#103D40]">
-                Control de consumo por pedido (idempotente + última porción)
-              </h2>
-              <p className="text-xs text-[#48606A]">
-                Ejecuta el ciclo real: <strong>1) Reservar al confirmar</strong> →{' '}
-                <strong>2) Consumir al iniciar preparación</strong> →{' '}
-                <strong>3) Cancelar post-preparación</strong> clasificando{' '}
-                <em>Recuperación</em> o <em>Merma</em>. Repetir con la misma clave no descuenta
-                dos veces.
-              </p>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <select
-                  value={evtProductId}
-                  onChange={(e) => setEvtProductId(e.target.value)}
-                  aria-label="Producto de receta"
-                  className="h-10 rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-2.5 text-xs font-bold"
-                >
-                  {recipes.map((r) => {
-                    const p = products.find((item) => item.id === r.productId);
-                    return (
-                      <option key={r.productId} value={r.productId}>
-                        {p?.name ?? r.productId}
-                      </option>
-                    );
-                  })}
-                </select>
-                <input
-                  type="number"
-                  min={1}
-                  aria-label="Cantidad de porciones"
-                  value={evtQty}
-                  onChange={(e) => setEvtQty(e.target.value)}
-                  className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs font-bold"
-                />
-                <input
-                  type="text"
-                  aria-label="Clave idempotente de evento"
-                  value={evtKey}
-                  onChange={(e) => setEvtKey(e.target.value)}
-                  placeholder="Clave evento"
-                  className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-2.5 font-mono text-xs"
-                />
-              </div>
-
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleOrderEvent('confirm_reserve')}
-                  className="min-h-[40px] rounded-xl bg-[#103D40] px-3.5 text-xs font-bold text-white"
-                >
-                  1. Reservar al confirmar
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleOrderEvent('start_preparation_consume')}
-                  className="min-h-[40px] rounded-xl bg-[#BD400D] px-3.5 text-xs font-bold text-white"
-                >
-                  2. Consumir al iniciar prep.
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleOrderEvent('deliver_consume')}
-                  className="min-h-[40px] rounded-xl border border-[#103D40] bg-white px-3.5 text-xs font-bold text-[#103D40]"
-                >
-                  Entregar (sin prep.)
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleOrderEvent('cancel_before_prep')}
-                  className="min-h-[40px] rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs font-bold text-[#162A32]"
-                >
-                  Cancelar antes (liberar)
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleOrderEvent('cancel_after_prep', 'merma')}
-                  className="min-h-[40px] rounded-xl bg-[#9B1C1C] px-3 text-xs font-bold text-white"
-                >
-                  Cancelar después → Merma
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleOrderEvent('cancel_after_prep', 'recuperacion')}
-                  className="min-h-[40px] rounded-xl bg-[#0B6640] px-3 text-xs font-bold text-white"
-                >
-                  Cancelar después → Recuperación
-                </button>
-              </div>
-              <input
-                type="hidden"
-                value={evtFolio}
-                onChange={(e) => setEvtFolio(e.target.value)}
-              />
-            </section>
           </div>
         ) : (
           /* KARDEX */

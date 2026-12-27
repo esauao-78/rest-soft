@@ -96,9 +96,9 @@ export default function ProductosCatalogoPage() {
   const [newCategoryId, setNewCategoryId] = useState('');
   const [quickCatName, setQuickCatName] = useState('');
   const [creatingCat, setCreatingCat] = useState(false);
-  const [newPricePesos, setNewPricePesos] = useState('150');
+  const [newPricePesos, setNewPricePesos] = useState('');
   const [newPlatformPercent, setNewPlatformPercent] = useState('30');
-  const [newPlataformasPesos, setNewPlataformasPesos] = useState('195');
+  const [newPlataformasPesos, setNewPlataformasPesos] = useState('');
   const [newCostMode, setNewCostMode] = useState<'manual' | 'auto_recipe'>('manual');
   const [newCostPesos, setNewCostPesos] = useState('');
   const [availableRecipes, setAvailableRecipes] = useState<ProductRecipe[]>([]);

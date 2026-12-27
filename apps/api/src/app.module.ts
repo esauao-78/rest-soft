@@ -36,6 +36,7 @@ import { HrService } from './hr/hr.service';
 import { InventoryService } from './inventory/inventory.service';
 import { KdsService } from './kds/kds.service';
 import { OrdersService } from './orders/orders.service';
+import { BackupsService } from './ops/backups.service';
 import { OpsService } from './ops/ops.service';
 import { PilotService } from './pilot/pilot.service';
 import { PaymentsCfdiService } from './payments-cfdi/payments-cfdi.service';
@@ -97,6 +98,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     FixedAssetsService,
     AccountingSuiteV3Service,
     OpsService,
+    BackupsService,
     PilotService,
   ],
 })

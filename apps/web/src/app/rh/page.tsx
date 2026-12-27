@@ -70,7 +70,7 @@ export default function RecursosHumanosPage() {
   const [patIsn, setPatIsn] = useState('3.0');
 
   // Alta de Expediente
-  const [empCode, setEmpCode] = useState('EMP-001');
+  const [empCode, setEmpCode] = useState('');
   const [empName, setEmpName] = useState('');
   const [empEmail, setEmpEmail] = useState('');
   const [empPhone, setEmpPhone] = useState('');
@@ -79,7 +79,7 @@ export default function RecursosHumanosPage() {
   const [empDept, setEmpDept] = useState('Salón');
   const [empPosition, setEmpPosition] = useState('Mesero');
   const [empContract, setEmpContract] = useState<HrContractType>('indeterminado');
-  const [empDailyMxn, setEmpDailyMxn] = useState('350');
+  const [empDailyMxn, setEmpDailyMxn] = useState('');
   const [empCurp, setEmpCurp] = useState('');
   const [empRfc, setEmpRfc] = useState('');
   const [empNss, setEmpNss] = useState('');

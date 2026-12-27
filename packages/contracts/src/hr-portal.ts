@@ -244,4 +244,6 @@ export interface PortalAdminOverviewResponse {
   courses: HrPortalCourseAssignment[];
   corrections: HrPortalCorrectionRequest[];
   documentDeliveries: HrPortalDocumentDelivery[];
+  /** Personas que esperan un código para ver sus recibos */
+  pendingStepUps?: Array<{ id: string; employeeName: string; requestedAt: string }>;
 }

@@ -507,7 +507,7 @@ export function FloorWorkspace({
       if (!res.ok || !res.data) return res.error ?? 'No se pudo solicitar la cuenta.';
       commitState(res.data);
       const t = res.data.tables.find((item) => item.id === tableId);
-      showToast(`Cuenta solicitada para Mesa ${t?.number ?? ''} (Demo).`);
+      showToast(`Cuenta solicitada para Mesa ${t?.number ?? ''}.`);
       return null;
     },
     [floorState, commitState, showToast],

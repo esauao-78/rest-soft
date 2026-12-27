@@ -4,21 +4,6 @@ import type { OfflinePendingOrderOp } from '@mesa-norte/contracts';
 
 const DB_NAME = 'mesa-norte-offline-v1';
 const STORE_NAME = 'pending_operations';
-const DEVICE_ID_KEY = 'mesa-norte:device:id:v1';
-
-export function getLocalDeviceId(): string {
-  if (typeof window === 'undefined') return 'CAJA-WIN-PRINCIPAL';
-  const existing = window.localStorage.getItem(DEVICE_ID_KEY);
-  if (existing) return existing;
-  const defaultId = 'CAJA-WIN-PRINCIPAL';
-  window.localStorage.setItem(DEVICE_ID_KEY, defaultId);
-  return defaultId;
-}
-
-export function setLocalDeviceId(deviceId: string): void {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(DEVICE_ID_KEY, deviceId.trim() || 'CAJA-WIN-PRINCIPAL');
-}
 
 function openOfflineDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

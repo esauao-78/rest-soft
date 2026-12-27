@@ -17,9 +17,11 @@ import {
   type ReservationRecord,
   type ReservationStatus,
 } from '@mesa-norte/contracts';
+import { randomUUID } from 'node:crypto';
 import { localDate } from '../finance/bank-ledger';
 import { OrdersService } from '../orders/orders.service';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { parseBirthday } from '../cash/coupons';
 
 export interface UpsertCustomerInput {
   id?: string;
@@ -28,6 +30,8 @@ export interface UpsertCustomerInput {
   email?: string;
   group?: CustomerGroup;
   preferences?: string;
+  /** MM-DD; vacío lo borra */
+  birthday?: string | null;
   creditLimitCents?: number;
   autoDiscountPercent?: number;
   consentEmail?: boolean;
@@ -173,7 +177,7 @@ export class CrmService {
       );
     }
 
-    const couponCode = `PREMIO-${reward.pointsCost}PTS-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+    const couponCode = `PREMIO-${reward.pointsCost}PTS-${randomUUID().slice(0, 6).toUpperCase()}`;
     this.applyLoyaltyEvent(
       organizationId,
       {
@@ -186,6 +190,16 @@ export class CrmService {
       actor,
     );
     customer.assignedCoupons = [couponCode, ...customer.assignedCoupons];
+    customer.rewardCoupons = [
+      {
+        code: couponCode,
+        name: reward.name,
+        rewardType: reward.rewardType,
+        productId: reward.productId,
+        discountCents: reward.discountCents,
+      },
+      ...(customer.rewardCoupons ?? []),
+    ];
     this.store.persistAndAudit();
     return { customer, reward, couponCode };
   }
@@ -231,6 +245,9 @@ export class CrmService {
         ),
       ),
       assignedCoupons: existing?.assignedCoupons ?? [],
+      rewardCoupons: existing?.rewardCoupons,
+      birthday:
+        input.birthday === undefined ? (existing?.birthday ?? null) : parseBirthday(input.birthday),
       consentEmail: unsubscribed ? false : Boolean(input.consentEmail ?? existing?.consentEmail),
       consentWhatsapp: unsubscribed
         ? false

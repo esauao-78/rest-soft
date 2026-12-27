@@ -21,6 +21,14 @@ interface Props {
   onError: (msg: string) => void;
 }
 
+/** Quincena en curso, para no capturar las fechas a mano */
+function currentFortnight(): [string, string] {
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return now.getDate() <= 15 ? [`${month}-01`, `${month}-15`] : [`${month}-16`, `${month}-${last}`];
+}
+
 export function HrOperationsTabs({
   branchId,
   tab,
@@ -53,11 +61,11 @@ export function HrOperationsTabs({
   const [vacEnd, setVacEnd] = useState(() => new Date().toISOString().slice(0, 10));
 
   // Propinas / Nómina forms
-  const [tipTotalMxn, setTipTotalMxn] = useState('5000');
+  const [tipTotalMxn, setTipTotalMxn] = useState('');
   const [tipPolicy, setTipPolicy] = useState('Reparto equitativo / puntos');
   const [payFreq, setPayFreq] = useState<HrPayrollFrequency>('quincenal');
-  const [payStart, setPayStart] = useState('2026-12-01');
-  const [payEnd, setPayEnd] = useState('2026-12-15');
+  const [payStart, setPayStart] = useState(() => currentFortnight()[0]);
+  const [payEnd, setPayEnd] = useState(() => currentFortnight()[1]);
 
   const refresh = useCallback(async () => {
     try {
@@ -558,7 +566,7 @@ export function HrOperationsTabs({
   return (
     <div className="space-y-5">
       <div className="rounded-xl border border-[#F5C26B] bg-[#FFFBEB] p-3 text-xs font-semibold text-[#8C4300]">
-        Motor Fiscal MX versión <code>{payrollOv.fiscalParameters.version}</code> (Modo pruebas / sandbox · Validar tablas ISR/IMSS/ISN y certificados CSD con especialista fiscal antes de activar timbrado oficial).
+        Motor Fiscal MX versión <code>{payrollOv.fiscalParameters.version}</code> · Calcula la nómina y sus recibos internos, pero todavía no los timbra ante el SAT. Revisa los cálculos con tu contador.
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -641,7 +649,7 @@ export function HrOperationsTabs({
         {/* PERIODOS DE NÓMINA MX Y CFDI 1.2 SANDBOX */}
         <section className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4 lg:col-span-7">
           <h2 className="text-sm font-extrabold">
-            Nómina Fiscal MX y CFDI 1.2 Sandbox ({payrollOv.periods.length})
+            Nómina ({payrollOv.periods.length})
           </h2>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
             <select
@@ -717,7 +725,7 @@ export function HrOperationsTabs({
                         type="button"
                         onClick={async () => {
                           await apiClient.authorizePayrollPeriod(branchId, per.id);
-                          onNotice('Periodo autorizado para timbrado CFDI 1.2 sandbox.');
+                          onNotice('Periodo autorizado.');
                           await refresh();
                         }}
                         className="rounded-lg bg-[#103D40] px-2.5 py-1 text-[11px] font-bold text-white"
@@ -763,18 +771,6 @@ export function HrOperationsTabs({
                           <span className="font-mono text-[10px] font-bold text-[#0B6640]">
                             UUID: {rcp.activeCfdiUuid.slice(0, 13)}…
                           </span>
-                        ) : per.status === 'autorizado' || per.status === 'timbrado' ? (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await apiClient.stampPayrollReceiptSandbox(branchId, rcp.id);
-                              onNotice(`CFDI 1.2 sandbox timbrado para ${rcp.employeeCode}.`);
-                              await refresh();
-                            }}
-                            className="rounded bg-[#BD400D] px-2 py-0.5 text-[10px] font-bold text-white"
-                          >
-                            Timbrar CFDI 1.2 (Sandbox)
-                          </button>
                         ) : null}
                       </div>
                     ))}

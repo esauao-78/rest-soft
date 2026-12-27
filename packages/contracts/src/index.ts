@@ -33,6 +33,7 @@ export * from './tax-workpapers';
 export * from './portfolio';
 export * from './v4-logistics';
 export * from './v3-accounting-suite';
+export * from './coupons';
 
 export type TableStatus = 'libre' | 'ocupada' | 'reservada' | 'cuenta_solicitada';
 
@@ -69,6 +70,26 @@ export interface DemoCoupon {
   description: string;
   percent?: number;
   fixedCents?: number;
+  /** Regala una pieza: de ciertos productos, o cualquier platillo de la cuenta */
+  freeItem?: 'product' | 'dish';
+  freeProductIds?: string[];
+  /** Id de las categorías que participan en «cualquier platillo» (vacío = todas) */
+  freeCategories?: string[];
+  /** Tope del descuento */
+  maxDiscountCents?: number;
+  /** Consumo mínimo de la cuenta antes del descuento */
+  minPurchaseCents?: number;
+  /** YYYY-MM-DD */
+  startDate?: string;
+  /** YYYY-MM-DD */
+  endDate?: string;
+  /** Solo para clientes registrados en su cumpleaños, una vez al año */
+  birthdayOnly?: boolean;
+  /** Días antes y después del cumpleaños en que también vale (0 = solo ese día) */
+  birthdayWindowDays?: number;
+  oncePerCustomer?: boolean;
+  /** Pide PIN de gerente al usarlo */
+  requiresManager?: boolean;
 }
 
 export type PromotionScheduleMode = 'always' | 'weekly' | 'dates';

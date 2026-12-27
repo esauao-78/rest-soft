@@ -6,7 +6,7 @@ import {
   type AccountingJournalsOverviewResponse,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
-import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
+import { formatDateMx } from '@/components/common/DateInputMx';
 
 interface Props {
   entityId: string;
@@ -18,13 +18,6 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
   const [data, setData] = useState<AccountingJournalsOverviewResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [hideReversed, setHideReversed] = useState(false);
-
-  // Simulador de evento contable
-  const [eventKind, setEventKind] = useState('venta_cobrada');
-  const [originRef, setOriginRef] = useState('TICKET-1001');
-  const [amountMxn, setAmountMxn] = useState('1160');
-  const [tipMxn, setTipMxn] = useState('0');
-  const [eventDate, setEventDate] = useState('2026-12-20');
 
   const refresh = useCallback(async () => {
     try {
@@ -43,89 +36,6 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
 
   return (
     <div className="space-y-5 text-xs">
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          try {
-            const res = await apiClient.processAccountingEvent({
-              entityId,
-              event: eventKind,
-              eventDate,
-              originRef: originRef.trim(),
-              amountCents: Math.round((Number.parseFloat(amountMxn) || 0) * 100),
-              tipCents: Math.round((Number.parseFloat(tipMxn) || 0) * 100),
-              ivaRateDecimal: 0.16,
-            });
-            if (res.status === 'exception') {
-              onError(`Enviado a bandeja de excepciones: ${res.exception?.reason}`);
-            } else if (res.status === 'deduplicated') {
-              onNotice(`Evento idempotente: póliza ${res.entry?.folio} ya existía (no duplicada).`);
-            } else {
-              onNotice(`Póliza ${res.entry?.folio} contabilizada automáticamente.`);
-            }
-            await refresh();
-          } catch (err) {
-            onError(err instanceof Error ? err.message : 'Error al procesar evento.');
-          } finally {
-            setBusy(false);
-          }
-        }}
-        className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-3"
-      >
-        <h2 className="text-sm font-bold text-[#103D40]">
-          Simulador de reglas automáticas (IVA 16% · idempotente)
-        </h2>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
-          <select
-            value={eventKind}
-            onChange={(e) => setEventKind(e.target.value)}
-            className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-2 sm:col-span-2"
-          >
-            <option value="venta_cobrada">Venta cobrada (IVA 16%)</option>
-            <option value="salida_insumos">Salida de insumos (Costo)</option>
-            <option value="compra_credito">Compra a crédito</option>
-            <option value="transferencia_interna">Transferencia interna</option>
-            <option value="evento_sin_regla">Evento sin regla (Excepción)</option>
-          </select>
-          <input
-            value={originRef}
-            onChange={(e) => setOriginRef(e.target.value)}
-            required
-            placeholder="Ref. origen"
-            className="h-9 rounded-lg border border-[#DFE5E8] px-2.5"
-          />
-          <input
-            type="number"
-            step="0.01"
-            value={amountMxn}
-            onChange={(e) => setAmountMxn(e.target.value)}
-            placeholder="Monto $"
-            className="h-9 rounded-lg border border-[#DFE5E8] px-2.5"
-          />
-          <input
-            type="number"
-            step="0.01"
-            value={tipMxn}
-            onChange={(e) => setTipMxn(e.target.value)}
-            placeholder="Propina $"
-            className="h-9 rounded-lg border border-[#DFE5E8] px-2.5"
-          />
-          <DateInputMx
-            value={eventDate}
-            onChange={setEventDate}
-            title="Fecha del evento (DD/MM/AAAA)"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded-xl bg-[#BD400D] px-4 py-2 font-bold text-white"
-        >
-          Ejecutar regla contable
-        </button>
-      </form>
-
       <div className="space-y-2.5">
         {(() => {
           const reversedCount = data.entries.filter((e) => e.status === 'revertido').length;
@@ -154,7 +64,7 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
               {visibleEntries.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-[#DFE5E8] bg-white p-4 text-[#48606A]">
                   {data.entries.length === 0
-                    ? 'Aún no hay pólizas registradas. Ejecuta el simulador de arriba para generar una póliza automática.'
+                    ? 'Aún no hay pólizas. Se crean solas con tus ventas, compras y gastos.'
                     : 'No hay pólizas visibles con el filtro actual.'}
                 </p>
               ) : (

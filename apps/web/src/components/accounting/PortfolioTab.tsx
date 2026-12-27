@@ -16,9 +16,9 @@ export function PortfolioTab({ onNotice, onError }: Props) {
 
   const [direction, setDirection] = useState<'cxc' | 'cxp'>('cxc');
   const [name, setName] = useState('');
-  const [reference, setReference] = useState('CRED-001');
-  const [amountMxn, setAmountMxn] = useState('3000');
-  const [dueDate, setDueDate] = useState('2027-01-15');
+  const [reference, setReference] = useState('');
+  const [amountMxn, setAmountMxn] = useState('');
+  const [dueDate, setDueDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   const refresh = useCallback(async () => {
     try {

@@ -40,20 +40,20 @@ export default function OperacionRecepcionDespachoPage() {
   const [branchName, setBranchName] = useState('');
   const [data, setData] = useState<LogisticsOverviewData | null>(null);
   const [tab, setTab] = useState<'despacho' | 'en_entrega' | 'liquidacion' | 'evaluacion'>('despacho');
-  const [driverNameInput, setDriverNameInput] = useState('Repartidor Turno 1');
+  const [driverNameInput, setDriverNameInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   // Liquidación
-  const [stlFund, setStlFund] = useState('200');
-  const [stlCash, setStlCash] = useState('1200');
+  const [stlFund, setStlFund] = useState('');
+  const [stlCash, setStlCash] = useState('');
   const [stlRefund, setStlRefund] = useState('0');
   const [stlExpense, setStlExpense] = useState('0');
   const [stlRemit, setStlRemit] = useState('0');
-  const [stlDeclared, setStlDeclared] = useState('1400');
-  const [stlTips, setStlTips] = useState('80');
+  const [stlDeclared, setStlDeclared] = useState('');
+  const [stlTips, setStlTips] = useState('');
 
   const loadData = useCallback(async (targetBranchId: string) => {
     setData(

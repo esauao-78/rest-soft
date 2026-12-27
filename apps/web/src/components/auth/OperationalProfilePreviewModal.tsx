@@ -58,7 +58,7 @@ export function OperationalProfilePreviewModal({
             <div>
               <h2 className="text-sm font-extrabold">Así verá Restia este empleado</h2>
               <p className="text-[11px] text-white/75">
-                Vista previa simulada (datos ficticios) · {employeeName}
+                Vista previa con datos de ejemplo · {employeeName}
                 {deviceCode ? ` · Código ${deviceCode}` : ''}
               </p>
             </div>

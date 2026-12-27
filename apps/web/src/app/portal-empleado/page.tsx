@@ -75,14 +75,13 @@ export default function PortalEmpleadoPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   // Login form
-  const [orgCode, setOrgCode] = useState('brisa-del-puerto');
+  const [orgCode, setOrgCode] = useState('');
   const [empCode, setEmpCode] = useState('');
   const [pin, setPin] = useState('');
   const [deviceKind, setDeviceKind] = useState<PortalDeviceKind>('personal_mobile');
 
   // Step-up MFA
   const [stepUpChallengeId, setStepUpChallengeId] = useState<string | null>(null);
-  const [stepUpDest, setStepUpDest] = useState<string>('');
   const [stepUpSandboxCode, setStepUpSandboxCode] = useState<string | undefined>(undefined);
   const [stepUpCodeInput, setStepUpCodeInput] = useState('');
   const [sensitiveProfile, setSensitiveProfile] = useState<PortalSensitiveProfile | null>(null);
@@ -225,17 +224,16 @@ export default function PortalEmpleadoPage() {
     }
   };
 
-  const handleRequestStepUp = async (channel: 'email' | 'sms') => {
+  const handleRequestStepUp = async () => {
     if (!token) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const res = await apiClient.portalRequestStepUp(token, channel);
+      const res = await apiClient.portalRequestStepUp(token);
       setStepUpChallengeId(res.challengeId);
-      setStepUpDest(res.maskedDestination);
       setStepUpSandboxCode(res.sandboxCodePreview);
-      setNotice(`Código de verificación enviado a ${res.maskedDestination}.`);
+      setNotice('Pide el código a tu gerente. Le aparece en RH, Portal del empleado.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo iniciar verificación reforzada.');
     } finally {
@@ -926,30 +924,20 @@ export default function PortalEmpleadoPage() {
                         ? 'Bloqueado en tablet compartida.'
                         : s.stepUpActive
                           ? `Verificación reforzada activa hasta ${s.elevatedUntil?.slice(11, 19)} UTC`
-                          : 'Requiere verificación reforzada independiente (código OTP).'}
+                          : 'Para verlos necesitas un código de tu gerente.'}
                     </p>
                   </div>
                 </div>
 
                 {!s.isSharedTablet && !s.stepUpActive && (
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleRequestStepUp('email')}
-                      className="rounded-xl bg-[#103D40] px-3 py-1.5 text-xs font-bold text-white"
-                    >
-                      Verificar por correo
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleRequestStepUp('sms')}
-                      className="rounded-xl bg-slate-800 px-3 py-1.5 text-xs font-bold text-white"
-                    >
-                      Verificar por SMS
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleRequestStepUp()}
+                    className="min-h-[44px] rounded-xl bg-[#103D40] px-4 text-sm font-bold text-white"
+                  >
+                    Pedir código
+                  </button>
                 )}
               </div>
 
@@ -959,7 +947,7 @@ export default function PortalEmpleadoPage() {
                   className="mb-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs"
                 >
                   <p className="font-semibold text-amber-950">
-                    Ingresa el código de 6 dígitos enviado a {stepUpDest}
+                    Escribe el código de 6 dígitos que te dio tu gerente
                   </p>
                   {stepUpSandboxCode && (
                     <p className="font-mono text-[11px] text-amber-800">

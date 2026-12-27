@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   History,
   Lock,
+  Printer,
   Receipt,
   RefreshCw,
 } from 'lucide-react';
@@ -37,6 +38,8 @@ import {
 import { CheckoutPanel, type CheckoutSubmit } from '@/components/cash/CheckoutPanel';
 import { TicketPanel, type RefundSubmit } from '@/components/cash/TicketPanel';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+import { printBill, printTicket } from '@/lib/print-order';
+import { getPrintSettings } from '@/lib/print-settings';
 import { suiteApi } from '@/lib/suite-api';
 import { dayLabel, isPastDay, todayIso } from '@/lib/suite';
 import { CloseCashDialog, MovementDialog, OpenCashDialog } from '@/components/cash/CashDialogs';
@@ -246,8 +249,10 @@ export default function CajaVentasPage() {
           cashSessionId: activeCashSessionId,
           expectedBalanceCents: getOrderBalanceCents(selectedOrder),
           customerId: input.customerId,
+          couponCode: input.couponCode,
+          couponLineId: input.couponLineId,
           discountCents:
-            input.extraDiscountCents > 0
+            input.extraDiscountCents > 0 && !input.couponCode
               ? calculatePersistedOrderDiscountCents(selectedOrder) + input.extraDiscountCents
               : undefined,
           discountReason: input.extraDiscountCents > 0 ? input.discountReason : undefined,
@@ -266,6 +271,7 @@ export default function CajaVentasPage() {
         pointsEarned: res.pointsEarned ?? 0,
       });
       window.scrollTo({ top: 0 });
+      if (res.balanceDueCents === 0 && getPrintSettings().autoTicket) printTicket(res.ticket);
       await loadAll(branchId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar el cobro.');
@@ -681,6 +687,17 @@ export default function CajaVentasPage() {
                   onSubmit={(input) => void handlePayOrder(input)}
                   onOpenTicket={() => void handleOpenTicket(selectedOrder.id)}
                 />
+              )}
+
+              {selectedOrder && isOpenAccount(selectedOrder) && (
+                <button
+                  type="button"
+                  onClick={() => printBill(selectedOrder, session?.organization.name ?? '')}
+                  className={`${BUTTON.plain} w-full sm:mr-2 sm:w-auto`}
+                >
+                  <Printer className="h-4 w-4" aria-hidden="true" />
+                  Imprimir cuenta
+                </button>
               )}
 
               {selectedOrder &&

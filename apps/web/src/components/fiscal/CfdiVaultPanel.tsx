@@ -5,7 +5,7 @@ import {
   formatMxn,
   type CfdiVaultOverviewResponse,
 } from '@mesa-norte/contracts';
-import { AlertTriangle, CheckCircle2, FileUp, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileUp } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { formatDateMx } from '@/components/common/DateInputMx';
 
@@ -134,42 +134,6 @@ export function CfdiVaultPanel({ branchId }: Props) {
             />
           </label>
         </div>
-      </div>
-
-      {/* Conector SAT independiente */}
-      <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-[#103D40] inline-flex items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4" /> Conector SAT Descarga Masiva (separado de Facturama)
-          </h3>
-          <span className="rounded-full bg-[#F0F2F4] px-2.5 py-0.5 text-[10px] font-semibold">
-            {data.satConnector.consentGranted ? 'Consentimiento activo' : 'Sin consentimiento'}
-          </span>
-        </div>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setError(null);
-            try {
-              await apiClient.configureSatDownloadConnector({
-                branchId,
-                consentGranted: !data.satConnector.consentGranted,
-                hasSeparateDownloadCredentials: !data.satConnector.consentGranted,
-              });
-              setNotice('Configuración de consentimiento SAT actualizada (modo Sandbox).');
-              await refresh();
-            } catch (err) {
-              setError(err instanceof Error ? err.message : 'No se pudo actualizar el conector.');
-            } finally {
-              setBusy(false);
-            }
-          }}
-          className="rounded-lg border border-[#103D40] px-3 py-1.5 font-bold text-[#103D40]"
-        >
-          {data.satConnector.consentGranted ? 'Revocar consentimiento SAT' : 'Otorgar consentimiento (Sandbox)'}
-        </button>
       </div>
 
       {/* Listado de comprobantes */}
