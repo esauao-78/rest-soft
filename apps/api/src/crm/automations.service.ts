@@ -22,6 +22,8 @@ import {
   type BranchAutomations,
   type BranchSummary,
   type CustomerRecord,
+  type FormRecord,
+  type FormResponse,
   type ReservationRecord,
   type UpdateAutomationsInput,
   type WhatsAppBotConfig,
@@ -39,6 +41,7 @@ import {
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { CustomerInsightsService, phoneKey } from './customer-insights.service';
+import { googleReviewUrl } from './google-review';
 import { TasksService } from './tasks.service';
 
 const MINUTE = 60_000;
@@ -57,6 +60,9 @@ const PROMOS_PER_SWEEP = 2;
 /** Después de un año sin venir ya no se le insiste */
 const FORGOTTEN_MS = 365 * DAY;
 const KEPT_MS = 400 * DAY;
+const MAX_RATING_TASKS_PER_DAY = 20;
+/** Si la noche o los límites lo retrasan, todavía se le pide al día siguiente */
+const REVIEW_WINDOW_MS = 2 * DAY;
 const SHOWN_RUNS = 200;
 const OPT_OUT_LINE = 'Responde BAJA para no recibir promociones.';
 export const REPLY_OPTIONS = 'Responde:\n1 para confirmar\n2 para cambiarla\n3 para cancelarla';
@@ -185,6 +191,15 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
       const recipe = RECIPES.get(input.recipe);
       if (!recipe) throw new BadRequestException('Esta automatización no existe.');
       const before = this.settings(organizationId, branchId, recipe.key);
+      if (
+        recipe.key === 'resena_google' &&
+        input.settings?.enabled === true &&
+        !googleReviewUrl(this.store.getRawDatabase(), organizationId, branchId)
+      ) {
+        throw new BadRequestException(
+          'Primero guarda tu enlace de reseñas de Google en Formularios y encuestas.',
+        );
+      }
       const after = this.readSettings(recipe, before, input.settings ?? {}, organizationId, branchId);
       next.recipes[recipe.key] = after;
       reason =
@@ -638,6 +653,51 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Calificación baja en una encuesta. Nunca lanza: la respuesta ya quedó guardada */
+  lowRating(form: FormRecord, response: FormResponse): void {
+    try {
+      const { organizationId, branchId } = form;
+      const branch = this.store.findBranchScoped(organizationId, branchId);
+      if (!branch) return;
+      const { date, time } = localClock(new Date(), branch.timezone);
+      // El enlace es público: una avalancha de respuestas no debe llenar la lista de tareas
+      const today = this.runs(organizationId).filter(
+        (r) =>
+          r.branchId === branchId &&
+          r.key.startsWith('queja_tarea:form:') &&
+          localClock(new Date(r.at), branch.timezone).date === date,
+      ).length;
+      if (today >= MAX_RATING_TASKS_PER_DAY) return;
+      const due = fromWallMs(
+        wallMs(date, time) + this.settings(organizationId, branchId, 'queja_tarea').amount * HOUR,
+      );
+      const customer = (this.store.getRawDatabase().customersByOrg[organizationId] ?? []).find(
+        (c) => c.id === response.customerId,
+      );
+      const name = response.name || 'un cliente';
+      this.taskRun(organizationId, branchId, 'queja_tarea', `queja_tarea:form:${response.id}`, {
+        title: `Atender la calificación de ${response.rating} de 5 que dio ${name}`.slice(0, 120),
+        notes: [
+          `Encuesta: ${form.title}`,
+          ...response.answers.map((a) => `${a.label}: ${a.value.join(', ')}`),
+          ...(response.phone ? [`Teléfono: ${response.phone}`] : []),
+          ...(response.email ? [`Correo: ${response.email}`] : []),
+        ].join('\n').slice(0, 2000),
+        urgent: true,
+        dueDate: due.date,
+        dueTime: due.time,
+        customerId: customer?.id ?? null,
+        customerName: customer?.name ?? '',
+      }, {
+        customerId: customer?.id ?? null,
+        customerName: response.name || 'Sin nombre',
+        customerPhone: response.phone,
+      });
+    } catch (error) {
+      this.logger.warn(`Calificación sin tarea: ${(error as Error)?.name ?? 'error'}`);
+    }
+  }
+
   // ---------- Por fecha ----------
 
   /** Manda lo que ya toca. Se revisa cada minuto y se recupera solo tras un reinicio */
@@ -736,7 +796,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     now: Date,
   ): Promise<void> {
     const { organizationId, branchId } = cfg;
-    const on = (['cumpleanos', 'premio_alcanzado', 'cliente_sin_volver'] as const).filter((key) =>
+    const on = (['cumpleanos', 'premio_alcanzado', 'resena_google', 'cliente_sin_volver'] as const).filter((key) =>
       this.isOn(organizationId, branchId, key),
     );
     if (on.length === 0) return;
@@ -765,14 +825,15 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
         !this.conversation(cfg, c.phone)?.botPaused,
     );
     const branchIds = db.branches.filter((b) => b.organizationId === organizationId).map((b) => b.id);
-    const insights = on.includes('cliente_sin_volver')
+    const insights = on.some((key) => key === 'cliente_sin_volver' || key === 'resena_google')
       ? this.insights.insights(organizationId, branchIds, now.getTime())
       : {};
+    const reviewUrl = googleReviewUrl(db, organizationId, branchId);
     for (const recipe of on) {
       const settings = this.settings(organizationId, branchId, recipe);
       for (const c of eligible) {
         if (left <= 0) return;
-        const found = this.occasion(recipe, settings, c, insights[c.id], today, now.getTime());
+        const found = this.occasion(recipe, settings, c, insights[c.id], today, now.getTime(), reviewUrl);
         if (!found) continue;
         const key = `${recipe}:${c.id}:${found.occurrence}`;
         if (this.settled(organizationId, key)) continue;
@@ -807,6 +868,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     insight: Parameters<typeof lastPurchaseOf>[1],
     today: string,
     now: number,
+    reviewUrl: string,
   ): { occurrence: string; values: Record<string, string> } | null {
     if (recipe === 'cumpleanos') {
       const year = Number(today.slice(0, 4));
@@ -819,6 +881,13 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
       const away = last ? now - Date.parse(last) : 0;
       return last && away >= settings.amount * DAY && away < FORGOTTEN_MS
         ? { occurrence: last, values: {} }
+        : null;
+    }
+    if (recipe === 'resena_google') {
+      const paid = insight?.lastOrderAt;
+      const since = paid ? now - Date.parse(paid) : -1;
+      return reviewUrl && since >= settings.amount * HOUR && since < settings.amount * HOUR + REVIEW_WINDOW_MS
+        ? { occurrence: 'unica', values: { enlace: reviewUrl } }
         : null;
     }
     const db = this.store.getRawDatabase();

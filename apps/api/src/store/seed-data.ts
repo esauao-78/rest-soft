@@ -124,6 +124,8 @@ import type {
   MetaSignupSettings,
   OwnerAssistantRecord,
   AutomationRun,
+  FormRecord,
+  FormResponse,
   BranchAutomations,
   TaskRecord,
   MercadoPagoIntentRecord,
@@ -246,6 +248,9 @@ export interface PersistedTenantDatabase {
   tasksByBranch?: Record<string, TaskRecord[]>;
   automationsByBranch?: Record<string, BranchAutomations>;
   automationRunsByOrg?: Record<string, AutomationRun[]>;
+  formsByBranch?: Record<string, FormRecord[]>;
+  formResponsesByBranch?: Record<string, FormResponse[]>;
+  googleReviewByBranch?: Record<string, { organizationId: string; url: string }>;
   encryptionKeyState?: { keyId: string; since: string };
   saasModuleEntitlements?: SaasModuleEntitlement[];
   hrEmployersByOrg?: Record<string, HrEmployer[]>;

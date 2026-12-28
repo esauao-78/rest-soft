@@ -14,6 +14,8 @@ import type {
   UpdateOwnerAssistantInput,
   WhatsAppBotConfig,
   WhatsAppConversation,
+  FormRecord,
+  FormResponse,
 } from '@mesa-norte/contracts';
 import * as crypto from 'node:crypto';
 import { localDate, localHour } from '../finance/bank-ledger';
@@ -445,6 +447,30 @@ export class OwnerAssistantService implements OnModuleInit, OnModuleDestroy {
       ].join('\n');
       const short = `${handOff.complaint ? 'queja de' : 'espera respuesta'} ${conv.customerName} (${phone}). ${about}`;
       await this.send(owner, 'aviso', text, short.slice(0, 600));
+    } catch (error) {
+      this.logger.warn(`Aviso al dueño sin enviar: ${(error as Error)?.name ?? 'error'}`);
+    }
+  }
+
+  /** Alguien calificó mal en una encuesta. Nunca lanza */
+  async notifyLowRating(form: FormRecord, response: FormResponse): Promise<void> {
+    try {
+      const owner = this.find(form.organizationId, form.branchId);
+      if (!owner?.phone || owner.alerts === 'ninguna' || !this.entitled(owner)) return;
+      if (!this.allow(`alert:${form.branchId}`, MAX_ALERTS_PER_HOUR, 60 * MINUTE)) return;
+      const who = [response.name || 'Sin nombre', response.phone].filter(Boolean).join(' · ');
+      const text = [
+        `*Calificación baja: ${response.rating} de 5*`,
+        form.title,
+        who,
+        ...response.answers.map((a) => `${a.label}: ${a.value.join(', ').slice(0, 300)}`),
+      ].join('\n');
+      await this.send(
+        owner,
+        'aviso',
+        text.slice(0, 1500),
+        `calificación de ${response.rating} de 5 en «${form.title}» (${who})`.slice(0, 600),
+      );
     } catch (error) {
       this.logger.warn(`Aviso al dueño sin enviar: ${(error as Error)?.name ?? 'error'}`);
     }

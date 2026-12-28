@@ -24,11 +24,13 @@ import { CostingService } from './costing/costing.service';
 import { ApiController } from './controllers/api.controller';
 import { FinanceController } from './controllers/finance.controller';
 import { WhatsappSenderService } from './notifications/whatsapp-sender.service';
+import { FormsController, PublicFormsController } from './controllers/forms.controller';
 import { MarketingController } from './controllers/marketing.controller';
 import { OperationsController } from './controllers/operations.controller';
 import { StockCountsService } from './inventory/stock-counts.service';
 import { DataResetService } from './ops/data-reset.service';
 import { AutomationsService } from './crm/automations.service';
+import { FormsService } from './crm/forms.service';
 import { CrmService } from './crm/crm.service';
 import { CustomerInsightsService } from './crm/customer-insights.service';
 import { ReservationChatService } from './crm/reservation-chat.service';
@@ -65,7 +67,7 @@ import { TenantStoreService } from './store/tenant-store.service';
 import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
-  controllers: [FinanceController, InvoicingController, MarketingController, OperationsController, ApiController],
+  controllers: [FinanceController, InvoicingController, MarketingController, FormsController, PublicFormsController, OperationsController, ApiController],
   providers: [
     { provide: APP_GUARD, useClass: SubscriptionGuard },
     TenantStoreService,
@@ -88,6 +90,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     CustomerInsightsService,
     TasksService,
     AutomationsService,
+    FormsService,
     ReservationChatService,
     WhatsappSenderService,
     CommerceService,

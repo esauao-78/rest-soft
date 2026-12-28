@@ -14,20 +14,27 @@ import type {
   ExpenseCategoryRecord,
   ExpensePaymentInput,
   ExpensesResponse,
+  FormRecord,
+  FormResponse,
+  FormsState,
+  FormSubmitted,
   MonthlyStatement,
   OtherTransactionCategory,
   OtherTransactionRecord,
   PaymentTerms,
+  PublicForm,
   ReceivablesResponse,
   ReconcileSessionInput,
   ReconciliationDetail,
   ReservationRecord,
   SalesHistoryResponse,
   SaveExpenseInput,
+  SaveFormInput,
   SaveStockCountLine,
   SaveTaskInput,
   StatementCostMode,
   StockCountRecord,
+  SubmitFormInput,
   SuppliersResponse,
   TaskRecord,
   TaskStatus,
@@ -300,6 +307,32 @@ export const suiteApi = {
     send<{ task: TaskRecord }>('PATCH', branchId, `/tasks/${id(taskId)}/status`, { status }),
   removeTask: (branchId: string, taskId: string) =>
     send('DELETE', branchId, `/tasks/${id(taskId)}`),
+  // Formularios y encuestas
+  forms: (branchId: string) => apiFetch<FormsState>(path(branchId, '/forms')),
+  saveForm: (branchId: string, formId: string | null, body: SaveFormInput) =>
+    send<{ form: FormRecord }>(
+      formId ? 'PATCH' : 'POST',
+      branchId,
+      formId ? `/forms/${id(formId)}` : '/forms',
+      body,
+    ),
+  deleteForm: (branchId: string, formId: string) =>
+    send('DELETE', branchId, `/forms/${id(formId)}`),
+  formResponses: (branchId: string, formId: string) =>
+    apiFetch<{ form: FormRecord; responses: FormResponse[] }>(
+      path(branchId, `/forms/${id(formId)}/responses`),
+    ),
+  deleteFormResponse: (branchId: string, formId: string, responseId: string) =>
+    send('DELETE', branchId, `/forms/${id(formId)}/responses/${id(responseId)}`),
+  saveGoogleReview: (branchId: string, url: string) =>
+    send<FormsState>('PATCH', branchId, '/forms/google-review', { url }),
+  publicForm: (slug: string) => apiFetch<PublicForm>(`/public/forms/${id(slug)}`, {}, null),
+  submitForm: (slug: string, body: SubmitFormInput) =>
+    apiFetch<FormSubmitted>(
+      `/public/forms/${id(slug)}`,
+      { method: 'POST', body: JSON.stringify(body) },
+      null,
+    ),
   automations: (branchId: string) => apiFetch<AutomationsState>(path(branchId, '/automations')),
   updateAutomations: (branchId: string, body: UpdateAutomationsInput) =>
     send<AutomationsState>('PATCH', branchId, '/automations', body),

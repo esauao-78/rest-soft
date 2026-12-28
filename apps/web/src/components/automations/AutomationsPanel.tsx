@@ -40,6 +40,7 @@ const SAMPLE: Record<string, string> = {
   personas: '4 personas',
   premio: 'Postre gratis',
   puntos: '120',
+  enlace: 'https://g.page/r/tu-restaurante/review',
 };
 
 const RUN_TONE = { hecho: 'ok', omitido: 'warn', fallido: 'error', enviando: 'info' } as const;

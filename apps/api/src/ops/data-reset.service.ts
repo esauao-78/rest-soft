@@ -321,6 +321,9 @@ export class DataResetService {
         }
       }
       for (const task of db.tasksByBranch?.[id] ?? []) task.customerId = null;
+      for (const response of db.formResponsesByBranch?.[id] ?? []) {
+        Object.assign(response, { customerId: null, name: '', phone: '', email: '' });
+      }
     }
     for (const run of db.automationRunsByOrg?.[organizationId] ?? []) {
       run.customerId = null;

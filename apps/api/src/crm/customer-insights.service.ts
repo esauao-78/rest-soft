@@ -140,6 +140,17 @@ export class CustomerInsightsService {
           detail: m.content.slice(0, 200),
         });
       }
+      for (const r of db.formResponsesByBranch?.[branchId] ?? []) {
+        if (r.customerId !== customer.id) continue;
+        const form = (db.formsByBranch?.[branchId] ?? []).find((f) => f.id === r.formId);
+        timeline.push({
+          id: r.id,
+          at: r.at,
+          kind: 'respuesta',
+          title: `Contestó «${form?.title ?? 'un formulario'}»${r.rating ? ` · ${r.rating} de 5` : ''}`,
+          detail: r.answers.map((a) => `${a.label}: ${a.value.join(', ')}`).join(' · ').slice(0, 300),
+        });
+      }
       for (const t of db.tasksByBranch?.[branchId] ?? []) {
         if (t.customerId !== customer.id) continue;
         timeline.push({

@@ -8,7 +8,7 @@ export type ConsentChannel = 'whatsapp' | 'email' | 'sms';
 export interface ConsentRecord {
   granted: boolean;
   at: string;
-  source: 'restaurante' | 'mi_club' | 'importacion' | 'whatsapp';
+  source: 'restaurante' | 'mi_club' | 'importacion' | 'whatsapp' | 'formulario';
   by: string;
 }
 
@@ -101,7 +101,7 @@ export function inSegment(
 export interface CustomerTimelineEntry {
   id: string;
   at: string;
-  kind: 'pedido' | 'puntos' | 'reserva' | 'mensaje' | 'tarea';
+  kind: 'pedido' | 'puntos' | 'reserva' | 'mensaje' | 'tarea' | 'respuesta';
   title: string;
   detail: string;
 }
@@ -242,6 +242,7 @@ export type AutomationKey =
   | 'cliente_sin_volver'
   | 'cumpleanos'
   | 'premio_alcanzado'
+  | 'resena_google'
   | 'queja_tarea';
 
 export interface AutomationSettings {
@@ -335,11 +336,24 @@ export const AUTOMATION_RECIPES: readonly AutomationRecipe[] = [
     key: 'queja_tarea',
     group: 'equipo',
     name: 'Dar seguimiento a las quejas',
-    description: 'Cada queja que llega por WhatsApp crea una tarea urgente con lo que pasó.',
+    description:
+      'Cada queja que llega por WhatsApp crea una tarea urgente con lo que pasó. Las calificaciones bajas de tus encuestas usan el mismo plazo y responsable.',
     variables: [],
     defaultText: '',
     amount: { label: 'Horas para resolverla', unit: 'horas para resolver', min: 1, max: 48, initial: 2 },
     task: true,
+  },
+  {
+    key: 'resena_google',
+    group: 'clientes',
+    name: 'Pedir una reseña en Google',
+    description:
+      'Unas horas después de pagar, una sola vez por cliente y a todos por igual. No ofrezcas nada a cambio: Google lo prohíbe.',
+    variables: ['nombre', 'negocio', 'enlace'],
+    defaultText:
+      'Hola {nombre}, gracias por tu visita a {negocio}. ¿Nos cuentas cómo te fue en Google? {enlace}',
+    amount: { label: 'Horas después de pagar', unit: 'horas después', min: 1, max: 24, initial: 2 },
+    promo: true,
   },
   {
     key: 'cliente_sin_volver',
