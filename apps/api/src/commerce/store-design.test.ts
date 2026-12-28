@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   DEFAULT_STORE_DESIGN,
+  STORE_DESIGN_LIMITS,
   colorContrast,
   storeTheme,
   type StoreDesignOverview,
@@ -181,7 +182,7 @@ describe('Diseño de la tienda con IA', () => {
     await send('foto', html).expect(400);
     await send('otro', PNG).expect(400);
     await send('foto', Buffer.concat([PNG, Buffer.alloc(1_500_000)])).expect(400);
-    for (let i = 0; i < 6; i += 1) await upload('foto');
+    for (let i = 0; i < STORE_DESIGN_LIMITS.photos; i += 1) await upload('foto');
     await send('foto', PNG).expect(400);
 
     const design = { ...DEFAULT_STORE_DESIGN };

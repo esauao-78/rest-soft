@@ -30,7 +30,7 @@ export const STORE_DESIGN_LIMITS = {
   name: 40,
   tagline: 80,
   description: 240,
-  photos: 6,
+  photos: 12,
   /** Fotos que se envían a la IA */
   aiPhotos: 5,
   imageBytes: 1_500_000,

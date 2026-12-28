@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Delete,
-  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -15,8 +14,10 @@ import {
 import type { SaveFormInput, SubmitFormInput } from '@mesa-norte/contracts';
 import type { Request } from 'express';
 import { AuthService } from '../auth/auth.service';
+import { connectionOf } from '../common/connection';
 import { FormsService } from '../crm/forms.service';
 import { SaasBillingService } from '../saas/saas-billing.service';
+import { crmManager } from './crm-manager';
 
 /** Formularios, encuestas y cuestionarios de una sucursal */
 @Controller('branches/:branchId/forms')
@@ -28,18 +29,7 @@ export class FormsController {
   ) {}
 
   private manager(authHeader: string | undefined, branchId: string) {
-    const session = this.auth.authenticateHeader(authHeader);
-    if (!session.allowedBranches.some((b) => b.id === branchId)) {
-      throw new ForbiddenException('No tienes acceso a esta sucursal o pertenece a otra empresa.');
-    }
-    if (session.role !== 'owner' && session.role !== 'manager') {
-      throw new ForbiddenException('Solo el dueño o gerente puede ver los formularios.');
-    }
-    this.saas.assertModuleEntitled(session.organization.id, branchId, 'crm');
-    return {
-      organizationId: session.organization.id,
-      actor: { userId: session.user.id, fullName: session.user.fullName },
-    };
+    return crmManager(this.auth, this.saas, authHeader, branchId);
   }
 
   @Get()
@@ -122,8 +112,6 @@ export class PublicFormsController {
   @Post(':slug')
   @HttpCode(200)
   submit(@Param('slug') slug: string, @Body() body: SubmitFormInput, @Req() req: Request) {
-    // El último valor lo escribe el proxy del servidor; los anteriores los puede inventar el visitante
-    const connection = req.header('x-forwarded-for')?.split(',').at(-1)?.trim() || req.ip || '';
-    return this.forms.submit(slug, body ?? ({} as SubmitFormInput), connection);
+    return this.forms.submit(slug, body ?? ({} as SubmitFormInput), connectionOf(req));
   }
 }

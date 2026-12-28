@@ -382,3 +382,4 @@ export function formatMxn(cents: number, options?: { showDecimalsWhenWhole?: boo
 export * from './marketing';
 export * from './data-reset';
 export * from './forms';
+export * from './promo-pages';

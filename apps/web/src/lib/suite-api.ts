@@ -22,7 +22,11 @@ import type {
   OtherTransactionCategory,
   OtherTransactionRecord,
   PaymentTerms,
+  PromoDraft,
+  PromoPage,
+  PromoPagesState,
   PublicForm,
+  PublicPromo,
   ReceivablesResponse,
   ReconcileSessionInput,
   ReconciliationDetail,
@@ -30,6 +34,7 @@ import type {
   SalesHistoryResponse,
   SaveExpenseInput,
   SaveFormInput,
+  SavePromoInput,
   SaveStockCountLine,
   SaveTaskInput,
   StatementCostMode,
@@ -331,6 +336,29 @@ export const suiteApi = {
     apiFetch<FormSubmitted>(
       `/public/forms/${id(slug)}`,
       { method: 'POST', body: JSON.stringify(body) },
+      null,
+    ),
+  // Páginas de promociones
+  promoPages: (branchId: string) => apiFetch<PromoPagesState>(path(branchId, '/promo-pages')),
+  savePromoPage: (branchId: string, pageId: string | null, body: SavePromoInput) =>
+    send<{ page: PromoPage }>(
+      pageId ? 'PATCH' : 'POST',
+      branchId,
+      pageId ? `/promo-pages/${id(pageId)}` : '/promo-pages',
+      body,
+    ),
+  deletePromoPage: (branchId: string, pageId: string) =>
+    send('DELETE', branchId, `/promo-pages/${id(pageId)}`),
+  draftPromoPage: (
+    branchId: string,
+    body: { brief: string; couponCode: string | null; endsOn: string },
+  ) => send<{ draft: PromoDraft }>('POST', branchId, '/promo-pages/draft', body),
+  publicPromo: (slug: string, signal?: AbortSignal) =>
+    apiFetch<PublicPromo>(`/public/promo-pages/${id(slug)}`, { signal }, null),
+  countPromo: (slug: string, kind: 'visita' | 'clic') =>
+    apiFetch(
+      `/public/promo-pages/${id(slug)}/count`,
+      { method: 'POST', body: JSON.stringify({ kind }), keepalive: true },
       null,
     ),
   automations: (branchId: string) => apiFetch<AutomationsState>(path(branchId, '/automations')),

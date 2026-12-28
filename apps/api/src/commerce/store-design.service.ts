@@ -174,6 +174,12 @@ export class StoreDesignService {
     if (design && [design.logoId, design.heroId].includes(imageId)) {
       throw new ConflictException('Tu tienda publicada usa esta imagen. Publica otro diseño antes de quitarla.');
     }
+    const promo = (this.store.getRawDatabase().promoPagesByBranch?.[branchId] ?? []).find(
+      (p) => p.imageId === imageId,
+    );
+    if (promo) {
+      throw new ConflictException(`La página «${promo.title}» usa esta foto. Cámbiala ahí primero.`);
+    }
     this.dropImage(state, imageId);
     this.store.persistAndAudit();
     return this.overview(session, branchId);

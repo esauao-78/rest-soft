@@ -27,6 +27,10 @@ export function formatBirthday(birthday: string): string {
   return `${day} de ${MONTHS[(month ?? 1) - 1]}`;
 }
 
+/** «2027-01-05» → «5 de enero de 2027» */
+export const longDate = (iso: string): string =>
+  `${formatBirthday(iso.slice(5))} de ${iso.slice(0, 4)}`;
+
 /** Qué regala o descuenta el cupón */
 export function describeCoupon(
   coupon: DemoCoupon,

@@ -25,11 +25,13 @@ import { ApiController } from './controllers/api.controller';
 import { FinanceController } from './controllers/finance.controller';
 import { WhatsappSenderService } from './notifications/whatsapp-sender.service';
 import { FormsController, PublicFormsController } from './controllers/forms.controller';
+import { PromoPagesController, PublicPromoPagesController } from './controllers/promo-pages.controller';
 import { MarketingController } from './controllers/marketing.controller';
 import { OperationsController } from './controllers/operations.controller';
 import { StockCountsService } from './inventory/stock-counts.service';
 import { DataResetService } from './ops/data-reset.service';
 import { AutomationsService } from './crm/automations.service';
+import { PromoPagesService } from './crm/promo-pages.service';
 import { FormsService } from './crm/forms.service';
 import { CrmService } from './crm/crm.service';
 import { CustomerInsightsService } from './crm/customer-insights.service';
@@ -67,7 +69,7 @@ import { TenantStoreService } from './store/tenant-store.service';
 import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
-  controllers: [FinanceController, InvoicingController, MarketingController, FormsController, PublicFormsController, OperationsController, ApiController],
+  controllers: [FinanceController, InvoicingController, MarketingController, FormsController, PublicFormsController, PromoPagesController, PublicPromoPagesController, OperationsController, ApiController],
   providers: [
     { provide: APP_GUARD, useClass: SubscriptionGuard },
     TenantStoreService,
@@ -91,6 +93,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     TasksService,
     AutomationsService,
     FormsService,
+    PromoPagesService,
     ReservationChatService,
     WhatsappSenderService,
     CommerceService,

@@ -26,6 +26,7 @@ import {
 } from '@mesa-norte/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { OwnerAssistantService } from '../ai/owner-assistant.service';
+import { RateLimit } from '../common/rate-limit';
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { AutomationsService } from './automations.service';
@@ -66,7 +67,7 @@ function realDate(value: string): boolean {
 /** Formularios, encuestas y cuestionarios con enlace público */
 @Injectable()
 export class FormsService {
-  private readonly hits = new Map<string, number[]>();
+  private readonly hits = new RateLimit(WINDOW_MS);
 
   constructor(
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
@@ -477,15 +478,7 @@ export class FormsService {
   }
 
   private limit(key: string, max: number): void {
-    const now = Date.now();
-    if (this.hits.size > 5000) {
-      for (const [k, at] of this.hits) if (now - (at.at(-1) ?? 0) > WINDOW_MS) this.hits.delete(k);
-    }
-    const recent = (this.hits.get(key) ?? []).filter((at) => now - at < WINDOW_MS);
-    if (recent.length >= max) {
-      throw new HttpException('Hay muchas respuestas en este momento. Intenta en unos minutos.', 429);
-    }
-    recent.push(now);
-    this.hits.set(key, recent);
+    if (this.hits.allow(key, max)) return;
+    throw new HttpException('Hay muchas respuestas en este momento. Intenta en unos minutos.', 429);
   }
 }

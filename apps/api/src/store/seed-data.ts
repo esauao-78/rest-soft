@@ -126,6 +126,7 @@ import type {
   AutomationRun,
   FormRecord,
   FormResponse,
+  PromoPage,
   BranchAutomations,
   TaskRecord,
   MercadoPagoIntentRecord,
@@ -248,6 +249,7 @@ export interface PersistedTenantDatabase {
   tasksByBranch?: Record<string, TaskRecord[]>;
   automationsByBranch?: Record<string, BranchAutomations>;
   automationRunsByOrg?: Record<string, AutomationRun[]>;
+  promoPagesByBranch?: Record<string, PromoPage[]>;
   formsByBranch?: Record<string, FormRecord[]>;
   formResponsesByBranch?: Record<string, FormResponse[]>;
   googleReviewByBranch?: Record<string, { organizationId: string; url: string }>;
