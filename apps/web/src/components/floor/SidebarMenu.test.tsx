@@ -1,9 +1,19 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { ALL_USER_VIEWS } from '@mesa-norte/contracts';
 import { SidebarMenu } from './SidebarMenu';
 
 describe('SidebarMenu', () => {
+  beforeEach(() => sessionStorage.clear());
+
+  it('al regresar a Mesas deja abierta la lista del último módulo', () => {
+    const first = render(<SidebarMenu currentHref="/operacion/mesas" views={[...ALL_USER_VIEWS]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Productos' }));
+    first.unmount();
+    render(<SidebarMenu currentHref="/operacion/mesas" views={[...ALL_USER_VIEWS]} />);
+    expect(screen.getByRole('link', { name: 'Fichas técnicas' })).toBeTruthy();
+  });
+
   it('abre Operación y cambia de lista sin acumular abiertas', () => {
     render(<SidebarMenu currentHref="/operacion/mesas" views={[...ALL_USER_VIEWS]} />);
     expect(screen.getByRole('link', { name: 'Mesas' }).getAttribute('aria-current')).toBe('page');
@@ -73,6 +83,7 @@ describe('SidebarMenu', () => {
     expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
       'Ingredientes',
       'Recetas',
+      'Subrecetas',
       'Control de stock',
       'Conteo físico',
       'Mermas',

@@ -154,6 +154,8 @@ export interface SubRecipe {
   /** Porcentaje de rendimiento (ej. 90 = 10% merma de limpieza/cocción) */
   yieldPercent: number;
   lines: RecipeLine[];
+  /** Ficha técnica imprimible */
+  sheet?: TechnicalSheet;
   updatedAt: string;
 }
 

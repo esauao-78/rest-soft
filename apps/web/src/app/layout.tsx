@@ -1,7 +1,9 @@
+import { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import { ClerkAuthWrapper } from '@/components/auth/ClerkWrapper';
 import { SubscriptionBlockScreen } from '@/components/billing/SubscriptionNotices';
+import { ModuleTrail } from '@/components/suite/ModuleTrail';
 import './globals.css';
 
 const inter = Inter({
@@ -52,6 +54,9 @@ export default function RootLayout({
         </a>
         <ClerkAuthWrapper publishableKey={clerkPublishableKey}>{children}</ClerkAuthWrapper>
         <SubscriptionBlockScreen />
+        <Suspense fallback={null}>
+          <ModuleTrail />
+        </Suspense>
       </body>
     </html>
   );

@@ -1,10 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import {
   AlertCircle,
-  ArrowLeft,
   CheckCircle2,
   QrCode,
   RefreshCw,
@@ -19,6 +17,7 @@ import {
 } from '@mesa-norte/contracts';
 import { apiClient, getStoredBranchId, getStoredToken } from '@/lib/api-client';
 import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
+import { ModuleNav } from '@/components/suite/ModuleNav';
 
 export default function EquiposMantenimientoPage() {
   const [branchId, setBranchId] = useState<string | null>(null);
@@ -89,13 +88,7 @@ export default function EquiposMantenimientoPage() {
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
       <header className="flex h-16 items-center justify-between bg-[#103D40] px-4 text-white">
         <div className="flex items-center gap-3">
-          <Link
-            href="/operacion/mesas"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/15 px-3 text-xs font-semibold hover:bg-white/25"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <span>Mesas</span>
-          </Link>
+          <ModuleNav />
           <div>
             <h1 className="flex items-center gap-2 text-base font-bold">
               <Wrench className="h-4 w-4 text-amber-300" />

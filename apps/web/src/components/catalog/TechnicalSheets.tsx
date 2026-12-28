@@ -18,6 +18,7 @@ import {
   type TechnicalSheet,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { subRecipeCostCents } from '@/lib/recipes';
 import { matchesText, sumBy } from '@/lib/suite';
 import { EMPTY_SHEET, printTechnicalSheet, shortQuantity } from '@/lib/technical-sheet';
 import {
@@ -43,12 +44,35 @@ interface SheetsData {
   onSaved: (message: string) => Promise<void>;
 }
 
+/** Lo que puede tener ficha: un producto del menú o una subreceta */
+interface Subject {
+  id: string;
+  name: string;
+  sku: string;
+  imageUrl: string | null;
+  priceCents: number;
+  /** Solo en subrecetas */
+  sub?: SubRecipe;
+}
+
 interface Row {
-  product: CatalogProduct;
-  recipe: ProductRecipe | null;
+  subject: Subject;
+  recipe: Pick<ProductRecipe, 'lines' | 'yieldPercent' | 'sheet'> | null;
+  requiresPreparation: boolean;
+  costCents: number;
   category: string;
+  categoryId: string;
   status: keyof typeof STATUS;
 }
+
+const statusOf = (recipe: Row['recipe']): Row['status'] =>
+  recipe?.sheet && (recipe.sheet.steps.length > 0 || recipe.sheet.presentation)
+    ? 'completa'
+    : recipe?.lines.length
+      ? 'receta'
+      : 'vacia';
+
+const SUB_RECIPES = 'Subrecetas';
 
 const STATUS = {
   completa: ['Con ficha', 'ok'],
@@ -57,7 +81,7 @@ const STATUS = {
 } as const;
 
 const COLUMNS: Array<Column<Row>> = [
-  { label: 'Producto', value: (r) => r.product.name },
+  { label: 'Producto o subreceta', value: (r) => r.subject.name },
   { label: 'Categoría', value: (r) => r.category, wide: true },
   {
     label: 'Tiempo',
@@ -69,8 +93,8 @@ const COLUMNS: Array<Column<Row>> = [
   },
   {
     label: 'Costo',
-    value: (r) => (r.recipe?.lines.length ? r.recipe.computedCostCents / 100 : null),
-    render: (r) => (r.recipe?.lines.length ? formatMxn(r.recipe.computedCostCents) : '—'),
+    value: (r) => (r.recipe?.lines.length ? r.costCents / 100 : null),
+    render: (r) => (r.recipe?.lines.length ? formatMxn(r.costCents) : '—'),
     right: true,
     wide: true,
   },
@@ -96,42 +120,64 @@ export function TechnicalSheets({
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const rows = products.map<Row>((product) => {
-    const recipe = recipeOfProduct(data.recipes, product);
-    const sheet = recipe?.sheet;
-    return {
-      product,
-      recipe,
-      category: data.categories.find((c) => c.id === product.categoryId)?.name ?? 'General',
-      status: sheet && (sheet.steps.length > 0 || sheet.presentation)
-        ? 'completa'
-        : recipe?.lines.length
-          ? 'receta'
-          : 'vacia',
-    };
-  });
-  const current = rows.find((r) => r.product.id === productId);
+  const [creating, setCreating] = useState(false);
+  const rows = [
+    ...products.map<Row>((product) => {
+      const recipe = recipeOfProduct(data.recipes, product);
+      return {
+        subject: {
+          id: product.id,
+          name: product.name,
+          sku: product.sku,
+          imageUrl: product.imageUrl ?? null,
+          priceCents: product.basePriceCents,
+        },
+        recipe,
+        requiresPreparation: recipe?.requiresPreparation ?? true,
+        costCents: recipe?.computedCostCents ?? 0,
+        category: data.categories.find((c) => c.id === product.categoryId)?.name ?? 'General',
+        categoryId: product.categoryId,
+        status: statusOf(recipe),
+      };
+    }),
+    ...data.subRecipes.map<Row>((sub) => ({
+      subject: { id: sub.id, name: sub.name, sku: '', imageUrl: null, priceCents: 0, sub },
+      recipe: sub,
+      requiresPreparation: true,
+      costCents: subRecipeCostCents(sub, data.ingredients),
+      category: SUB_RECIPES,
+      categoryId: SUB_RECIPES,
+      status: statusOf(sub),
+    })),
+  ].sort((a, b) => a.subject.name.localeCompare(b.subject.name, 'es'));
+  const current = rows.find((r) => r.subject.id === productId);
   if (current) {
     return (
       <SheetEditor
-        key={current.product.id}
+        key={current.subject.id}
         {...data}
-        product={current.product}
+        product={current.subject}
         category={current.category}
         recipe={current.recipe}
+        requiresPreparation={current.requiresPreparation}
         onClose={() => onOpen(null)}
       />
     );
   }
   const shown = rows
     .filter((r) => !status || r.status === status)
-    .filter((r) => !categoryId || r.product.categoryId === categoryId)
-    .filter((r) => matchesText(search, r.product.name, r.product.sku))
-    .sort((a, b) => a.product.name.localeCompare(b.product.name, 'es'));
+    .filter((r) => !categoryId || r.categoryId === categoryId)
+    .filter((r) => matchesText(search, r.subject.name, r.subject.sku));
   return (
     <div className="space-y-4">
       <Toolbar
-        search={{ value: search, onChange: setSearch, placeholder: 'Buscar producto' }}
+        search={{ value: search, onChange: setSearch, placeholder: 'Buscar producto o subreceta' }}
+        actions={
+          <button type="button" onClick={() => setCreating(true)} className={BUTTON.primary}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Crear ficha técnica
+          </button>
+        }
         onClear={() => {
           setSearch('');
           setStatus('');
@@ -150,23 +196,108 @@ export function TechnicalSheets({
           all="Todas"
           value={categoryId}
           onChange={setCategoryId}
-          options={data.categories.map((c) => [c.id, c.name] as const)}
+          options={[
+            ...data.categories.map((c) => [c.id, c.name] as const),
+            [SUB_RECIPES, SUB_RECIPES] as const,
+          ]}
         />
       </Toolbar>
       <DataTable
         rows={shown}
         columns={COLUMNS}
-        rowKey={(r) => r.product.id}
-        rowLabel={(r) => `ficha de ${r.product.name}`}
+        rowKey={(r) => r.subject.id}
+        rowLabel={(r) => `ficha de ${r.subject.name}`}
         onSelect={onOpen}
         loading={loading}
         empty={
-          products.length === 0
+          rows.length === 0
             ? 'Primero agrega productos a tu catálogo.'
-            : 'Ningún producto coincide con los filtros.'
+            : 'Nada coincide con los filtros.'
         }
       />
+      {creating && (
+        <NewSheetDialog rows={rows} onClose={() => setCreating(false)} onChoose={onOpen} />
+      )}
     </div>
+  );
+}
+
+/** Elige a qué producto o subreceta se le hace la ficha */
+function NewSheetDialog({
+  rows,
+  onChoose,
+  onClose,
+}: {
+  rows: readonly Row[];
+  onChoose: (id: string) => void;
+  onClose: () => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [chosen, setChosen] = useState('');
+  const pending = rows.filter((r) => r.status !== 'completa');
+  const found = pending.filter((r) => matchesText(search, r.subject.name, r.subject.sku));
+  return (
+    <FormDialog
+      title="Crear ficha técnica"
+      submitLabel="Continuar"
+      onClose={onClose}
+      onSubmit={async () => {
+        if (!found.some((r) => r.subject.id === chosen)) {
+          throw new Error('Elige un producto o una subreceta de la lista.');
+        }
+        onChoose(chosen);
+      }}
+    >
+      {pending.length === 0 ? (
+        <p className="text-sm">
+          {rows.length === 0
+            ? 'Primero agrega productos a tu catálogo con el botón Nuevo producto.'
+            : 'Todos tus productos ya tienen ficha técnica. Toca uno en la lista para cambiarla.'}
+        </p>
+      ) : (
+        <>
+          <Field label="Elige el producto o la subreceta">
+            <input
+              type="search"
+              autoFocus
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por nombre"
+              className={INPUT}
+            />
+          </Field>
+          <div
+            role="radiogroup"
+            aria-label="Productos y subrecetas sin ficha"
+            className="max-h-[45dvh] divide-y divide-[#EDF1F3] overflow-y-auto rounded-lg border border-[#DFE5E8]"
+          >
+            {found.map((r) => (
+              <label
+                key={r.subject.id}
+                className="flex min-h-[48px] cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-[#F6F7F9] has-[:checked]:bg-[#E8F7F0]"
+              >
+                <input
+                  type="radio"
+                  name="ficha"
+                  checked={chosen === r.subject.id}
+                  onChange={() => setChosen(r.subject.id)}
+                  className="h-4 w-4 shrink-0 accent-[#103D40]"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{r.subject.name}</span>
+                  <span className="block text-xs text-[#48606A]">{r.category}</span>
+                </span>
+              </label>
+            ))}
+            {found.length === 0 && (
+              <p className="p-3 text-sm text-[#48606A]">
+                Nada coincide. Si ya tiene ficha, búscala en la lista.
+              </p>
+            )}
+          </div>
+        </>
+      )}
+    </FormDialog>
   );
 }
 
@@ -203,16 +334,19 @@ function SheetEditor({
   category,
   recipe,
   ingredients,
-  subRecipes,
+  subRecipes: allSubRecipes,
+  requiresPreparation,
   onSaved,
   onClose,
 }: SheetsData & {
-  product: CatalogProduct;
+  product: Subject;
   category: string;
-  recipe: ProductRecipe | null;
+  recipe: Row['recipe'];
+  requiresPreparation: boolean;
   onClose: () => void;
 }) {
   const nextKey = useRef(0);
+  const subRecipes = allSubRecipes.filter((s) => s.id !== product.id);
   const saved = recipe?.sheet ?? EMPTY_SHEET;
   const [lines, setLines] = useState<DraftLine[]>(() =>
     (recipe?.lines ?? []).map((l) => ({
@@ -314,12 +448,17 @@ function SheetEditor({
         if (!(info.quantityBase > 0)) throw new Error(`Escribe la cantidad de ${info.name}.`);
         return { kind: info.kind, refId: info.refId, quantityBase: info.quantityBase };
       });
-      await apiClient.saveProductRecipe(branchId, product.id, {
-        requiresPreparation: recipe?.requiresPreparation ?? true,
+      const shared = {
         yieldPercent: Number(yieldPercent) || 100,
         lines: payload,
         sheet: currentSheet(),
-      });
+      };
+      if (product.sub) {
+        const { id, name, yieldBaseQty, yieldUnit } = product.sub;
+        await apiClient.saveSubRecipe(branchId, { id, name, yieldBaseQty, yieldUnit, ...shared });
+      } else {
+        await apiClient.saveProductRecipe(branchId, product.id, { requiresPreparation, ...shared });
+      }
       setDirty(false);
       await onSaved(`Ficha técnica de ${product.name} guardada.`);
       onClose();
@@ -392,8 +531,8 @@ function SheetEditor({
             <h3 className="text-base font-bold">Receta</h3>
             <p className="text-sm text-[#48606A]">
               Costo <strong className="text-[#162A32]">{formatMxn(recipeCents)}</strong>
-              {product.basePriceCents > 0 && recipeCents > 0 && (
-                <> · {Math.round((recipeCents / product.basePriceCents) * 100)}% del precio</>
+              {product.priceCents > 0 && recipeCents > 0 && (
+                <> · {Math.round((recipeCents / product.priceCents) * 100)}% del precio</>
               )}
             </p>
           </div>

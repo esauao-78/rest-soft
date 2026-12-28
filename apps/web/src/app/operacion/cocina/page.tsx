@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
-  ArrowLeft,
   Bell,
   CheckCircle2,
   ChefHat,
@@ -28,6 +27,7 @@ import {
   type WaiterNotification,
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
+import { ModuleNav } from '@/components/suite/ModuleNav';
 
 function formatElapsed(createdAtIso: string, nowMs: number): {
   label: string;
@@ -232,13 +232,7 @@ export default function CocinaKdsPage() {
       {/* Encabezado oscuro KDS */}
       <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#1E353C] bg-[#102126] px-4 py-3">
         <div className="flex items-center gap-3">
-          <Link
-            href="/operacion/mesas"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Salón</span>
-          </Link>
+          <ModuleNav />
           <div className="flex items-center gap-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#BD400D]">
               <ChefHat className="h-5 w-5 text-white" aria-hidden="true" />

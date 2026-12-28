@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ExternalLink, ImagePlus, Sparkles, Trash2 } from 'lucide-react';
+import { ExternalLink, ImagePlus, Sparkles, Trash2 } from 'lucide-react';
 import {
   DEFAULT_STORE_DESIGN,
   STORE_DESIGN_LIMITS as LIMITS,
@@ -17,6 +17,7 @@ import {
 import { StoreDesignPreview } from '@/components/store/StoreDesignPreview';
 import { apiClient, getStoredBranchId } from '@/lib/api-client';
 import { prepareImage } from '@/lib/prepare-image';
+import { ModuleNav } from '@/components/suite/ModuleNav';
 
 const PRIMARY =
   'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#BD400D] px-4 py-2 text-sm font-bold text-white hover:bg-[#9F350A] disabled:opacity-50';
@@ -163,13 +164,7 @@ export default function DisenoTiendaPage() {
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
       <header className="flex flex-wrap items-center justify-between gap-3 bg-[#103D40] px-4 py-3 text-white">
         <div className="flex min-w-0 items-center gap-3">
-          <Link
-            href="/operacion/mesas"
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/15 px-3 text-sm font-semibold hover:bg-white/25"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Salón
-          </Link>
+          <ModuleNav />
           <h1 className="text-lg font-bold">Diseño de tu tienda en línea</h1>
         </div>
         {data && (

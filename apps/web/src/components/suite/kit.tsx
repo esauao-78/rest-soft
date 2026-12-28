@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import Link from 'next/link';
 import {
   AlertCircle,
-  ArrowLeft,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -22,6 +20,7 @@ import {
   type Period,
   type PeriodKind,
 } from '@/lib/suite';
+import { ModuleNav } from './ModuleNav';
 
 export const BUTTON = {
   primary:
@@ -53,13 +52,7 @@ export function SuiteShell({
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
       <header className="flex flex-wrap items-center justify-between gap-2 bg-[#103D40] px-4 py-3 text-white">
         <div className="flex min-w-0 items-center gap-3">
-          <Link
-            href="/operacion/mesas"
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Mesas
-          </Link>
+          <ModuleNav />
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">{title}</h1>
             <p className="truncate text-xs text-white/80">{label}</p>

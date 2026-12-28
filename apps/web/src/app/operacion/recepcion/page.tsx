@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
-  ArrowLeft,
   CheckCircle2,
   KeyRound,
   MapPin,
@@ -24,6 +23,7 @@ import {
   type ServiceRecoveryCaseRecord,
 } from '@mesa-norte/contracts';
 import { apiClient, apiFetch, getStoredBranchId } from '@/lib/api-client';
+import { ModuleNav } from '@/components/suite/ModuleNav';
 
 interface LogisticsOverviewData {
   policy: LogisticsBranchPolicy;
@@ -172,12 +172,7 @@ export default function OperacionRecepcionDespachoPage() {
       <header className="border-b border-[#DFE5E8] bg-[#103D40] px-4 py-3 text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <Link
-              href="/operacion/mesas"
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 hover:bg-white/25"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
+            <ModuleNav />
             <div>
               <h1 className="text-sm font-extrabold">
                 Recepción, Despacho y Liquidación · {branchName || 'Sucursal'}

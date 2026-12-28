@@ -1273,6 +1273,7 @@ export const apiClient = {
       yieldUnit: InventoryBaseUnit;
       yieldPercent?: number;
       lines: RecipeLine[];
+      sheet?: TechnicalSheet;
     },
   ) {
     return apiFetch<{ requestId: string; subRecipe: SubRecipe }>(

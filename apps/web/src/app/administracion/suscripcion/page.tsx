@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
-  ArrowLeft,
   Download,
   ExternalLink,
   RefreshCw,
@@ -23,6 +22,7 @@ import {
 import { MercadoPagoCard } from '@/components/billing/MercadoPagoCard';
 import { apiClient, ApiClientError, getStoredToken } from '@/lib/api-client';
 import { leaveTo } from '@/lib/leave-page';
+import { ModuleNav } from '@/components/suite/ModuleNav';
 
 export default function SuscripcionPage() {
   const [stripe, setStripe] = useState({ sandbox: false, simulator: false, linked: false, locked: false });
@@ -198,13 +198,7 @@ export default function SuscripcionPage() {
       <header className="sticky top-0 z-20 border-b border-[#DFE5E8] bg-[#103D40] text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
-            <Link
-              href="/operacion/mesas"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-sm font-semibold hover:bg-white/20"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Salón</span>
-            </Link>
+            <ModuleNav />
             <div>
               <h1 className="text-base font-bold">
                 Suscripción, Plan y Consumo · {subscription.organizationName}

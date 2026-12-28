@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   CreditCard,
   ExternalLink,
@@ -44,6 +43,7 @@ import {
 import { FacturamaCsdPanel } from '@/components/fiscal/FacturamaCsdPanel';
 import { FiscalCyclePanel } from '@/components/fiscal/FiscalCyclePanel';
 import { CfdiVaultPanel } from '@/components/fiscal/CfdiVaultPanel';
+import { ModuleNav } from '@/components/suite/ModuleNav';
 
 type TabKey = 'mercadopago' | 'cfdi' | 'global' | 'fiscal_saas' | 'ciclo_timbres' | 'boveda_cfdi';
 
@@ -441,13 +441,7 @@ export default function PagosCfdiPage() {
       <header className="sticky top-0 z-20 border-b border-[#DFE5E8] bg-[#103D40] text-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
-            <Link
-              href="/operacion/mesas"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-sm font-semibold hover:bg-white/20"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Salón</span>
-            </Link>
+            <ModuleNav />
             <div>
               <h1 className="text-base font-bold leading-tight">
                 Pagos del Restaurante y CFDI 4.0

@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import QRCode from 'qrcode';
-import { ArrowLeft, Printer, QrCode, RefreshCw, Store } from 'lucide-react';
+import { Printer, QrCode, RefreshCw, Store } from 'lucide-react';
 import { apiClient, getStoredBranchId } from '@/lib/api-client';
+import { ModuleNav } from '@/components/suite/ModuleNav';
 
 interface PrintableQrCard {
   id: string;
@@ -109,13 +109,7 @@ export default function QrMesasImprimiblesPage() {
       <header className="border-b border-[#DFE5E8] bg-[#103D40] px-4 py-3 text-white print:hidden">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Link
-              href="/operacion/mesas"
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20"
-              aria-label="Volver a mesas"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
+            <ModuleNav />
             <div>
               <h1 className="text-sm font-extrabold">Códigos QR fijos por mesa (imprimibles)</h1>
               <p className="text-[11px] text-white/75">

@@ -34,7 +34,8 @@ async function withApp(
 const EMAIL = 'ana@brisadelpuerto.mx';
 const PLATFORM_EMAIL = 'admin@mesanorte.mx';
 
-describe('Cierre de accesos sin contraseña', () => {
+// Cada caso arranca la aplicación completa, a veces varias veces
+describe('Cierre de accesos sin contraseña', { timeout: 20_000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();

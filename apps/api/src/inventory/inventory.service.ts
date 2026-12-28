@@ -51,6 +51,8 @@ export interface SaveSubRecipeInput {
   yieldUnit: InventoryBaseUnit;
   yieldPercent?: number;
   lines: RecipeLine[];
+  /** Sin valor se conserva la ficha guardada */
+  sheet?: Partial<TechnicalSheet>;
 }
 
 export interface SaveProductRecipeInput {
@@ -543,6 +545,7 @@ export class InventoryService {
     const id = input.id?.trim() || `sub-${Date.now().toString(36)}`;
     const yieldPercent = Math.min(100, Math.max(1, Math.round(input.yieldPercent ?? 100)));
 
+    const sheet = input.sheet ? cleanSheet(input.sheet) : list.find((s) => s.id === id)?.sheet;
     const candidate: SubRecipe = {
       id,
       organizationId,
@@ -551,6 +554,7 @@ export class InventoryService {
       yieldUnit: input.yieldUnit,
       yieldPercent,
       lines: input.lines,
+      ...(sheet ? { sheet } : {}),
       updatedAt: new Date().toISOString(),
     };
 

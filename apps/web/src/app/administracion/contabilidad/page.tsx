@@ -1,10 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import {
   AlertCircle,
-  ArrowLeft,
   BookOpen,
   CheckCircle2,
   RefreshCw,
@@ -27,6 +25,7 @@ import { TaxWorkpapersTab } from '@/components/accounting/TaxWorkpapersTab';
 import { PortfolioTab } from '@/components/accounting/PortfolioTab';
 import { AccountingSuiteTab } from '@/components/accounting/AccountingSuiteTab';
 import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
+import { ModuleNav } from '@/components/suite/ModuleNav';
 
 const SAMPLE_OPENING_CSV = `codigo,cargo,abono,rfc,auxiliar
 102.01,60000,0,,Banco inicial
@@ -80,13 +79,7 @@ export default function ContabilidadPage() {
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
       <header className="flex min-h-16 items-center justify-between gap-3 bg-[#103D40] px-4 py-2 text-white">
         <div className="flex items-center gap-3">
-          <Link
-            href="/operacion/mesas"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/15 px-3 text-xs font-semibold hover:bg-white/25"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <span>Mesas</span>
-          </Link>
+          <ModuleNav />
           <div>
             <h1 className="flex items-center gap-2 text-base font-bold">
               <BookOpen className="h-4 w-4 text-amber-300" />

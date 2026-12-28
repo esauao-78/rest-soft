@@ -3,6 +3,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { ClerkProvider, useClerk } from '@clerk/nextjs';
 import { setStoredToken } from '@/lib/api-client';
+import { clearTrail } from '@/lib/module-trail';
 
 /** `stay` cierra la cuenta de Clerk sin salir de la pantalla actual */
 type ClerkSignOut = (options?: { stay?: boolean }) => Promise<void>;
@@ -40,6 +41,7 @@ export function useLogout(): () => void {
   const clerkSignOut = useClerkSignOut();
   return () => {
     setStoredToken(null);
+    clearTrail();
     void clerkSignOut().finally(() => window.location.assign('/acceso'));
   };
 }

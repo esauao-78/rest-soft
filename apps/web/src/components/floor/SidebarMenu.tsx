@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   BarChart3,
@@ -99,6 +99,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     items: [
       { href: '/administracion/inventario', label: 'Ingredientes', views: ['inventario'] },
       { href: '/administracion/inventario?ver=recetas', label: 'Recetas', views: ['inventario'] },
+      { href: '/administracion/inventario?ver=subrecetas', label: 'Subrecetas', views: ['inventario'] },
       { href: '/administracion/inventario?ver=stock', label: 'Control de stock', views: ['inventario'] },
       { href: '/administracion/inventario?ver=conteos', label: 'Conteo físico', views: ['inventario'] },
       { href: '/administracion/inventario?ver=mermas', label: 'Mermas', views: ['inventario'] },
@@ -178,6 +179,21 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
   },
 ];
 
+/** Lista del menú abierta la última vez, para encontrarla igual al regresar a Mesas */
+const OPEN_KEY = 'mesa-norte:menu:abierto:v1';
+
+const pathOf = (href: string) => href.split('?')[0]!;
+
+/** Opción del menú que corresponde a una dirección; sin coincidencia exacta, la de su módulo */
+export function menuItemOf(href: string): { href: string; label: string } | null {
+  const items = MENU.flatMap((group) => group.items);
+  return (
+    items.find((item) => item.href === href) ??
+    items.find((item) => pathOf(item.href) === pathOf(href)) ??
+    null
+  );
+}
+
 interface SidebarMenuProps {
   currentHref: string;
   views: UserViewKey[];
@@ -206,6 +222,15 @@ export function SidebarMenu({
   const [openKey, setOpenKey] = useState<string | null>(
     () => groups.find((g) => g.items.some((i) => i.href === currentHref))?.key ?? null,
   );
+  useEffect(() => {
+    const last = sessionStorage.getItem(OPEN_KEY);
+    if (last && currentHref === '/operacion/mesas') setOpenKey(last);
+  }, [currentHref]);
+  const toggle = (key: string | null) => {
+    setOpenKey(key);
+    if (key) sessionStorage.setItem(OPEN_KEY, key);
+    else sessionStorage.removeItem(OPEN_KEY);
+  };
 
   return (
     <nav aria-label="Módulos" className="space-y-0.5">
@@ -221,10 +246,10 @@ export function SidebarMenu({
               title={group.label}
               onClick={() => {
                 if (collapsed) {
-                  setOpenKey(group.key);
+                  toggle(group.key);
                   onExpand?.();
                 } else {
-                  setOpenKey(open ? null : group.key);
+                  toggle(open ? null : group.key);
                 }
               }}
               className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left md:min-h-[40px] text-sm font-semibold text-[#162A32] hover:bg-[#F6F7F9] ${
@@ -250,7 +275,17 @@ export function SidebarMenu({
                     <Link
                       key={item.href}
                       href={item.href}
-                      onClick={onNavigate}
+                      onClick={(e) => {
+                        sessionStorage.setItem(OPEN_KEY, group.key);
+                        // Otra sección de la misma pantalla: se abre de nuevo para que la muestre
+                        const { pathname, search } = window.location;
+                        const plain = !e.ctrlKey && !e.metaKey && !e.shiftKey;
+                        if (plain && pathOf(item.href) === pathname && item.href !== pathname + search) {
+                          e.preventDefault();
+                          window.location.assign(item.href);
+                        }
+                        onNavigate?.();
+                      }}
                       aria-current={current ? 'page' : undefined}
                       className={`flex min-h-[44px] items-center rounded-lg px-3 py-1 text-sm md:min-h-[34px] font-medium ${
                         current

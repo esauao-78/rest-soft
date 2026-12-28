@@ -45,6 +45,7 @@ import { dayLabel, isPastDay, todayIso } from '@/lib/suite';
 import { CloseCashDialog, MovementDialog, OpenCashDialog } from '@/components/cash/CashDialogs';
 import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
 import { BUTTON, HEADER_LINK } from '@/components/suite/kit';
+import { ModuleNav } from '@/components/suite/ModuleNav';
 
 interface LastSale {
   orderId: string;
@@ -352,13 +353,7 @@ export default function CajaVentasPage() {
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
       <header className="flex flex-wrap items-center justify-between gap-2 bg-[#103D40] px-4 py-3 text-white">
         <div className="flex min-w-0 items-center gap-3">
-          <Link
-            href="/operacion/mesas"
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/25"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Mesas</span>
-          </Link>
+          <ModuleNav />
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold">
               Caja
