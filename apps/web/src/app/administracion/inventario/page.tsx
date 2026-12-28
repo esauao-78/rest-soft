@@ -8,12 +8,14 @@ import { IngredientsTab } from '@/components/inventory/IngredientsTab';
 import { MovementsTab, TransfersTab, WasteTab } from '@/components/inventory/MovementsTabs';
 import { RecipesTab } from '@/components/inventory/RecipesTab';
 import { StockTab } from '@/components/inventory/StockTab';
+import { SubRecipesTab } from '@/components/inventory/SubRecipesTab';
 import { useBranchSession, useResource, useUrlTab } from '@/components/suite/hooks';
 import { HEADER_LINK, Notice, SuiteShell, Tabs } from '@/components/suite/kit';
 
 const TABS = [
   ['ingredientes', 'Ingredientes'],
   ['recetas', 'Recetas'],
+  ['subrecetas', 'Subrecetas'],
   ['stock', 'Control de stock'],
   ['conteos', 'Conteo físico'],
   ['mermas', 'Mermas'],
@@ -71,19 +73,33 @@ export default function InventarioPage() {
         <IngredientsTab
           branchId={branchId}
           ingredients={items.filter((i) => !i.productId)}
+          categories={data?.ingredientCategories ?? []}
           loading={loading}
           onDone={onDone}
         />
       )}
-      {branchId && data && tab === 'recetas' && (
-        <RecipesTab
-          branchId={branchId}
-          ingredients={items}
-          subRecipes={data.subRecipes}
-          recipes={data.productRecipes}
-          products={data.products}
-          onReload={reload}
-        />
+      {/* Las dos siguen abiertas: al ir a crear una subreceta no se pierde la receta a medias */}
+      {branchId && data && (tab === 'recetas' || tab === 'subrecetas') && (
+        <>
+          <div hidden={tab !== 'recetas'}>
+            <RecipesTab
+              branchId={branchId}
+              ingredients={items}
+              subRecipes={data.subRecipes}
+              recipes={data.productRecipes}
+              products={data.products}
+              onReload={reload}
+            />
+          </div>
+          <div hidden={tab !== 'subrecetas'}>
+            <SubRecipesTab
+              branchId={branchId}
+              ingredients={items}
+              subRecipes={data.subRecipes}
+              onReload={reload}
+            />
+          </div>
+        </>
       )}
       {branchId && tab === 'stock' && <StockTab branchId={branchId} {...shared} />}
       {branchId && tab === 'conteos' && (

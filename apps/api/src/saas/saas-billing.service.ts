@@ -1735,6 +1735,11 @@ export class SaasBillingService {
       delete db.paymentsByBranch[bId];
       delete db.refundsByBranch[bId];
       delete db.ingredientsByBranch[bId];
+      delete db.ingredientCategoriesByBranch?.[bId];
+      delete db.promoPagesByBranch?.[bId];
+      delete db.formsByBranch?.[bId];
+      delete db.formResponsesByBranch?.[bId];
+      delete db.googleReviewByBranch?.[bId];
       delete db.purchasesByBranch[bId];
       delete db.expensesByBranch[bId];
       delete db.storefrontByBranch[bId];

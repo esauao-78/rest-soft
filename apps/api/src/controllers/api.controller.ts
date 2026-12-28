@@ -2052,6 +2052,41 @@ export class ApiController {
     };
   }
 
+  /** Agrega una categoría, o le cambia el nombre si llega `previous` */
+  @Post('branches/:branchId/inventory/ingredient-categories')
+  saveIngredientCategory(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { name?: unknown; previous?: unknown },
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return this.inventory.saveIngredientCategory(
+      session.organization.id,
+      branchId,
+      body ?? {},
+      this.toActor(session),
+    );
+  }
+
+  @Delete('branches/:branchId/inventory/ingredient-categories/:name')
+  deleteIngredientCategory(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('name') name: string,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    return this.inventory.deleteIngredientCategory(
+      session.organization.id,
+      branchId,
+      name,
+      this.toActor(session),
+    );
+  }
+
   @Post('branches/:branchId/inventory/subrecipes')
   saveSubRecipe(
     @Headers('authorization') authHeader: string | undefined,

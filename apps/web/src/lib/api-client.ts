@@ -1220,6 +1220,7 @@ export const apiClient = {
       requestId: string;
       branchId: string;
       ingredients: InventoryIngredient[];
+      ingredientCategories: string[];
       lowStockAlerts: Array<{
         ingredientId: string;
         name: string;
@@ -1318,6 +1319,21 @@ export const apiClient = {
   deleteProductRecipe(branchId: string, productId: string) {
     return apiFetch<{ requestId: string; deleted: true; productId: string }>(
       `/branches/${encodeURIComponent(branchId)}/inventory/recipes/${encodeURIComponent(productId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  /** Con `previous` cambia el nombre de esa categoría */
+  saveIngredientCategory(branchId: string, name: string, previous?: string) {
+    return apiFetch<{ categories: string[] }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/ingredient-categories`,
+      { method: 'POST', body: JSON.stringify({ name, previous }) },
+    );
+  },
+
+  deleteIngredientCategory(branchId: string, name: string) {
+    return apiFetch<{ categories: string[] }>(
+      `/branches/${encodeURIComponent(branchId)}/inventory/ingredient-categories/${encodeURIComponent(name)}`,
       { method: 'DELETE' },
     );
   },

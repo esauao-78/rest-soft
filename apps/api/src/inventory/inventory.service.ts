@@ -155,6 +155,17 @@ export interface ApplyOrderInventoryEventInput {
   reason?: string;
 }
 
+const GENERAL_CATEGORY = 'General';
+const MAX_INGREDIENT_CATEGORIES = 60;
+const DEFAULT_INGREDIENT_CATEGORIES = [
+  'Proteína',
+  'Vegetales',
+  'Abarrotes',
+  'Salsas y Aderezos',
+  'Bebidas',
+  'Empaques',
+];
+
 @Injectable()
 export class InventoryService {
   constructor(
@@ -298,6 +309,7 @@ export class InventoryService {
     return {
       branchId,
       ingredients,
+      ingredientCategories: this.ingredientCategories(organizationId, branchId),
       lowStockAlerts,
       subRecipes,
       productRecipes,
@@ -308,6 +320,116 @@ export class InventoryService {
       products,
       orgBranches,
     };
+  }
+
+  // ---------- Categorías de ingredientes ----------
+
+  /** Lo que se compra para cocinar; los productos de reventa usan la categoría del menú */
+  private categorized(organizationId: string, branchId: string): InventoryIngredient[] {
+    return (this.store.getRawDatabase().ingredientsByBranch[branchId] ?? []).filter(
+      (i) => i.organizationId === organizationId && !i.productId,
+    );
+  }
+
+  /** Las guardadas más las que ya usa algún ingrediente */
+  private ingredientCategories(organizationId: string, branchId: string): string[] {
+    const saved =
+      this.store.getRawDatabase().ingredientCategoriesByBranch?.[branchId] ??
+      DEFAULT_INGREDIENT_CATEGORIES;
+    const used = this.categorized(organizationId, branchId).map(
+      (i) => i.category?.trim() || GENERAL_CATEGORY,
+    );
+    return [...new Set([GENERAL_CATEGORY, ...saved, ...used])].sort((a, b) =>
+      a.localeCompare(b, 'es'),
+    );
+  }
+
+  private storeIngredientCategories(
+    organizationId: string,
+    branchId: string,
+    categories: string[],
+    actor: { userId: string; fullName: string },
+    reason: string,
+  ): { categories: string[] } {
+    (this.store.getRawDatabase().ingredientCategoriesByBranch ??= {})[branchId] = categories;
+    this.store.persistAndAudit({
+      organizationId,
+      branchId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'inventory.ingredient_categories_updated',
+      targetType: 'ingredient_category',
+      targetId: branchId,
+      reason,
+    });
+    return { categories: this.ingredientCategories(organizationId, branchId) };
+  }
+
+  private moveCategory(organizationId: string, branchId: string, from: string, to: string): void {
+    for (const item of this.categorized(organizationId, branchId)) {
+      if ((item.category?.trim() || GENERAL_CATEGORY) === from) item.category = to;
+    }
+  }
+
+  private editableCategory(categories: string[], name: string): string {
+    if (name === GENERAL_CATEGORY) {
+      throw new BadRequestException(`«${GENERAL_CATEGORY}» no se puede cambiar ni eliminar.`);
+    }
+    if (!categories.includes(name)) throw new NotFoundException('Esa categoría ya no existe.');
+    return name;
+  }
+
+  saveIngredientCategory(
+    organizationId: string,
+    branchId: string,
+    input: { name?: unknown; previous?: unknown },
+    actor: { userId: string; fullName: string },
+  ): { categories: string[] } {
+    const name = typeof input.name === 'string' ? input.name.replace(/\s+/g, ' ').trim() : '';
+    if (name.length < 2 || name.length > 40) {
+      throw new BadRequestException('Escribe un nombre de 2 a 40 letras para la categoría.');
+    }
+    const current = this.ingredientCategories(organizationId, branchId);
+    const previous =
+      typeof input.previous === 'string' ? this.editableCategory(current, input.previous) : null;
+    const same = current.find(
+      (c) => c !== previous && c.localeCompare(name, 'es', { sensitivity: 'base' }) === 0,
+    );
+    if (same) throw new ConflictException(`Ya tienes la categoría «${same}».`);
+    if (!previous && current.length >= MAX_INGREDIENT_CATEGORIES) {
+      throw new BadRequestException(
+        `Puedes tener hasta ${MAX_INGREDIENT_CATEGORIES} categorías. Elimina alguna.`,
+      );
+    }
+    if (previous) this.moveCategory(organizationId, branchId, previous, name);
+    return this.storeIngredientCategories(
+      organizationId,
+      branchId,
+      [...current.filter((c) => c !== previous), name],
+      actor,
+      previous
+        ? `Cambió la categoría de ingredientes «${previous}» a «${name}»`
+        : `Agregó la categoría de ingredientes «${name}»`,
+    );
+  }
+
+  /** Sus ingredientes no se borran: pasan a General */
+  deleteIngredientCategory(
+    organizationId: string,
+    branchId: string,
+    name: string,
+    actor: { userId: string; fullName: string },
+  ): { categories: string[] } {
+    const current = this.ingredientCategories(organizationId, branchId);
+    this.editableCategory(current, name);
+    this.moveCategory(organizationId, branchId, name, GENERAL_CATEGORY);
+    return this.storeIngredientCategories(
+      organizationId,
+      branchId,
+      current.filter((c) => c !== name),
+      actor,
+      `Eliminó la categoría de ingredientes «${name}»`,
+    );
   }
 
   upsertIngredient(

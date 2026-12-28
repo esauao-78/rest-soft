@@ -1,7 +1,7 @@
 'use client';
 
-import { useId, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { useState } from 'react';
+import { Pencil, Plus, Tags, Trash2 } from 'lucide-react';
 import {
   INVENTORY_UNIT_LABELS,
   formatMxn,
@@ -36,14 +36,7 @@ import {
   type Column,
 } from '@/components/suite/kit';
 
-const DEFAULT_CATEGORIES = [
-  'Proteína',
-  'Vegetales',
-  'Abarrotes',
-  'Salsas y Aderezos',
-  'Bebidas',
-  'Empaques',
-];
+const NEW_CATEGORY = '__nueva__';
 
 export const categoryOf = (ing: InventoryIngredient) => ing.category?.trim() || 'General';
 export const categoriesOf = (list: readonly InventoryIngredient[]) =>
@@ -55,11 +48,14 @@ const costLabel = (ing: InventoryIngredient) =>
 export function IngredientsTab({
   branchId,
   ingredients,
+  categories,
   loading,
   onDone,
 }: {
   branchId: string;
   ingredients: InventoryIngredient[];
+  /** Todas las de la sucursal, también las que aún no se usan */
+  categories: string[];
   loading: boolean;
   onDone: (message: string) => Promise<void>;
 }) {
@@ -68,6 +64,7 @@ export function IngredientsTab({
   const [control, setControl] = useState('');
   const [editing, setEditing] = useState<InventoryIngredient | 'new' | null>(null);
   const [removing, setRemoving] = useState<InventoryIngredient | null>(null);
+  const [managing, setManaging] = useState(false);
 
   const rows = ingredients.filter(
     (i) =>
@@ -136,6 +133,10 @@ export function IngredientsTab({
         actions={
           <>
             <ExportButton name="ingredientes" rows={rows} columns={columns} />
+            <button type="button" onClick={() => setManaging(true)} className={BUTTON.plain}>
+              <Tags className="h-4 w-4" aria-hidden="true" />
+              Agregar categoría
+            </button>
             <button type="button" onClick={() => setEditing('new')} className={BUTTON.primary}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               Nuevo ingrediente
@@ -148,7 +149,7 @@ export function IngredientsTab({
           all="Todas"
           value={category}
           onChange={setCategory}
-          options={categoriesOf(ingredients).map((c) => [c, c] as const)}
+          options={categories.map((c) => [c, c] as const)}
         />
         <FilterSelect
           label="Control de inventario"
@@ -178,12 +179,24 @@ export function IngredientsTab({
           key={editing === 'new' ? 'new' : editing.id}
           branchId={branchId}
           ingredient={editing === 'new' ? null : editing}
-          categories={[...new Set([...categoriesOf(ingredients), ...DEFAULT_CATEGORIES])]}
+          categories={categories}
           onClose={() => setEditing(null)}
           onDone={onDone}
           onRemove={(ing) => {
             setEditing(null);
             setRemoving(ing);
+          }}
+        />
+      )}
+      {managing && (
+        <CategoriesDialog
+          branchId={branchId}
+          categories={categories}
+          ingredients={ingredients}
+          onClose={() => setManaging(false)}
+          onDone={async (message) => {
+            setCategory('');
+            await onDone(message);
           }}
         />
       )}
@@ -208,6 +221,125 @@ export function IngredientsTab({
   );
 }
 
+function CategoriesDialog({
+  branchId,
+  categories,
+  ingredients,
+  onClose,
+  onDone,
+}: {
+  branchId: string;
+  categories: string[];
+  ingredients: InventoryIngredient[];
+  onClose: () => void;
+  onDone: (message: string) => Promise<void>;
+}) {
+  const [name, setName] = useState('');
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const uses = (category: string) => ingredients.filter((i) => categoryOf(i) === category).length;
+  const count = (n: number) => `${n} ${n === 1 ? 'ingrediente' : 'ingredientes'}`;
+
+  if (removing) {
+    return (
+      <FormDialog
+        key="eliminar"
+        title={`¿Eliminar la categoría ${removing}?`}
+        submitLabel="Eliminar"
+        danger
+        onClose={onClose}
+        onSubmit={async () => {
+          await apiClient.deleteIngredientCategory(branchId, removing);
+          await onDone(`Se eliminó la categoría ${removing}.`);
+        }}
+      >
+        <p className="text-sm">
+          {uses(removing) > 0
+            ? `No se borra ningún ingrediente: ${count(uses(removing))} de esta categoría ${uses(removing) === 1 ? 'pasa' : 'pasan'} a General.`
+            : 'Ningún ingrediente la usa.'}
+        </p>
+      </FormDialog>
+    );
+  }
+  return (
+    <FormDialog
+      key="lista"
+      title="Categorías de ingredientes"
+      submitLabel={renaming ? 'Cambiar nombre' : 'Agregar'}
+      dismissLabel="Cerrar"
+      onClose={onClose}
+      onSubmit={async () => {
+        const next = name.trim();
+        await apiClient.saveIngredientCategory(branchId, next, renaming ?? undefined);
+        await onDone(
+          renaming
+            ? `La categoría ${renaming} ahora se llama ${next}.`
+            : `Se agregó la categoría ${next}.`,
+        );
+      }}
+    >
+      <Field label={renaming ? `Nuevo nombre para ${renaming}` : 'Nueva categoría'}>
+        <input
+          key={renaming ?? 'nueva'}
+          autoFocus
+          required
+          minLength={2}
+          maxLength={40}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Ej. Mariscos"
+          className={INPUT}
+        />
+      </Field>
+      {renaming && (
+        <button
+          type="button"
+          onClick={() => {
+            setRenaming(null);
+            setName('');
+          }}
+          className={BUTTON.plain}
+        >
+          Mejor agregar una nueva
+        </button>
+      )}
+      <ul className="divide-y divide-[#EDF1F3] rounded-lg border border-[#DFE5E8]">
+        {categories.map((category) => (
+          <li key={category} className="flex min-h-[48px] items-center gap-1 pl-3 text-sm">
+            <span className="min-w-0 flex-1 break-words">
+              <span className="font-semibold">{category}</span>
+              <span className="block text-xs text-[#48606A]">{count(uses(category))}</span>
+            </span>
+            {category !== 'General' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenaming(category);
+                    setName(category);
+                  }}
+                  aria-label={`Cambiar nombre de ${category}`}
+                  className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[#F6F7F9]"
+                >
+                  <Pencil className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRemoving(category)}
+                  aria-label={`Eliminar ${category}`}
+                  className="flex h-11 w-11 items-center justify-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF2F2]"
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </FormDialog>
+  );
+}
+
 function IngredientDialog({
   branchId,
   ingredient,
@@ -223,14 +355,14 @@ function IngredientDialog({
   onDone: (message: string) => Promise<void>;
   onRemove: (ingredient: InventoryIngredient) => void;
 }) {
-  const listId = useId();
   const initialUnit = ingredient ? bigUnit(ingredient.baseUnit) : 'kg';
   const initialWaste = ingredient?.wastePercent ?? 0;
   const initialPrice = ingredient
     ? ((ingredient.avgCostPerMajorUnitCents * (1 - initialWaste / 100)) / 100).toFixed(2)
     : '';
   const [name, setName] = useState(ingredient?.name ?? '');
-  const [category, setCategory] = useState(ingredient?.category ?? '');
+  const [category, setCategory] = useState(ingredient ? categoryOf(ingredient) : 'General');
+  const [newCategory, setNewCategory] = useState('');
   const [unit, setUnit] = useState<InventoryInputUnit>(initialUnit);
   const [quantity, setQuantity] = useState('1');
   const [price, setPrice] = useState(initialPrice);
@@ -260,6 +392,8 @@ function IngredientDialog({
 
   const save = async () => {
     if (name.trim().length < 2) throw new Error('Escribe el nombre del ingrediente.');
+    const picked = category === NEW_CATEGORY ? newCategory.trim() : category;
+    if (picked.length < 2) throw new Error('Escribe el nombre de la nueva categoría.');
     if (!bought) throw new Error('Escribe cuánto compras por ese precio.');
     requireMoney(parseMoney(price), 'cuánto pagas', true);
     const initial = stock.trim() === '' ? 0 : parseQuantity(stock);
@@ -270,7 +404,7 @@ function IngredientDialog({
     await apiClient.upsertIngredient(branchId, {
       id: ingredient?.id,
       name: name.trim(),
-      category: category.trim() || 'General',
+      category: picked,
       quantityInput: track ? (initial ?? 0) : 0,
       unit,
       minStockInput: minimum ?? 0,
@@ -298,20 +432,30 @@ function IngredientDialog({
           className={INPUT}
         />
       </Field>
-      <Field label="Categoría" hint="Elige una o escribe una nueva.">
-        <input
-          list={listId}
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          placeholder="Ej. Proteína"
-          className={INPUT}
-        />
-        <datalist id={listId}>
+      <Field label="Categoría">
+        <select value={category} onChange={(e) => setCategory(e.target.value)} className={INPUT}>
           {categories.map((c) => (
-            <option key={c} value={c} />
+            <option key={c} value={c}>
+              {c}
+            </option>
           ))}
-        </datalist>
+          <option value={NEW_CATEGORY}>+ Nueva categoría…</option>
+        </select>
       </Field>
+      {category === NEW_CATEGORY && (
+        <Field label="Nombre de la nueva categoría">
+          <input
+            autoFocus
+            required
+            minLength={2}
+            maxLength={40}
+            value={newCategory}
+            onChange={(e) => setNewCategory(e.target.value)}
+            placeholder="Ej. Mariscos"
+            className={INPUT}
+          />
+        </Field>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Compras">
           <input

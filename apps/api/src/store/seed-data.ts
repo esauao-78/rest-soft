@@ -184,6 +184,8 @@ export interface PersistedTenantDatabase {
   printJobsByBranch: Record<string, PrintJobRecord[]>;
   contingencyPolicyByBranch: Record<string, BranchContingencyPolicy>;
   ingredientsByBranch: Record<string, InventoryIngredient[]>;
+  /** Categorías de ingredientes; sin valor = las de ejemplo */
+  ingredientCategoriesByBranch?: Record<string, string[]>;
   subRecipesByOrg: Record<string, SubRecipe[]>;
   productRecipesByOrg: Record<string, ProductRecipe[]>;
   suppliersByOrg: Record<string, SupplierRecord[]>;
