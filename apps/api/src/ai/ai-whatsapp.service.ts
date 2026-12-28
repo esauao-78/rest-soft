@@ -10,6 +10,7 @@ import {
 import {
   addDays,
   BOT_RESUME_HOURS,
+  canReceivePromos,
   formatMxn,
   ORDER_STAGE_LABELS,
   orderStage,
@@ -79,9 +80,18 @@ export interface InboundWhatsAppResult {
   handOff?: { reason: string; complaint: boolean; summary: string };
 }
 
+/** Respuesta a un mensaje que no necesita a la IA */
+export interface InterceptedReply {
+  text: string;
+  /** Presente si después de contestar lo atiende una persona */
+  handOff?: string;
+}
+
 export interface InboundOptions {
   /** Solo guarda el mensaje en la bandeja, sin que el asistente conteste */
   recordOnly?: boolean;
+  /** Atiende el mensaje antes que el asistente; null si no le toca */
+  intercept?: (conv: WhatsAppConversation) => InterceptedReply | null;
 }
 
 export interface UpdateWhatsAppConfigInput {
@@ -427,32 +437,12 @@ export class AiWhatsappService {
   ): Promise<InboundWhatsAppResult> {
     const db = this.store.getRawDatabase();
     const compositeEventId = `${organizationId}::${branchId}::${input.eventId.trim()}`;
-    const convList = db.whatsappConversationsByBranch[branchId] ?? [];
-    const phone = input.customerPhone.trim();
-
-    let conv = convList.find(
-      (c) => c.organizationId === organizationId && c.customerPhone === phone,
+    const conv = this.openConversation(
+      organizationId,
+      branchId,
+      input.customerPhone.trim(),
+      input.customerName,
     );
-    if (!conv) {
-      conv = {
-        id: `wconv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-        organizationId,
-        branchId,
-        customerPhone: phone,
-        customerName: input.customerName?.trim() || `Cliente ${phone}`,
-        botPaused: false,
-        humanOwnerName: null,
-        draftCart: [],
-        draftSubtotalCents: 0,
-        awaitingConfirmation: false,
-        confirmedOrderId: null,
-        confirmedOrderFolio: null,
-        messages: [],
-        updatedAt: new Date().toISOString(),
-      };
-      convList.unshift(conv);
-      db.whatsappConversationsByBranch[branchId] = convList;
-    }
 
     if (db.processedWhatsappEventIds[compositeEventId]) {
       return {
@@ -486,6 +476,25 @@ export class AiWhatsappService {
     this.forgetOldEvents(db.processedWhatsappEventIds);
     this.resumeIfForgotten(conv);
 
+    const own = input.kind === 'text' ? options.intercept?.(conv) : null;
+    if (own) {
+      if (own.handOff) this.pause(conv, own.handOff);
+      this.pushReply(conv, `${input.eventId.trim()}::reply`, own.text);
+      this.store.persistAndAudit();
+      return {
+        duplicateIgnored: false,
+        botReplied: true,
+        handedOffToHuman: conv.botPaused,
+        conversation: conv,
+        replyText: own.text,
+        createdOrderId: null,
+        requiresRequote: false,
+        ...(own.handOff
+          ? { handOff: { reason: own.handOff, complaint: false, summary: '' } }
+          : {}),
+      };
+    }
+
     // Si un humano tomó control, el bot DEJA de responder
     if (conv.botPaused || options.recordOnly) {
       this.store.persistAndAudit();
@@ -511,19 +520,7 @@ export class AiWhatsappService {
       : { providerUsed: cfg.llmProvider, tokensUsed: 0, estimatedCostCents: 0, failed: false };
 
     const pushBotReply = (text: string) => {
-      conv!.messages.push({
-        id: newId('out'),
-        conversationId: conv!.id,
-        eventId: `${input.eventId.trim()}::reply`,
-        sequence: this.nextSequence(conv!),
-        direction: 'outbound',
-        sender: 'bot',
-        kind: 'text',
-        content: text,
-        agentRole: 'recepcion',
-        createdAt: new Date().toISOString(),
-      });
-      conv!.updatedAt = new Date().toISOString();
+      this.pushReply(conv, `${input.eventId.trim()}::reply`, text);
     };
 
     const handOff = (
@@ -531,14 +528,14 @@ export class AiWhatsappService {
       reply: string,
       read?: { complaint: boolean; caseSummary: string },
     ): InboundWhatsAppResult => {
-      this.pause(conv!, owner);
+      this.pause(conv, owner);
       pushBotReply(reply);
       this.store.persistAndAudit();
       return {
         duplicateIgnored: false,
         botReplied: true,
         handedOffToHuman: true,
-        conversation: conv!,
+        conversation: conv,
         replyText: reply,
         createdOrderId: null,
         requiresRequote: false,
@@ -556,7 +553,7 @@ export class AiWhatsappService {
         duplicateIgnored: false,
         botReplied: true,
         handedOffToHuman: false,
-        conversation: conv!,
+        conversation: conv,
         replyText: text,
         createdOrderId: null,
         requiresRequote,
@@ -839,6 +836,66 @@ export class AiWhatsappService {
       createdOrderId: null,
       requiresRequote: false,
     };
+  }
+
+  private openConversation(
+    organizationId: string,
+    branchId: string,
+    phone: string,
+    name: string | undefined,
+  ): WhatsAppConversation {
+    const list = (this.store.getRawDatabase().whatsappConversationsByBranch[branchId] ??= []);
+    const known = list.find(
+      (c) => c.organizationId === organizationId && c.customerPhone === phone,
+    );
+    if (known) return known;
+    const conv: WhatsAppConversation = {
+      id: `wconv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      organizationId,
+      branchId,
+      customerPhone: phone,
+      customerName: name?.trim() || `Cliente ${phone}`,
+      botPaused: false,
+      humanOwnerName: null,
+      draftCart: [],
+      draftSubtotalCents: 0,
+      awaitingConfirmation: false,
+      confirmedOrderId: null,
+      confirmedOrderFolio: null,
+      messages: [],
+      updatedAt: new Date().toISOString(),
+    };
+    list.unshift(conv);
+    return conv;
+  }
+
+  private pushReply(conv: WhatsAppConversation, eventId: string, text: string): ConversationMessage {
+    const message: ConversationMessage = {
+      id: newId('out'),
+      conversationId: conv.id,
+      eventId,
+      sequence: this.nextSequence(conv),
+      direction: 'outbound',
+      sender: 'bot',
+      kind: 'text',
+      content: text,
+      agentRole: 'recepcion',
+      createdAt: new Date().toISOString(),
+    };
+    conv.messages.push(message);
+    conv.updatedAt = message.createdAt;
+    return message;
+  }
+
+  /** Deja en la bandeja un mensaje automático que ya se envió */
+  recordAutomatic(
+    cfg: WhatsAppBotConfig,
+    sent: { phone: string; name: string; text: string; eventId: string; messageId?: string },
+  ): void {
+    const conv = this.openConversation(cfg.organizationId, cfg.branchId, sent.phone, sent.name);
+    const message = this.pushReply(conv, sent.eventId, sent.text);
+    message.delivery = 'enviado';
+    if (sent.messageId) message.providerMessageId = sent.messageId;
   }
 
   private nextSequence(conv: WhatsAppConversation): number {
@@ -1429,7 +1486,7 @@ export class AiWhatsappService {
 
     if (input.agentRole === 'marketing') {
       const customers = db.customersByOrg[organizationId] ?? [];
-      const eligible = customers.filter((c) => !c.unsubscribed && c.consentWhatsapp);
+      const eligible = customers.filter((c) => canReceivePromos(c, 'whatsapp'));
       const excluded = customers.filter((c) => c.unsubscribed).length;
       const tools = ['crm.eligibleAudience', 'marketing.draftCampaign'];
       this.recordUsage(

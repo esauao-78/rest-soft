@@ -295,6 +295,14 @@ export interface WhatsAppConversation {
   draftZipCode?: string;
   /** Total que vio el cliente, con envío */
   draftTotalCents?: number;
+  /** Cambio o cancelación de reserva que el cliente dejó a medias */
+  reservationChat?: {
+    reservationId: string;
+    step: 'fecha' | 'confirmar' | 'cancelar';
+    proposal?: { date: string; time: string; people: number };
+    tries: number;
+    at: string;
+  } | null;
   awaitingConfirmation: boolean;
   confirmedOrderId: string | null;
   confirmedOrderFolio: string | null;

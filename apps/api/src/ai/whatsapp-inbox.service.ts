@@ -25,6 +25,8 @@ import {
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { AiWhatsappService } from './ai-whatsapp.service';
+import { AutomationsService } from '../crm/automations.service';
+import { ReservationChatService } from '../crm/reservation-chat.service';
 import { OwnerAssistantService } from './owner-assistant.service';
 
 const hookKey = (branchId: string) => `whatsapp-hook:${branchId}`;
@@ -146,6 +148,8 @@ export class WhatsappInboxService {
     @Inject(WhatsappSenderService) private readonly sender: WhatsappSenderService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
     @Inject(OwnerAssistantService) private readonly owner: OwnerAssistantService,
+    @Inject(AutomationsService) private readonly automations: AutomationsService,
+    @Inject(ReservationChatService) private readonly reservations: ReservationChatService,
   ) {}
 
   // ---------- Claves ----------
@@ -528,13 +532,17 @@ export class WhatsappInboxService {
           content: message.content.slice(0, 4000),
           replyAddress: message.address,
         },
-        { recordOnly: late || !this.answers(cfg) },
+        {
+          recordOnly: late || !this.answers(cfg),
+          intercept: (conv) => this.reservations.reply(cfg, conv, message.content, late),
+        },
       );
       if (!result.botReplied || !result.replyText) return;
       const reply = result.conversation.messages.find(
         (m) => m.eventId === `${message.id}::reply`,
       );
       if (reply) await this.deliver(cfg, result.conversation, reply);
+      if (result.handOff) this.automations.complaint(result.conversation, result.handOff);
       if (result.handOff) await this.owner.notifyHandOff(result.conversation, result.handOff);
     } catch (error) {
       const conv = this.conversationOf(cfg, customerPhone);

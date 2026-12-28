@@ -23,6 +23,7 @@ import type {
 } from '@mesa-norte/contracts';
 import { AuthService } from '../auth/auth.service';
 import { SalesHistoryService } from '../cash/sales-history.service';
+import { AutomationsService } from '../crm/automations.service';
 import { CrmService, type CreateReservationInput } from '../crm/crm.service';
 import { ExpensesService, type SaveCategoryInput } from '../finance/expenses.service';
 import { FinanceReportsService } from '../finance/finance-reports.service';
@@ -51,6 +52,7 @@ export class FinanceController {
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
     @Inject(SalesHistoryService) private readonly sales: SalesHistoryService,
     @Inject(CrmService) private readonly crm: CrmService,
+    @Inject(AutomationsService) private readonly automations: AutomationsService,
     @Inject(ExpensesService) private readonly expenses: ExpensesService,
     @Inject(TreasuryService) private readonly treasury: TreasuryService,
     @Inject(FinanceReportsService) private readonly reports: FinanceReportsService,
@@ -187,7 +189,11 @@ export class FinanceController {
   ) {
     const { orgId, actor } = this.branchSession(auth, branchId);
     this.saas.assertModuleEntitled(orgId, branchId, 'crm');
-    return this.crm.updateReservation(orgId, branchId, id, body, actor);
+    const before = this.crm.listReservations(orgId, branchId).find((r) => r.id === id);
+    const snapshot = before && { ...before };
+    const result = this.crm.updateReservation(orgId, branchId, id, body, actor);
+    if (snapshot) void this.automations.reservationChanged(snapshot, result.reservation);
+    return result;
   }
 
   // ---------- Gastos ----------

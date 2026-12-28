@@ -1,3 +1,5 @@
+import type { ConsentChannel, ConsentRecord } from './marketing';
+
 export type CustomerGroup = 'nuevo' | 'frecuente' | 'vip' | 'corporativo';
 
 export const CUSTOMER_GROUP_LABELS: Record<CustomerGroup, string> = {
@@ -30,6 +32,11 @@ export interface CustomerRecord {
   consentEmail: boolean;
   consentWhatsapp: boolean;
   consentSms: boolean;
+  /** Prueba del permiso; sin ella no se mandan promociones */
+  consentRecords?: Partial<Record<ConsentChannel, ConsentRecord>>;
+  tags?: string[];
+  /** No recibe ningún mensaje automático, ni siquiera de sus reservas */
+  doNotDisturb?: boolean;
   /** true = usuario dado de baja; queda excluido de TODAS las campañas */
   unsubscribed: boolean;
   unsubscribedAt: string | null;
@@ -113,6 +120,10 @@ export interface ReservationRecord {
   notes: string;
   status: ReservationStatus;
   reminderSent: boolean;
+  /** El cliente respondió por WhatsApp que sí viene */
+  attendanceConfirmedAt?: string;
+  /** Cuándo se fijó la fecha y hora actuales */
+  scheduledAt?: string;
   linkedOrderId: string | null;
   source: 'manual' | 'portal_web';
   /** Confirmación automática por WhatsApp */

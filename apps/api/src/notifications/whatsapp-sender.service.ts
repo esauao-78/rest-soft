@@ -27,7 +27,7 @@ export function whatsappNumber(phone: string): string | null {
   return digits.length >= 11 && digits.length <= 15 ? digits : null;
 }
 
-const spokenDate = (dateLocal: string) =>
+export const spokenDate = (dateLocal: string) =>
   new Intl.DateTimeFormat('es-MX', {
     weekday: 'long',
     day: 'numeric',
@@ -104,11 +104,16 @@ export class WhatsappSenderService {
     this.recentlySent.set(branchId, [...fresh, { text: text.trim(), at: Date.now() }]);
   }
 
-  /** Avisa al cliente de su reserva. Nunca lanza: la reserva vale aunque el aviso falle */
-  async confirmReservation(reservation: ReservationRecord): Promise<void> {
+  /** Avisa al cliente de su reserva nueva. Nunca lanza: la reserva vale aunque el aviso falle */
+  async confirmReservation(
+    reservation: ReservationRecord,
+    confirmedText: string,
+  ): Promise<string | undefined> {
     let result: Omit<WhatsappDelivery, 'at'>;
+    let id: string | undefined;
     try {
-      const { status, detail } = await this.sendReservation(reservation);
+      const { status, detail, messageId } = await this.sendReservation(reservation, confirmedText);
+      id = messageId;
       result = { status, ...(detail ? { detail } : {}) };
     } catch (error) {
       this.logger.warn(`Aviso de reserva sin enviar: ${(error as Error).name}`);
@@ -116,9 +121,13 @@ export class WhatsappSenderService {
     }
     reservation.whatsapp = { ...result, at: new Date().toISOString() };
     this.store.persistAndAudit();
+    return id;
   }
 
-  private async sendReservation(r: ReservationRecord): Promise<SendResult> {
+  private async sendReservation(
+    r: ReservationRecord,
+    confirmedText: string,
+  ): Promise<SendResult> {
     const db = this.store.getRawDatabase();
     const cfg = db.whatsappConfigByBranch[r.branchId];
     if (!cfg || cfg.organizationId !== r.organizationId) return { status: 'sin_conexion' };
@@ -143,7 +152,7 @@ export class WhatsappSenderService {
     const text =
       r.status === 'lista_espera'
         ? `Hola ${r.customerName}, en ${business} recibimos tu solicitud para el ${date} a las ${r.timeLocal} (${people}). Por ahora estás en lista de espera; te avisamos si se libera una mesa.`
-        : `Hola ${r.customerName}, tu reserva en ${business} quedó confirmada para el ${date} a las ${r.timeLocal}, ${people}. ¡Te esperamos! Si necesitas cambiarla, responde a este mensaje.`;
+        : confirmedText;
 
     return cfg.whatsappProvider === 'evolution_api'
       ? this.viaEvolution(cfg, to, text)

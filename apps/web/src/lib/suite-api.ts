@@ -1,10 +1,13 @@
 import type {
   AccountReconciliation,
   AccountingSyncResult,
+  AutomationsState,
   BankAccountRecord,
   CashFlowFrequency,
   CashFlowResponse,
   CashMovementType,
+  CustomerInsight,
+  CustomerProfile,
   DiscountReasonRecord,
   ExpenseCategoryRecord,
   ExpensePaymentInput,
@@ -19,8 +22,13 @@ import type {
   ReservationRecord,
   SalesHistoryResponse,
   SaveExpenseInput,
+  SaveTaskInput,
   StatementCostMode,
   SuppliersResponse,
+  TaskRecord,
+  TaskStatus,
+  TasksResponse,
+  UpdateAutomationsInput,
 } from '@mesa-norte/contracts';
 import { apiFetch } from './api-client';
 
@@ -60,7 +68,7 @@ export interface ReservationInput {
   allowWaitlist?: boolean;
 }
 
-/** Ventas, gastos, finanzas y reservas */
+/** Ventas, gastos, finanzas, reservas, clientes y automatizaciones */
 export const suiteApi = {
   // Ventas y cajas
   salesHistory: (branchId: string, from: string, to: string) =>
@@ -270,4 +278,27 @@ export const suiteApi = {
   ) => send<SuppliersResponse>('POST', branchId, `/suppliers/${id(supplierId)}/charges`, body),
   removeSupplierEntry: (branchId: string, entryId: string) =>
     send<SuppliersResponse>('DELETE', branchId, `/suppliers/entries/${id(entryId)}`),
+
+  // Clientes, tareas y automatizaciones
+  customerInsights: (branchId: string) =>
+    apiFetch<{ insights: Record<string, CustomerInsight> }>(path(branchId, '/crm/insights')),
+  customerProfile: (branchId: string, customerId: string) =>
+    apiFetch<CustomerProfile>(path(branchId, `/crm/customers/${id(customerId)}/profile`)),
+  tasks: (branchId: string) => apiFetch<TasksResponse>(path(branchId, '/tasks')),
+  saveTask: (branchId: string, taskId: string | null, body: SaveTaskInput) =>
+    send<{ task: TaskRecord }>(
+      taskId ? 'PATCH' : 'POST',
+      branchId,
+      taskId ? `/tasks/${id(taskId)}` : '/tasks',
+      body,
+    ),
+  setTaskStatus: (branchId: string, taskId: string, status: TaskStatus) =>
+    send<{ task: TaskRecord }>('PATCH', branchId, `/tasks/${id(taskId)}/status`, { status }),
+  removeTask: (branchId: string, taskId: string) =>
+    send('DELETE', branchId, `/tasks/${id(taskId)}`),
+  automations: (branchId: string) => apiFetch<AutomationsState>(path(branchId, '/automations')),
+  updateAutomations: (branchId: string, body: UpdateAutomationsInput) =>
+    send<AutomationsState>('PATCH', branchId, '/automations', body),
+  retryAutomation: (branchId: string, runId: string) =>
+    send<AutomationsState>('POST', branchId, `/automations/runs/${id(runId)}/retry`),
 };

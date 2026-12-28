@@ -122,6 +122,9 @@ import type {
   MerchantPaymentConfig,
   MetaSignupSettings,
   OwnerAssistantRecord,
+  AutomationRun,
+  BranchAutomations,
+  TaskRecord,
   MercadoPagoIntentRecord,
   MercadoPagoWebhookLog,
   CfdiTaxpayerConfig,
@@ -238,6 +241,9 @@ export interface PersistedTenantDatabase {
   aiModel?: string;
   metaSignup?: MetaSignupSettings;
   ownerAssistantByBranch?: Record<string, OwnerAssistantRecord>;
+  tasksByBranch?: Record<string, TaskRecord[]>;
+  automationsByBranch?: Record<string, BranchAutomations>;
+  automationRunsByOrg?: Record<string, AutomationRun[]>;
   encryptionKeyState?: { keyId: string; since: string };
   saasModuleEntitlements?: SaasModuleEntitlement[];
   hrEmployersByOrg?: Record<string, HrEmployer[]>;

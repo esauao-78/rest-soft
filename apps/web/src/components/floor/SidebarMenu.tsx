@@ -16,7 +16,7 @@ import {
   UtensilsCrossed,
   type LucideIcon,
 } from 'lucide-react';
-import type { UserViewKey } from '@mesa-norte/contracts';
+import { ALL_USER_VIEWS, type UserViewKey } from '@mesa-norte/contracts';
 
 interface MenuItem {
   href: string;
@@ -37,6 +37,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
       { href: '/operacion/pedidos', label: 'Pedidos y comandas', views: ['pedidos'] },
       { href: '/operacion/pedidos?canal=reservas', label: 'Reservas', views: ['pedidos'] },
       { href: '/operacion/cocina', label: 'Cocina', views: ['cocina'] },
+      { href: '/operacion/tareas', label: 'Tareas', views: [...ALL_USER_VIEWS] },
       { href: '/mesero', label: 'Tablet de meseros', views: ['pedidos'] },
     ],
   },
@@ -76,6 +77,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
       { href: '/administracion/app-restia', label: 'App Restia y entregas', views: ['configuracion'] },
       { href: '/operacion/recepcion', label: 'Recepción y despacho', views: ['clientes', 'tienda'] },
       { href: '/operacion/whatsapp-ia', label: 'WhatsApp e IA', views: ['whatsapp'] },
+      { href: '/operacion/automatizaciones', label: 'Automatizaciones', views: ['whatsapp'] },
     ],
   },
   {

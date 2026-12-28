@@ -6,8 +6,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  canReceivePromos,
   isIsoDate,
+  linkedCustomer,
   reservationIntervalsOverlap,
+  type ConsentChannel,
+  type ConsentRecord,
   type CustomerGroup,
   type CustomerRecord,
   type LoyaltyLedgerType,
@@ -23,6 +27,7 @@ import { localDate } from '../finance/bank-ledger';
 import { OrdersService } from '../orders/orders.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { parseBirthday } from '../cash/coupons';
+import { phoneKey } from './customer-insights.service';
 
 export interface UpsertCustomerInput {
   id?: string;
@@ -39,6 +44,8 @@ export interface UpsertCustomerInput {
   consentWhatsapp?: boolean;
   consentSms?: boolean;
   unsubscribed?: boolean;
+  tags?: string[];
+  doNotDisturb?: boolean;
 }
 
 export interface LoyaltyEventInput {
@@ -63,6 +70,16 @@ export interface CreateReservationInput {
   allowWaitlist?: boolean;
   source?: 'manual' | 'portal_web';
 }
+
+const cleanTags = (tags: unknown): string[] =>
+  [
+    ...new Map(
+      (Array.isArray(tags) ? tags : [])
+        .map((t) => String(t).trim().replace(/\s+/g, ' ').slice(0, 30))
+        .filter(Boolean)
+        .map((t) => [t.toLowerCase(), t]),
+    ).values(),
+  ].slice(0, 20);
 
 @Injectable()
 export class CrmService {
@@ -209,6 +226,7 @@ export class CrmService {
     organizationId: string,
     input: UpsertCustomerInput,
     actor: { userId: string; fullName: string },
+    source: ConsentRecord['source'] = 'restaurante',
   ): { customer: CustomerRecord } {
     const name = (input.name ?? '').trim();
     if (name.length < 2) {
@@ -218,13 +236,30 @@ export class CrmService {
     const list = db.customersByOrg[organizationId] ?? [];
     const existing = input.id ? list.find((c) => c.id === input.id) : null;
     const now = new Date().toISOString();
+    const phone = (input.phone ?? existing?.phone ?? '').trim();
+    const twin = phoneKey(phone)
+      ? list.find((c) => c !== existing && phoneKey(c.phone) === phoneKey(phone))
+      : undefined;
+    // Con el teléfono repetido, los puntos y pedidos se repartirían entre las dos fichas
+    if (twin && phoneKey(phone) !== phoneKey(existing?.phone)) {
+      throw new ConflictException(`Ese teléfono ya es de ${twin.name}. Edita su ficha.`);
+    }
     const unsubscribed = Boolean(input.unsubscribed ?? existing?.unsubscribed ?? false);
+    const consentRecords = { ...existing?.consentRecords };
+    const consent = (channel: ConsentChannel, asked: boolean | undefined, before = false) => {
+      const granted = !unsubscribed && Boolean(asked ?? before);
+      const known = consentRecords[channel];
+      if (known ? known.granted !== granted : asked !== undefined) {
+        consentRecords[channel] = { granted, at: now, source, by: actor.fullName };
+      }
+      return granted;
+    };
 
     const saved: CustomerRecord = {
       id: existing?.id ?? `cust-${randomUUID()}`,
       organizationId,
       name,
-      phone: (input.phone ?? existing?.phone ?? '').trim(),
+      phone,
       email: (input.email ?? existing?.email ?? '').trim().toLowerCase(),
       group: input.group ?? existing?.group ?? 'nuevo',
       visitsCount: existing?.visitsCount ?? 0,
@@ -249,11 +284,12 @@ export class CrmService {
       rewardCoupons: existing?.rewardCoupons,
       birthday:
         input.birthday === undefined ? (existing?.birthday ?? null) : parseBirthday(input.birthday),
-      consentEmail: unsubscribed ? false : Boolean(input.consentEmail ?? existing?.consentEmail),
-      consentWhatsapp: unsubscribed
-        ? false
-        : Boolean(input.consentWhatsapp ?? existing?.consentWhatsapp),
-      consentSms: unsubscribed ? false : Boolean(input.consentSms ?? existing?.consentSms),
+      consentEmail: consent('email', input.consentEmail, existing?.consentEmail),
+      consentWhatsapp: consent('whatsapp', input.consentWhatsapp, existing?.consentWhatsapp),
+      consentSms: consent('sms', input.consentSms, existing?.consentSms),
+      consentRecords,
+      tags: input.tags === undefined ? (existing?.tags ?? []) : cleanTags(input.tags),
+      doNotDisturb: input.doNotDisturb ?? existing?.doNotDisturb ?? false,
       unsubscribed,
       unsubscribedAt: unsubscribed ? (existing?.unsubscribedAt ?? now) : null,
       createdAt: existing?.createdAt ?? now,
@@ -341,23 +377,33 @@ export class CrmService {
     let importedCount = 0;
     for (const line of lines) {
       if (line.toLowerCase().startsWith('nombre,')) continue;
-      const [name, phone, email, groupRaw] = line.split(',').map((p) => p.trim());
+      const [name, phone, email, groupRaw, permission] = line.split(',').map((p) => p.trim());
       if (!name || name.length < 2) continue;
       const group: CustomerGroup =
         groupRaw === 'vip' || groupRaw === 'frecuente' || groupRaw === 'corporativo'
           ? groupRaw
           : 'nuevo';
+      const known = phoneKey(phone)
+        ? (this.store.getRawDatabase().customersByOrg[organizationId] ?? []).find(
+            (c) => phoneKey(c.phone) === phoneKey(phone),
+          )
+        : undefined;
+      const accepts = /^(s[ií]|x|1)$/i.test(permission ?? '');
       this.upsertCustomer(
         organizationId,
         {
+          id: known?.id,
           name,
-          phone: phone ?? '',
-          email: email ?? '',
-          group,
-          consentEmail: Boolean(email),
-          consentWhatsapp: Boolean(phone),
+          phone,
+          ...(email ? { email } : {}),
+          ...(groupRaw || !known ? { group } : {}),
+          // Solo con un «sí» expreso; una columna vacía no quita el permiso que ya dio
+          ...(accepts && !known?.unsubscribed
+            ? { consentEmail: Boolean(email || known?.email), consentWhatsapp: Boolean(phone) }
+            : {}),
         },
         actor,
+        'importacion',
       );
       importedCount += 1;
     }
@@ -371,13 +417,25 @@ export class CrmService {
     const db = this.store.getRawDatabase();
     const all = db.customersByOrg[organizationId] ?? [];
     const excludedUnsubscribedCount = all.filter((c) => c.unsubscribed).length;
-    const eligible = all.filter((c) => {
-      if (c.unsubscribed) return false;
-      if (channel === 'whatsapp') return c.consentWhatsapp && c.phone.length > 0;
-      if (channel === 'email') return c.consentEmail && c.email.length > 0;
-      return c.consentSms && c.phone.length > 0;
-    });
+    const eligible = all.filter((c) => canReceivePromos(c, channel));
     return { eligible, excludedUnsubscribedCount };
+  }
+
+  /** El cliente pidió por WhatsApp no recibir promociones. Devuelve cuántas fichas cambió */
+  unsubscribeByPhone(organizationId: string, phone: string): number {
+    const key = phoneKey(phone);
+    const matches = (this.store.getRawDatabase().customersByOrg[organizationId] ?? []).filter(
+      (c) => key !== '' && phoneKey(c.phone) === key && !c.unsubscribed,
+    );
+    for (const c of matches) {
+      this.upsertCustomer(
+        organizationId,
+        { id: c.id, name: c.name, unsubscribed: true },
+        { userId: 'whatsapp', fullName: c.name },
+        'whatsapp',
+      );
+    }
+    return matches.length;
   }
 
   /**
@@ -479,6 +537,8 @@ export class CrmService {
         'No hay mesa libre a esa hora. Cambia la hora o la mesa, o mándala a lista de espera.',
       );
     }
+    const moved =
+      reservation.dateLocal !== input.dateLocal || reservation.timeLocal !== input.timeLocal;
     Object.assign(reservation, {
       dateLocal: input.dateLocal,
       timeLocal: input.timeLocal,
@@ -493,6 +553,12 @@ export class CrmService {
       status: table ? 'confirmada' : 'lista_espera',
       updatedAt: new Date().toISOString(),
     } satisfies Partial<ReservationRecord>);
+    if (moved) {
+      // La confirmación y el recordatorio eran para la fecha anterior
+      reservation.reminderSent = false;
+      delete reservation.attendanceConfirmedAt;
+      reservation.scheduledAt = reservation.updatedAt;
+    }
     this.store.persistAndAudit({
       organizationId,
       branchId,
@@ -504,6 +570,31 @@ export class CrmService {
       reason: `Reserva cambiada: ${reservation.dateLocal} ${reservation.timeLocal} (${partySize} personas)`,
     });
     return { reservation };
+  }
+
+  /** Mesa a la que se puede mover una reserva: la misma, otra del salón u otra zona */
+  tableToMove(
+    branchId: string,
+    reservation: ReservationRecord,
+    wanted: { dateLocal: string; timeLocal: string; partySize: number },
+  ): { id: string; areaId: string } | null {
+    const floor = this.store.getRawDatabase().floorsByBranch[branchId];
+    const base = { ...wanted, durationMinutes: reservation.durationMinutes };
+    const current = floor?.tables.find((t) => t.id === reservation.tableId);
+    if (current && current.capacity >= wanted.partySize) {
+      const same = this.findFreeTable(
+        branchId,
+        { ...base, areaId: current.areaId, tableId: current.id },
+        reservation.id,
+      );
+      if (same) return same;
+    }
+    const areas = new Set([reservation.areaId, ...(floor?.areas ?? []).map((a) => a.id)]);
+    for (const areaId of areas) {
+      const table = this.findFreeTable(branchId, { ...base, areaId }, reservation.id);
+      if (table) return table;
+    }
+    return null;
   }
 
   /** Primera mesa libre en ese horario (la pedida, o una del salón donde quepan) */
@@ -609,7 +700,11 @@ export class CrmService {
       areaId: assignedTable?.areaId ?? requestedAreaId,
       tableId: assignedTable?.id ?? null,
       tableNumber: assignedTable?.number ?? null,
-      customerId: input.customerId ?? null,
+      customerId:
+        linkedCustomer(db.customersByOrg[organizationId] ?? [], {
+          customerId: input.customerId ?? undefined,
+          phone: input.customerPhone,
+        })?.id ?? null,
       customerName,
       customerPhone: (input.customerPhone ?? '').trim(),
       notes: (input.notes ?? '').trim(),

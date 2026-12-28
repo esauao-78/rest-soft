@@ -795,6 +795,13 @@ export class CashService {
               )
             : undefined;
         if (customer) {
+          order.paidByCustomerId = customer.id;
+          customer.lastPurchaseAt = now;
+          // Una visita por cuenta; la tienda en línea ya contó las que pagó ahí
+          const countedOnline = (db.loyaltyLedgerByOrg[organizationId] ?? []).some(
+            (e) => e.eventKey === `store-pts-${order.id}`,
+          );
+          if (order.paymentStatus === 'pagado' && !countedOnline) customer.visitsCount += 1;
           const loyaltyCfg = db.loyaltyConfigByOrg[organizationId];
           if (loyaltyCfg?.enabled && loyaltyCfg.pesosPerPoint > 0) {
             const eventKey = `cash-pts-${order.id}-${createdPayments[0]?.id ?? now}`;
@@ -810,8 +817,6 @@ export class CashService {
               );
               if (pointsEarned > 0) {
                 customer.pointsBalance += pointsEarned;
-                customer.visitsCount += 1;
-                customer.lastPurchaseAt = now;
                 customer.updatedAt = now;
                 db.loyaltyLedgerByOrg[organizationId] = [
                   {

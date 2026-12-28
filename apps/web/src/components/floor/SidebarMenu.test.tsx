@@ -51,6 +51,15 @@ describe('SidebarMenu', () => {
     );
   });
 
+  it('muestra las tareas a todos y las automatizaciones solo con WhatsApp', () => {
+    const { unmount } = render(<SidebarMenu currentHref="/operacion/tareas" views={['caja']} />);
+    expect(screen.getByRole('link', { name: 'Tareas' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clientes y tienda' })).toBeNull();
+    unmount();
+    render(<SidebarMenu currentHref="/operacion/automatizaciones" views={['whatsapp']} />);
+    expect(screen.getByRole('link', { name: 'Automatizaciones' })).toBeTruthy();
+  });
+
   it('pone las fichas técnicas en Productos y los proveedores aparte', () => {
     render(<SidebarMenu currentHref="/administracion/productos" views={['productos']} />);
     expect(screen.getByRole('link', { name: 'Fichas técnicas' }).getAttribute('href')).toBe(

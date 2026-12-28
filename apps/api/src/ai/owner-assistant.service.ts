@@ -10,6 +10,7 @@ import type {
   OwnerAlertLevel,
   OwnerAssistantRecord,
   OwnerAssistantState,
+  TaskRecord,
   UpdateOwnerAssistantInput,
   WhatsAppBotConfig,
   WhatsAppConversation,
@@ -447,6 +448,21 @@ export class OwnerAssistantService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       this.logger.warn(`Aviso al dueño sin enviar: ${(error as Error)?.name ?? 'error'}`);
     }
+  }
+
+  /** Una tarea marcada para avisar se venció */
+  async notifyTask(task: TaskRecord): Promise<void> {
+    const owner = this.find(task.organizationId, task.branchId);
+    if (!owner?.phone || !this.entitled(owner)) return;
+    if (!this.allow(`alert:${task.branchId}`, MAX_ALERTS_PER_HOUR, 60 * MINUTE)) return;
+    const who = task.assigneeName || 'Sin responsable';
+    const text = [
+      '*Tarea vencida*',
+      task.title,
+      `Responsable: ${who}`,
+      ...(task.customerName ? [`Cliente: ${task.customerName}`] : []),
+    ].join('\n');
+    await this.send(owner, 'aviso', text, `tarea vencida: ${task.title} (${who})`.slice(0, 600));
   }
 
   /** Manda los resúmenes que ya tocan. Se revisa cada cinco minutos */

@@ -1664,6 +1664,8 @@ export const apiClient = {
       consentWhatsapp?: boolean;
       consentSms?: boolean;
       unsubscribed?: boolean;
+      tags?: string[];
+      doNotDisturb?: boolean;
     },
   ) {
     return apiFetch<{ requestId: string; customer: CustomerRecord }>(
@@ -1834,7 +1836,13 @@ export const apiClient = {
 
   registerPublicClubMember(
     slug: string,
-    payload: { name: string; phone: string; email?: string; birthday?: string },
+    payload: {
+      name: string;
+      phone: string;
+      email?: string;
+      birthday?: string;
+      acceptsPromos?: boolean;
+    },
   ) {
     return apiFetch<{
       requestId: string;

@@ -183,6 +183,8 @@ export interface PersistedOrder {
   /** Etiqueta rápida de venta (ej. VIP, Cumpleaños, Sin picante) */
   tag?: string | null;
   customer: OrderCustomerInfo | null;
+  /** Cliente elegido al cobrar, aunque el pedido no lo tuviera */
+  paidByCustomerId?: string;
   /** Control de concurrencia optimista */
   version: number;
   elaborationStatus: ElaborationStatus;

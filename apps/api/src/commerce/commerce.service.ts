@@ -192,7 +192,13 @@ export class CommerceService {
 
   registerClubMember(
     slug: string,
-    input: { name: string; phone: string; email?: string; birthday?: string },
+    input: {
+      name: string;
+      phone: string;
+      email?: string;
+      birthday?: string;
+      acceptsPromos?: boolean;
+    },
   ) {
     const config = this.findStorefrontBySlug(slug);
     const db = this.store.getRawDatabase();
@@ -214,6 +220,8 @@ export class CommerceService {
     }
 
     const now = new Date().toISOString();
+    const accepts = input.acceptsPromos === true;
+    const consent = { granted: true, at: now, source: 'mi_club' as const, by: name };
     const created = {
       id: `cust-${crypto.randomUUID()}`,
       organizationId: config.organizationId,
@@ -230,9 +238,15 @@ export class CommerceService {
       autoDiscountPercent: 0,
       assignedCoupons: [] as string[],
       birthday: parseBirthday(input.birthday),
-      consentEmail: Boolean(input.email?.trim()),
-      consentWhatsapp: true,
+      consentEmail: accepts && Boolean(input.email?.trim()),
+      consentWhatsapp: accepts,
       consentSms: false,
+      consentRecords: accepts
+        ? {
+            whatsapp: consent,
+            ...(input.email?.trim() ? { email: consent } : {}),
+          }
+        : {},
       unsubscribed: false,
       unsubscribedAt: null,
       createdAt: now,

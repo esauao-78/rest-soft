@@ -92,6 +92,7 @@ export default function MiClubAppPage() {
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regBirthday, setRegBirthday] = useState('');
+  const [regPromos, setRegPromos] = useState(false);
 
   // Pedido rápido en pestaña Pedir
   const [search, setSearch] = useState('');
@@ -230,6 +231,7 @@ export default function MiClubAppPage() {
         phone: phoneInput.trim(),
         email: regEmail.trim() || undefined,
         birthday: regBirthday || undefined,
+        acceptsPromos: regPromos,
       });
       if (res.member) {
         if (typeof window !== 'undefined') {
@@ -522,6 +524,16 @@ export default function MiClubAppPage() {
                         className="h-11 w-full rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-sm"
                       />
                       <BirthdayField value={regBirthday} onChange={setRegBirthday} />
+                      <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={regPromos}
+                          onChange={(e) => setRegPromos(e.target.checked)}
+                          className="h-5 w-5 shrink-0 accent-[#103D40]"
+                        />
+                        Quiero recibir promociones de este restaurante por WhatsApp o correo
+                        (opcional)
+                      </label>
                       <button
                         type="submit"
                         disabled={busy}

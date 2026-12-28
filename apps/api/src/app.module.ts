@@ -24,7 +24,12 @@ import { CostingService } from './costing/costing.service';
 import { ApiController } from './controllers/api.controller';
 import { FinanceController } from './controllers/finance.controller';
 import { WhatsappSenderService } from './notifications/whatsapp-sender.service';
+import { MarketingController } from './controllers/marketing.controller';
+import { AutomationsService } from './crm/automations.service';
 import { CrmService } from './crm/crm.service';
+import { CustomerInsightsService } from './crm/customer-insights.service';
+import { ReservationChatService } from './crm/reservation-chat.service';
+import { TasksService } from './crm/tasks.service';
 import { EquipmentService } from './equipment/equipment.service';
 import { ExpensesService } from './finance/expenses.service';
 import { SuppliersService } from './finance/suppliers.service';
@@ -57,7 +62,7 @@ import { TenantStoreService } from './store/tenant-store.service';
 import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
-  controllers: [FinanceController, InvoicingController, ApiController],
+  controllers: [FinanceController, InvoicingController, MarketingController, ApiController],
   providers: [
     { provide: APP_GUARD, useClass: SubscriptionGuard },
     TenantStoreService,
@@ -76,6 +81,10 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     FinanceReportsService,
     SalesHistoryService,
     CrmService,
+    CustomerInsightsService,
+    TasksService,
+    AutomationsService,
+    ReservationChatService,
     WhatsappSenderService,
     CommerceService,
     StorePaymentsService,

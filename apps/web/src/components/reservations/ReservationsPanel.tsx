@@ -92,7 +92,14 @@ export function ReservationsPanel({ branchId }: { branchId: string }) {
     {
       label: 'Estado',
       value: (r) => RESERVATION_STATUS_LABELS[r.status],
-      render: (r) => <Badge tone={TONES[r.status]}>{RESERVATION_STATUS_LABELS[r.status]}</Badge>,
+      render: (r) => (
+        <>
+          <Badge tone={TONES[r.status]}>{RESERVATION_STATUS_LABELS[r.status]}</Badge>
+          {r.attendanceConfirmedAt && isActive(r) && (
+            <span className="mt-1 block text-xs font-semibold text-[#0B6640]">Asistirá</span>
+          )}
+        </>
+      ),
     },
   ];
 
@@ -219,6 +226,10 @@ export function ReservationsPanel({ branchId }: { branchId: string }) {
                   ['Mesa', selected.tableNumber ?? 'Sin mesa'],
                   ['Teléfono', selected.customerPhone || 'Sin teléfono'],
                   ['Origen', selected.source === 'portal_web' ? 'Portal en línea' : 'Restaurante'],
+                  Boolean(selected.attendanceConfirmedAt) && [
+                    'Asistencia',
+                    'Confirmada por WhatsApp',
+                  ],
                   Boolean(selected.notes) && ['Comentario', selected.notes],
                 ]}
               />

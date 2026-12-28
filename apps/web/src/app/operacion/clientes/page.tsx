@@ -10,27 +10,19 @@ import {
   Gift,
   RefreshCw,
   Tag,
-  Trash2,
   Upload,
-  UserX,
   Users,
 } from 'lucide-react';
 import {
-  CUSTOMER_GROUP_LABELS,
   formatMxn,
   sessionHasAction,
   type CatalogProduct,
-  type CustomerGroup,
   type CustomerRecord,
   type LoyaltyProgramConfig,
   type LoyaltyReward,
-  type PersistedOrder,
 } from '@mesa-norte/contracts';
-import { PointsDialog } from '@/components/crm/PointsDialog';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
-import { FormDialog } from '@/components/suite/kit';
-import { BirthdayField } from '@/components/crm/BirthdayField';
-import { formatBirthday } from '@/lib/coupons';
+import { CustomerDirectory } from '@/components/crm/CustomerDirectory';
 import { PromotionsCouponsTab } from '@/components/crm/PromotionsCouponsTab';
 
 type CrmTab = 'clientes' | 'puntos' | 'promos' | 'importar';
@@ -59,28 +51,10 @@ export default function ClientesPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Nuevo / editar cliente
-  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
-  const [custName, setCustName] = useState('');
-  const [custPhone, setCustPhone] = useState('');
-  const [custEmail, setCustEmail] = useState('');
-  const [custGroup, setCustGroup] = useState<CustomerGroup>('nuevo');
-  const [custPrefs, setCustPrefs] = useState('');
-  const [custBirthday, setCustBirthday] = useState('');
-  /** Cambia al terminar de guardar para vaciar el selector de cumpleaños */
-  const [formKey, setFormKey] = useState(0);
-  const [canDiscount, setCanDiscount] = useState(false);
-  const [custAutoDiscount, setCustAutoDiscount] = useState('0');
-  const [lastOrderPreview, setLastOrderPreview] = useState<{
-    customerId: string;
-    order: PersistedOrder | null;
-  } | null>(null);
-
   // Importar CSV
   const [csvText, setCsvText] = useState('');
-  const [pointsFor, setPointsFor] = useState<CustomerRecord | null>(null);
-  const [canDelete, setCanDelete] = useState(false);
-  const [deleting, setDeleting] = useState<CustomerRecord | null>(null);
+  const [canDiscount, setCanDiscount] = useState(false);
+  const [canManage, setCanManage] = useState(false);
 
   const loadAll = useCallback(async (targetBranchId: string) => {
     const res = await apiClient.getBranchCrm(targetBranchId);
@@ -98,7 +72,7 @@ export default function ClientesPage() {
       .then(async (me) => {
         if (!active) return;
         setCanDiscount(sessionHasAction(me.session, 'descuentos.aplicar'));
-        setCanDelete(me.session.role === 'owner' || me.session.role === 'manager');
+        setCanManage(me.session.role === 'owner' || me.session.role === 'manager');
         const stored = getStoredBranchId();
         const branch =
           me.session.allowedBranches.find((b) => b.id === stored) ??
@@ -126,128 +100,6 @@ export default function ClientesPage() {
       active = false;
     };
   }, [loadAll]);
-
-  const clearCustomerForm = () => {
-    setEditingCustomerId(null);
-    setCustName('');
-    setCustPhone('');
-    setCustEmail('');
-    setCustPrefs('');
-    setCustBirthday('');
-    setFormKey((k) => k + 1);
-    setCustAutoDiscount('0');
-  };
-
-  const handleSaveCustomer = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!branchId) return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const autoDisc = Math.max(0, Math.min(100, Number.parseFloat(custAutoDiscount) || 0));
-      await apiClient.upsertCustomer(branchId, {
-        id: editingCustomerId ?? undefined,
-        name: custName.trim(),
-        phone: custPhone.trim(),
-        email: custEmail.trim(),
-        group: custGroup,
-        preferences: custPrefs.trim(),
-        birthday: custBirthday || null,
-        ...(canDiscount ? { autoDiscountPercent: autoDisc } : {}),
-        consentEmail: Boolean(custEmail.trim()),
-        consentWhatsapp: Boolean(custPhone.trim()),
-      });
-      clearCustomerForm();
-      await loadAll(branchId);
-      setNotice(
-        editingCustomerId
-          ? 'Cliente actualizado en el directorio.'
-          : 'Cliente guardado en el directorio.',
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar el cliente.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleLoadLastOrder = async (c: CustomerRecord) => {
-    if (!branchId) return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const res = await apiClient.getCustomerLastOrder(branchId, c.id);
-      setLastOrderPreview({ customerId: c.id, order: res.order });
-      if (!res.order) {
-        setNotice(`${c.name} aún no tiene pedidos registrados en esta sucursal.`);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo consultar el último pedido.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRepeatOrder = async (c: CustomerRecord, order: PersistedOrder) => {
-    if (!branchId) return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const activeItems = order.items.filter((i) => i.elaborationStatus !== 'cancelado');
-      if (activeItems.length === 0) {
-        setError('El último pedido no tiene productos activos para repetir.');
-        return;
-      }
-      const res = await apiClient.createOrder(branchId, {
-        channel: order.channel === 'mesa' ? 'mostrador' : order.channel,
-        customer: {
-          name: c.name,
-          phone: c.phone || undefined,
-        },
-        tag: 'Pedido repetido',
-        items: activeItems.map((i) => ({
-          productId: i.productId,
-          quantity: i.quantity,
-          note: i.note || undefined,
-        })),
-        sendRound: true,
-      });
-      setNotice(
-        `¡Pedido ${res.order.folio} creado repitiendo los ${activeItems.length} producto(s) de ${c.name}!`,
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo repetir el pedido.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleToggleUnsubscribe = async (c: CustomerRecord) => {
-    if (!branchId) return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      await apiClient.upsertCustomer(branchId, {
-        id: c.id,
-        name: c.name,
-        unsubscribed: !c.unsubscribed,
-      });
-      await loadAll(branchId);
-      setNotice(
-        !c.unsubscribed
-          ? `${c.name} dado de baja: queda excluido de todas las campañas.`
-          : `${c.name} reactivado.`,
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo actualizar consentimiento.');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const handleImportCsv = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -341,27 +193,6 @@ export default function ClientesPage() {
     }
   };
 
-  const handleRedeemReward = async (customer: CustomerRecord, reward: LoyaltyReward) => {
-    if (!branchId) return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const res = await apiClient.redeemLoyaltyReward(branchId, {
-        customerId: customer.id,
-        rewardId: reward.id,
-      });
-      await loadAll(branchId);
-      setNotice(
-        `¡Premio «${res.reward.name}» canjeado por ${res.customer.name}! Cupón: ${res.couponCode} · Saldo restante: ${res.customer.pointsBalance} pts.`,
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo canjear el premio.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
       <header className="flex flex-wrap items-center justify-between gap-2 bg-[#103D40] px-4 py-3 text-white">
@@ -440,7 +271,7 @@ export default function ClientesPage() {
             }`}
           >
             <Users className="h-4 w-4" aria-hidden="true" />
-            <span>Directorio, Puntos y Campañas ({customers.length})</span>
+            <span>Directorio ({customers.length})</span>
           </button>
           <button
             type="button"
@@ -491,268 +322,24 @@ export default function ClientesPage() {
             Cargando directorio…
           </div>
         ) : activeTab === 'clientes' ? (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <section className="space-y-2.5 lg:col-span-7">
-              {customers.map((c) => (
-                <div
-                  key={c.id}
-                  className={`space-y-2 rounded-xl border p-4 text-xs ${
-                    c.unsubscribed
-                      ? 'border-[#F5B5B5] bg-[#FFF2F2]/50'
-                      : 'border-[#DFE5E8] bg-white'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <strong className="text-sm text-[#162A32]">{c.name}</strong>{' '}
-                      <span className="rounded bg-[#EAF2FF] px-2 py-0.5 text-[10px] font-bold text-[#134B9A]">
-                        {CUSTOMER_GROUP_LABELS[c.group]}
-                      </span>
-                      {(c.autoDiscountPercent ?? 0) > 0 && (
-                        <span className="ml-1 rounded bg-[#E6F6EC] px-2 py-0.5 text-[10px] font-bold text-[#0F6E3A]">
-                          Desc. auto {c.autoDiscountPercent}%
-                        </span>
-                      )}
-                      {c.unsubscribed && (
-                        <span className="ml-1 rounded bg-[#9B1C1C] px-2 py-0.5 text-[10px] font-bold text-white">
-                          Baja de campañas
-                        </span>
-                      )}
-                      <div className="mt-1 text-[#48606A]">
-                        {c.phone || 'Sin tel.'} · {c.email || 'Sin correo'} · Visitas:{' '}
-                        {c.visitsCount}
-                      </div>
-                      {c.birthday && (
-                        <div className="mt-0.5 text-[#48606A]">
-                          Cumpleaños: {formatBirthday(c.birthday)}
-                        </div>
-                      )}
-                      {c.preferences && (
-                        <div className="mt-0.5 text-[11px] text-[#48606A]">
-                          Preferencias: {c.preferences}
-                        </div>
-                      )}
-                    </div>
-                    <div className="text-right font-mono">
-                      <div className="text-sm font-extrabold text-[#103D40]">
-                        {c.pointsBalance} pts
-                      </div>
-                      <div className="text-[11px] text-[#48606A]">
-                        Crédito: {formatMxn(c.creditLimitCents)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setPointsFor(c)}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#103D40] px-2.5 text-[11px] font-bold text-white"
-                    >
-                      <Gift className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Ajustar puntos</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        setEditingCustomerId(c.id);
-                        setCustName(c.name);
-                        setCustPhone(c.phone ?? '');
-                        setCustEmail(c.email ?? '');
-                        setCustGroup(c.group);
-                        setCustPrefs(c.preferences ?? '');
-                        setCustBirthday(c.birthday ?? '');
-                        setFormKey((k) => k + 1);
-                        setCustAutoDiscount(String(c.autoDiscountPercent ?? 0));
-                      }}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-[11px] font-bold text-[#162A32]"
-                    >
-                      Editar / Desc. auto
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleLoadLastOrder(c)}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#103D40]/30 bg-[#EBF4F4] px-2.5 text-[11px] font-bold text-[#103D40]"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Ver / Repetir último pedido</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleToggleUnsubscribe(c)}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#F5B5B5] bg-white px-2.5 text-[11px] font-bold text-[#9B1C1C]"
-                    >
-                      <UserX className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{c.unsubscribed ? 'Reactivar campañas' : 'Dar de baja campañas'}</span>
-                    </button>
-                    {canDelete && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setDeleting(c)}
-                        aria-label={`Eliminar a ${c.name}`}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#9B1C1C] px-2.5 text-[11px] font-bold text-white"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Eliminar</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {lastOrderPreview?.customerId === c.id && (
-                    <div className="rounded-lg border border-[#103D40]/20 bg-[#F6FAF9] p-2.5 text-[11px]">
-                      {lastOrderPreview.order ? (
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <strong className="text-[#103D40]">
-                              Último pedido: {lastOrderPreview.order.folio} (
-                              {lastOrderPreview.order.channel})
-                            </strong>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleRepeatOrder(c, lastOrderPreview.order!)}
-                              className="inline-flex h-7 items-center gap-1 rounded-md bg-[#BD400D] px-2.5 text-[11px] font-bold text-white"
-                            >
-                              Repetir pedido ahora
-                            </button>
-                          </div>
-                          <ul className="space-y-0.5 text-[#48606A]">
-                            {lastOrderPreview.order.items
-                              .filter((i) => i.elaborationStatus !== 'cancelado')
-                              .map((item) => (
-                                <li key={item.id}>
-                                  {item.quantity}x {item.name} ·{' '}
-                                  {formatMxn(item.unitPriceCents * item.quantity)}
-                                </li>
-                              ))}
-                          </ul>
-                        </div>
-                      ) : (
-                        <div className="text-[#48606A]">
-                          Sin pedidos previos registrados para este cliente.
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {loyaltyConfig &&
-                    loyaltyConfig.rewards.some((r) => r.active && c.pointsBalance >= r.pointsCost) && (
-                      <div className="flex flex-wrap gap-1.5 border-t border-[#DFE5E8] pt-2">
-                        {loyaltyConfig.rewards
-                          .filter((r) => r.active && c.pointsBalance >= r.pointsCost)
-                          .map((rew) => (
-                            <button
-                              key={rew.id}
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleRedeemReward(c, rew)}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#BD400D] px-2.5 text-[11px] font-bold text-white"
-                            >
-                              <Gift className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>
-                                Canjear: {rew.name} ({rew.pointsCost} pts)
-                              </span>
-                            </button>
-                          ))}
-                      </div>
-                    )}
-                </div>
-              ))}
-            </section>
-
-            <section className="lg:col-span-5">
-              <form
-                onSubmit={(e) => void handleSaveCustomer(e)}
-                className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4"
-              >
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-extrabold text-[#162A32]">
-                    {editingCustomerId ? 'Editar cliente' : 'Nuevo cliente'}
-                  </h2>
-                  {editingCustomerId && (
-                    <button
-                      type="button"
-                      onClick={clearCustomerForm}
-                      className="text-[11px] font-bold text-[#BD400D]"
-                    >
-                      Cancelar edición
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="text"
-                  required
-                  value={custName}
-                  onChange={(e) => setCustName(e.target.value)}
-                  placeholder="Nombre completo *"
-                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={custPhone}
-                    onChange={(e) => setCustPhone(e.target.value)}
-                    placeholder="Teléfono / WhatsApp"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs"
-                  />
-                  <input
-                    type="email"
-                    value={custEmail}
-                    onChange={(e) => setCustEmail(e.target.value)}
-                    placeholder="Correo"
-                    className="h-10 rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs"
-                  />
-                </div>
-                <select
-                  value={custGroup}
-                  onChange={(e) => setCustGroup(e.target.value as CustomerGroup)}
-                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-2.5 text-xs font-bold"
-                >
-                  {(Object.keys(CUSTOMER_GROUP_LABELS) as CustomerGroup[]).map((g) => (
-                    <option key={g} value={g}>
-                      Grupo: {CUSTOMER_GROUP_LABELS[g]}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={custPrefs}
-                  onChange={(e) => setCustPrefs(e.target.value)}
-                  placeholder="Preferencias / alergias..."
-                  className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 text-xs"
-                />
-                <BirthdayField key={formKey} value={custBirthday} onChange={setCustBirthday} />
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-bold text-[#48606A]">
-                    Descuento automático en caja (%)
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="1"
-                    disabled={!canDiscount}
-                    title={canDiscount ? undefined : 'Requiere permiso de descuentos'}
-                    value={custAutoDiscount}
-                    onChange={(e) => setCustAutoDiscount(e.target.value)}
-                    placeholder="Ej. 10 (0 = sin descuento automático)"
-                    className="h-10 w-full rounded-lg border border-[#DFE5E8] bg-white px-3 font-mono text-xs"
-                  />
-                </label>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="h-10 w-full rounded-xl bg-[#BD400D] text-xs font-bold text-white"
-                >
-                  {editingCustomerId ? 'Guardar cambios' : 'Guardar cliente'}
-                </button>
-              </form>
-            </section>
-          </div>
+          branchId && (
+            <CustomerDirectory
+              branchId={branchId}
+              customers={customers}
+              rewards={loyaltyConfig?.rewards ?? []}
+              canDiscount={canDiscount}
+              canManage={canManage}
+              reload={() => loadAll(branchId)}
+              onNotice={(text) => {
+                setError(null);
+                setNotice(text);
+              }}
+              onError={(text) => {
+                setNotice(null);
+                setError(text);
+              }}
+            />
+          )
         ) : activeTab === 'promos' && branchId ? (
           <PromotionsCouponsTab
             branchId={branchId}
@@ -918,8 +505,12 @@ export default function ClientesPage() {
             className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-5"
           >
             <h2 className="text-sm font-extrabold text-[#162A32]">
-              Importar clientes por CSV (nombre,telefono,correo,grupo)
+              Importar clientes por CSV (nombre,telefono,correo,grupo,permiso)
             </h2>
+            <p className="text-sm text-[#48606A]">
+              En la última columna escribe «sí» solo si el cliente aceptó recibir promociones. Si su
+              teléfono ya está en el directorio, se actualiza su ficha.
+            </p>
             <textarea
               rows={5}
               value={csvText}
@@ -936,43 +527,6 @@ export default function ClientesPage() {
           </form>
         )}
       </main>
-      {pointsFor && branchId && (
-        <PointsDialog
-          customer={pointsFor}
-          branchId={branchId}
-          onClose={() => setPointsFor(null)}
-          onSaved={async (text) => {
-            setPointsFor(null);
-            setNotice(text);
-            await loadAll(branchId);
-          }}
-        />
-      )}
-      {deleting && branchId && (
-        <FormDialog
-          title={`¿Eliminar a ${deleting.name}?`}
-          submitLabel="Eliminar cliente"
-          danger
-          onSubmit={async () => {
-            setError(null);
-            setNotice(null);
-            await apiClient.deleteCustomer(branchId, deleting.id);
-            if (editingCustomerId === deleting.id) clearCustomerForm();
-            await loadAll(branchId);
-            setNotice(`${deleting.name} se eliminó del directorio.`);
-          }}
-          onClose={() => setDeleting(null)}
-        >
-          <p className="text-sm">
-            Se borran sus datos, cupones y{' '}
-            {deleting.pointsBalance > 0 ? `sus ${deleting.pointsBalance} puntos` : 'puntos'}. No se
-            puede deshacer.
-          </p>
-          <p className="text-sm text-[#48606A]">
-            Sus ventas se conservan y, si debe algo, sigue en Finanzas, en cuentas por cobrar.
-          </p>
-        </FormDialog>
-      )}
     </div>
   );
 }

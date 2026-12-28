@@ -90,7 +90,7 @@ import {
   type LoyaltyEventInput,
   type UpsertCustomerInput,
 } from '../crm/crm.service';
-import { WhatsappSenderService } from '../notifications/whatsapp-sender.service';
+import { AutomationsService } from '../crm/automations.service';
 import {
   FinanceService,
   type CreateArApInput,
@@ -276,7 +276,7 @@ export class ApiController {
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(CrmService) private readonly crm: CrmService,
-    @Inject(WhatsappSenderService) private readonly whatsappSender: WhatsappSenderService,
+    @Inject(AutomationsService) private readonly automations: AutomationsService,
     @Inject(CommerceService) private readonly commerce: CommerceService,
     @Inject(StorePaymentsService) private readonly storePayments: StorePaymentsService,
     @Inject(StoreDesignService) private readonly storeDesign: StoreDesignService,
@@ -2709,7 +2709,7 @@ export class ApiController {
       body,
       this.toActor(session),
     );
-    await this.whatsappSender.confirmReservation(reservation);
+    await this.automations.reservationCreated(reservation);
     return { requestId: req.requestId ?? 'req-res-create', reservation };
   }
 
@@ -2745,7 +2745,7 @@ export class ApiController {
       { userId: 'public-portal', fullName: 'Portal Web de Reservas' },
     );
     // El cliente no espera a que WhatsApp responda
-    void this.whatsappSender.confirmReservation(reservation);
+    void this.automations.reservationCreated(reservation);
     return { requestId: req.requestId ?? 'req-res-pub', reservation: { ...reservation } };
   }
 
@@ -2768,16 +2768,23 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.assertBranchAccess(session, branchId);
-    return {
-      requestId: req.requestId ?? 'req-res-status',
-      ...this.crm.updateReservationStatus(
-        session.organization.id,
-        branchId,
-        reservationId,
-        body.action,
-        this.toActor(session),
-      ),
-    };
+    const wasActive = this.crm
+      .listReservations(session.organization.id, branchId)
+      .some(
+        (r) =>
+          r.id === reservationId && (r.status === 'confirmada' || r.status === 'lista_espera'),
+      );
+    const result = this.crm.updateReservationStatus(
+      session.organization.id,
+      branchId,
+      reservationId,
+      body.action,
+      this.toActor(session),
+    );
+    if (body.action === 'cancelada' && wasActive) {
+      void this.automations.reservationCancelled(result.reservation, false);
+    }
+    return { requestId: req.requestId ?? 'req-res-status', ...result };
   }
 
   // ---------- Fase 11 · Tienda en línea, Carta QR y Reparto ----------
@@ -2909,7 +2916,14 @@ export class ApiController {
   @Post('public/club/:slug/register')
   registerPublicClubMember(
     @Param('slug') slug: string,
-    @Body() body: { name?: string; phone?: string; email?: string; birthday?: string },
+    @Body()
+    body: {
+      name?: string;
+      phone?: string;
+      email?: string;
+      birthday?: string;
+      acceptsPromos?: boolean;
+    },
     @Req() req: RequestWithId,
   ) {
     return {
@@ -2919,6 +2933,7 @@ export class ApiController {
         phone: body?.phone ?? '',
         email: body?.email,
         birthday: body?.birthday,
+        acceptsPromos: body?.acceptsPromos,
       }),
     };
   }
