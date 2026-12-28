@@ -308,7 +308,7 @@ export const USER_VIEW_LABELS: Record<UserViewKey, string> = {
   tienda: 'Tienda, QR y reparto',
   whatsapp: 'WhatsApp y Agentes IA',
   productos: 'Productos y catálogo',
-  inventario: 'Recetas e inventario',
+  inventario: 'Ingredientes, recetas e inventario',
   finanzas: 'Finanzas y reportes',
   pagos_cfdi: 'Pagos MP y CFDI 4.0',
   rh: 'Recursos Humanos (RH)',

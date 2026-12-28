@@ -24,6 +24,7 @@ import {
   type SupplierRecord,
   type TechnicalSheet,
   recipeOfProduct,
+  tracksStock,
 } from '@mesa-norte/contracts';
 import { removeBankMovements } from '../finance/bank-ledger';
 import { TenantStoreService } from '../store/tenant-store.service';
@@ -40,6 +41,7 @@ export interface UpsertIngredientInput {
   minStockUnit?: InventoryInputUnit;
   wastePercent?: number;
   avgCostPerMajorUnitCents: number;
+  trackStock?: boolean;
 }
 
 export interface SaveSubRecipeInput {
@@ -196,7 +198,7 @@ export class InventoryService {
     return result;
   }
 
-  private pushMovement(
+  pushMovement(
     organizationId: string,
     branchId: string,
     movement: Omit<InventoryMovement, 'id' | 'organizationId' | 'branchId' | 'createdAt'>,
@@ -266,7 +268,7 @@ export class InventoryService {
       (i) => i.organizationId === organizationId,
     );
     const lowStockAlerts = ingredients
-      .filter((i) => getIngredientAvailableBaseQty(i) <= i.minStockBaseQty)
+      .filter((i) => tracksStock(i) && getIngredientAvailableBaseQty(i) <= i.minStockBaseQty)
       .map((i) => ({
         ingredientId: i.id,
         name: i.name,
@@ -337,12 +339,36 @@ export class InventoryService {
     const list = db.ingredientsByBranch[branchId] ?? [];
     const existing = input.id ? list.find((i) => i.id === input.id) : null;
     const now = new Date().toISOString();
+    if (input.id && !existing) {
+      throw new NotFoundException('Este ingrediente ya no existe. Actualiza la página.');
+    }
+    // Pasar de gramos a piezas dejaría mal la existencia, las recetas y los movimientos
+    if (existing && existing.baseUnit !== baseUnit) {
+      throw new BadRequestException(
+        `«${existing.name}» se mide en ${existing.baseUnit}. Para usar otra unidad, crea otro ingrediente.`,
+      );
+    }
+    const sameName = list.find(
+      (i) => i.id !== existing?.id && i.name.trim().toLowerCase() === name.toLowerCase(),
+    );
+    if (sameName && name.toLowerCase() !== existing?.name.trim().toLowerCase()) {
+      throw new ConflictException(`Ya tienes un ingrediente llamado «${sameName.name}».`);
+    }
+    const lastSku = list.reduce(
+      (max, i) => Math.max(max, Number(/^ING-(\d+)$/.exec(i.sku)?.[1] ?? 0)),
+      0,
+    );
+    const trackStock = input.trackStock ?? existing?.trackStock;
 
     const saved: InventoryIngredient = {
-      id: existing?.id ?? `ing-${Date.now().toString(36)}`,
+      id: existing?.id ?? `ing-${crypto.randomUUID()}`,
       organizationId,
       branchId,
-      sku: (input.sku ?? '').trim() || `ING-${(list.length + 1).toString().padStart(3, '0')}`,
+      // La clave liga el mismo insumo entre sucursales: al editar se conserva
+      sku:
+        (input.sku ?? '').trim() ||
+        existing?.sku ||
+        `ING-${String(lastSku + 1).padStart(3, '0')}`,
       name,
       category: input.category?.trim() || existing?.category || 'General',
       baseUnit,
@@ -355,6 +381,7 @@ export class InventoryService {
         Math.round(Number(input.avgCostPerMajorUnitCents) || 0),
       ),
       ...(existing?.productId ? { productId: existing.productId } : {}),
+      ...(trackStock === false ? { trackStock: false } : {}),
       updatedAt: now,
     };
 
@@ -645,6 +672,20 @@ export class InventoryService {
     );
     if (!target) {
       throw new NotFoundException('No se encontró el ingrediente a eliminar.');
+    }
+    const uses = (lines: readonly RecipeLine[]) =>
+      lines.some((l) => l.kind === 'ingredient' && l.refId === ingredientId);
+    const recipe = (db.productRecipesByOrg[organizationId] ?? []).find((r) => uses(r.lines));
+    const subRecipe = (db.subRecipesByOrg[organizationId] ?? []).find((s) => uses(s.lines));
+    if (subRecipe || (recipe && recipe.productId !== target.productId)) {
+      const usedIn =
+        subRecipe?.name ??
+        (db.productsByOrg[organizationId] ?? []).find((p) => p.id === recipe!.productId)?.name ??
+        recipe!.recipeName ??
+        'una receta';
+      throw new ConflictException(
+        `«${target.name}» se usa en «${usedIn}». Quítalo de esa receta antes de eliminarlo.`,
+      );
     }
     db.ingredientsByBranch[branchId] = list.filter((i) => i.id !== ingredientId);
     this.store.persistAndAudit({
@@ -1416,7 +1457,7 @@ export class InventoryService {
         const ing = ingredients.find((i) => i.id === ingId);
         if (!ing) throw new NotFoundException(`Ingrediente de receta no encontrado: ${ingId}`);
         const avail = getIngredientAvailableBaseQty(ing);
-        if (avail < reqQty) {
+        if (tracksStock(ing) && avail < reqQty) {
           throw new ConflictException(
             `Sin existencias suficientes para la última porción de ${ing.name}: disponible ${avail} ${ing.baseUnit}, requerido ${reqQty} ${ing.baseUnit}.`,
           );
@@ -1446,7 +1487,7 @@ export class InventoryService {
 
     for (const [ingId, reqQty] of requiredByIng.entries()) {
       const ing = ingredients.find((i) => i.id === ingId);
-      if (!ing) continue;
+      if (!ing || !tracksStock(ing)) continue;
 
       if (input.action === 'confirm_reserve') {
         if (requiresPreparation) {

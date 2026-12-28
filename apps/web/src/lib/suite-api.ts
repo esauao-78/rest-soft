@@ -8,6 +8,8 @@ import type {
   CashMovementType,
   CustomerInsight,
   CustomerProfile,
+  DataResetKind,
+  DataResetState,
   DiscountReasonRecord,
   ExpenseCategoryRecord,
   ExpensePaymentInput,
@@ -22,8 +24,10 @@ import type {
   ReservationRecord,
   SalesHistoryResponse,
   SaveExpenseInput,
+  SaveStockCountLine,
   SaveTaskInput,
   StatementCostMode,
+  StockCountRecord,
   SuppliersResponse,
   TaskRecord,
   TaskStatus,
@@ -301,4 +305,37 @@ export const suiteApi = {
     send<AutomationsState>('PATCH', branchId, '/automations', body),
   retryAutomation: (branchId: string, runId: string) =>
     send<AutomationsState>('POST', branchId, `/automations/runs/${id(runId)}/retry`),
+
+  // Conteos físicos y borrado de datos
+  stockCounts: (branchId: string) =>
+    apiFetch<{ counts: StockCountRecord[] }>(path(branchId, '/inventory/stock-counts')),
+  startStockCount: (branchId: string, ingredientIds: string[]) =>
+    send<{ count: StockCountRecord }>('POST', branchId, '/inventory/stock-counts', {
+      ingredientIds,
+    }),
+  saveStockCount: (branchId: string, countId: string, lines: SaveStockCountLine[]) =>
+    send<{ count: StockCountRecord }>(
+      'PATCH',
+      branchId,
+      `/inventory/stock-counts/${id(countId)}`,
+      { lines },
+    ),
+  finishStockCount: (branchId: string, countId: string) =>
+    send<{ count: StockCountRecord }>(
+      'POST',
+      branchId,
+      `/inventory/stock-counts/${id(countId)}/finish`,
+    ),
+  removeStockCount: (branchId: string, countId: string) =>
+    send<{ removed: true; restored: number }>(
+      'DELETE',
+      branchId,
+      `/inventory/stock-counts/${id(countId)}`,
+    ),
+  dataReset: () => apiFetch<DataResetState>('/organization/data-reset'),
+  resetData: (kind: DataResetKind, confirm: string) =>
+    apiFetch<DataResetState>(`/organization/data-reset/${kind}`, {
+      method: 'POST',
+      body: JSON.stringify({ confirm }),
+    }),
 };

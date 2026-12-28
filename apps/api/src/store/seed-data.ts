@@ -86,6 +86,7 @@ import type {
   HrWorkSchedule,
   InventoryIngredient,
   InventoryMovement,
+  StockCountRecord,
   InventoryTransferRecord,
   InvitationRecord,
   JournalEntry,
@@ -186,6 +187,7 @@ export interface PersistedTenantDatabase {
   purchasesByBranch: Record<string, PurchaseRecord[]>;
   transfersByOrg: Record<string, InventoryTransferRecord[]>;
   inventoryMovementsByBranch: Record<string, InventoryMovement[]>;
+  stockCountsByBranch?: Record<string, StockCountRecord[]>;
   processedInventoryEventKeys: Record<string, unknown>;
   bankAccountsByOrg: Record<string, BankAccountRecord[]>;
   expensesByBranch: Record<string, ExpenseRecord[]>;

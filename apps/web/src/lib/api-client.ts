@@ -1251,6 +1251,7 @@ export const apiClient = {
       minStockUnit?: InventoryInputUnit;
       wastePercent?: number;
       avgCostPerMajorUnitCents: number;
+      trackStock?: boolean;
     },
   ) {
     return apiFetch<{ requestId: string; ingredient: InventoryIngredient }>(

@@ -9,7 +9,9 @@ import {
   CheckCircle2,
   Clock,
   FileSpreadsheet,
+  LayoutGrid,
   Layers,
+  List,
   Pencil,
   Plus,
   Search,
@@ -41,6 +43,7 @@ import {
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 import { CategoriesManager } from '@/components/catalog/CategoriesManager';
 import { ProductEditorView } from '@/components/catalog/ProductEditorView';
+import { ProductList, ProductThumb } from '@/components/catalog/ProductList';
 import {
   SaleFields,
   StockFields,
@@ -51,6 +54,7 @@ import {
   type StockInput,
 } from '@/components/catalog/ProductSaleFields';
 import { TechnicalSheets } from '@/components/catalog/TechnicalSheets';
+import { productCostCents } from '@/lib/product-margin';
 import { useUrlTab } from '@/components/suite/hooks';
 import { Notice, Tabs } from '@/components/suite/kit';
 
@@ -66,6 +70,8 @@ const TABS = [
   ['categorias', 'Categorías'],
   ['fichas', 'Fichas técnicas'],
 ] as const;
+
+const VIEW_KEY = 'mesa-norte:products:view:v1';
 
 export default function ProductosCatalogoPage() {
   const [tab, setTab] = useUrlTab(
@@ -88,6 +94,14 @@ export default function ProductosCatalogoPage() {
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [channelPreview, setChannelPreview] = useState<SalesChannel>('mesa');
   const [search, setSearch] = useState('');
+  const [view, setView] = useState<'lista' | 'imagen'>('imagen');
+  useEffect(() => {
+    if (localStorage.getItem(VIEW_KEY) === 'lista') setView('lista');
+  }, []);
+  const changeView = (next: 'lista' | 'imagen') => {
+    setView(next);
+    localStorage.setItem(VIEW_KEY, next);
+  };
 
   // Modal Nuevo Producto
   const [showNewModal, setShowNewModal] = useState(false);
@@ -728,6 +742,31 @@ export default function ProductosCatalogoPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Cómo ver los productos"
+              className="flex overflow-hidden rounded-lg border border-[#DFE5E8] bg-white"
+            >
+              {(
+                [
+                  ['lista', 'Lista', List],
+                  ['imagen', 'Con imagen', LayoutGrid],
+                ] as const
+              ).map(([key, text, Icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={view === key}
+                  onClick={() => changeView(key)}
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 px-3 text-xs font-bold ${
+                    view === key ? 'bg-[#103D40] text-white' : 'text-[#48606A] hover:bg-[#F6F7F9]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  {text}
+                </button>
+              ))}
+            </div>
             <label className="flex items-center gap-1.5 text-xs font-semibold text-[#48606A]">
               <span>Canal:</span>
               <select
@@ -765,6 +804,17 @@ export default function ProductosCatalogoPage() {
           <div className="rounded-xl border border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
             Cargando catálogo...
           </div>
+        ) : view === 'lista' ? (
+          <ProductList
+            products={filteredProducts}
+            categoryName={(id) => categoryMap.get(id) ?? 'General'}
+            priceOf={(p) => resolveProductBasePriceCents(p, branchId ?? undefined, channelPreview)}
+            costOf={(p) => productCostCents(p, availableRecipes)}
+            onEdit={(p) => setEditingProductId(p.id)}
+            onSheet={(p) => openSheet(p.id)}
+            onFavorite={(p) => void handleToggleFavorite(p)}
+            onAvailable={(p) => void handleToggleAvailable(p)}
+          />
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {filteredProducts.map((product) => {
@@ -781,34 +831,22 @@ export default function ProductosCatalogoPage() {
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-start gap-3">
-                        {product.imageUrl && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={product.imageUrl}
-                            alt={product.name}
-                            className="h-14 w-14 shrink-0 rounded-xl border border-[#DFE5E8] object-cover"
-                          />
-                        )}
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded bg-[#F0F3F5] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#48606A]">
-                              {product.sku}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-[#F0F3F5] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#48606A]">
+                            {product.sku}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#48606A]">
+                            {categoryMap.get(product.categoryId) ?? 'General'}
+                          </span>
+                          {product.isCombo && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-[#F3EEFF] px-1.5 py-0.5 text-[10px] font-bold text-[#5B21B6]">
+                              <Layers className="h-3 w-3" aria-hidden="true" />
+                              Combo
                             </span>
-                            <span className="text-[11px] font-semibold text-[#48606A]">
-                              {categoryMap.get(product.categoryId) ?? 'General'}
-                            </span>
-                            {product.isCombo && (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-[#F3EEFF] px-1.5 py-0.5 text-[10px] font-bold text-[#5B21B6]">
-                                <Layers className="h-3 w-3" aria-hidden="true" />
-                                Combo
-                              </span>
-                            )}
-                          </div>
-                          <h2 className="mt-1 text-base font-bold text-[#162A32]">
-                            {product.name}
-                          </h2>
+                          )}
                         </div>
+                        <h2 className="mt-1 text-base font-bold text-[#162A32]">{product.name}</h2>
                       </div>
 
                       <button
@@ -838,49 +876,54 @@ export default function ProductosCatalogoPage() {
                       </p>
                     )}
 
-                    <div className="mt-3 flex flex-wrap items-baseline gap-2 text-xs">
-                      <span className="text-lg font-extrabold text-[#162A32] tabular-nums">
-                        {formatMxn(displayPrice)}
-                      </span>
-                      <span className="text-[11px] font-medium text-[#48606A]">
-                        ({CHANNEL_LABELS[channelPreview]})
-                      </span>
-                    </div>
-
-                    {/* Costo y margen / Precio Plataformas */}
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                      {product.costMode === 'auto_recipe' ? (
-                        <span className="rounded-md bg-[#F0F7F7] px-2 py-0.5 font-semibold text-[#103D40]">
-                          Costo: Automático por ingredientes
-                        </span>
-                      ) : product.costCents !== null && product.costCents !== undefined ? (
-                        <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 font-semibold text-[#162A32] tabular-nums">
-                          Costo: {formatMxn(product.costCents)} · Margen{' '}
-                          {displayPrice > 0
-                            ? `${Math.round(((displayPrice - product.costCents) / displayPrice) * 100)}%`
-                            : '0%'}
-                        </span>
-                      ) : (
-                        <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 text-[#48606A]">
-                          Sin costo asignado
-                        </span>
-                      )}
-
-                      {channelPreview === 'mesa' &&
-                        product.branchChannelPrices.some(
-                          (p) => p.branchId === branchId && p.channel === 'domicilio',
-                        ) && (
-                          <span className="rounded-md bg-[#FFF5E0] px-2 py-0.5 font-semibold text-[#8C4300] tabular-nums">
-                            Plataformas:{' '}
-                            {formatMxn(
-                              resolveProductBasePriceCents(
-                                product,
-                                branchId ?? undefined,
-                                'domicilio',
-                              ),
-                            )}
+                    <div className="mt-3 flex items-center gap-3">
+                      <ProductThumb product={product} size="lg" />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-baseline gap-2 text-xs">
+                          <span className="text-lg font-extrabold text-[#162A32] tabular-nums">
+                            {formatMxn(displayPrice)}
                           </span>
-                        )}
+                          <span className="text-[11px] font-medium text-[#48606A]">
+                            ({CHANNEL_LABELS[channelPreview]})
+                          </span>
+                        </div>
+
+                        {/* Costo y margen / Precio Plataformas */}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          {product.costMode === 'auto_recipe' ? (
+                            <span className="rounded-md bg-[#F0F7F7] px-2 py-0.5 font-semibold text-[#103D40]">
+                              Costo: Automático por ingredientes
+                            </span>
+                          ) : product.costCents !== null && product.costCents !== undefined ? (
+                            <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 font-semibold text-[#162A32] tabular-nums">
+                              Costo: {formatMxn(product.costCents)} · Margen{' '}
+                              {displayPrice > 0
+                                ? `${Math.round(((displayPrice - product.costCents) / displayPrice) * 100)}%`
+                                : '0%'}
+                            </span>
+                          ) : (
+                            <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 text-[#48606A]">
+                              Sin costo asignado
+                            </span>
+                          )}
+
+                          {channelPreview === 'mesa' &&
+                            product.branchChannelPrices.some(
+                              (p) => p.branchId === branchId && p.channel === 'domicilio',
+                            ) && (
+                              <span className="rounded-md bg-[#FFF5E0] px-2 py-0.5 font-semibold text-[#8C4300] tabular-nums">
+                                Plataformas:{' '}
+                                {formatMxn(
+                                  resolveProductBasePriceCents(
+                                    product,
+                                    branchId ?? undefined,
+                                    'domicilio',
+                                  ),
+                                )}
+                              </span>
+                            )}
+                        </div>
+                      </div>
                     </div>
 
                     <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-[#48606A]">

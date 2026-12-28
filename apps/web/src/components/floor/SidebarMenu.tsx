@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import {
   BarChart3,
+  Boxes,
   Banknote,
   ChevronDown,
   MonitorPlay,
@@ -87,7 +88,20 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     items: [
       { href: '/administracion/productos', label: 'Productos', views: ['productos'] },
       { href: '/administracion/productos?ver=fichas', label: 'Fichas técnicas', views: ['productos'] },
-      { href: '/administracion/inventario', label: 'Inventario y recetas', views: ['inventario'] },
+    ],
+  },
+  {
+    key: 'inventario',
+    label: 'Ingredientes, recetas e inventario',
+    icon: Boxes,
+    items: [
+      { href: '/administracion/inventario', label: 'Ingredientes', views: ['inventario'] },
+      { href: '/administracion/inventario?ver=recetas', label: 'Recetas', views: ['inventario'] },
+      { href: '/administracion/inventario?ver=stock', label: 'Control de stock', views: ['inventario'] },
+      { href: '/administracion/inventario?ver=conteos', label: 'Conteo físico', views: ['inventario'] },
+      { href: '/administracion/inventario?ver=mermas', label: 'Mermas', views: ['inventario'] },
+      { href: '/administracion/inventario?ver=traspasos', label: 'Traspasos', views: ['inventario'] },
+      { href: '/administracion/inventario?ver=movimientos', label: 'Control de inventario', views: ['inventario'] },
       { href: '/administracion/costeo', label: 'Costeo', views: ['inventario'] },
     ],
   },
@@ -157,6 +171,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
       },
       { href: '/administracion/suscripcion', label: 'Suscripción y plan', views: ['configuracion'] },
       { href: '/configuracion/alta-guiada', label: 'Alta guiada', views: ['configuracion'] },
+      { href: '/configuracion/borrado-datos', label: 'Borrado de datos', views: ['configuracion'] },
     ],
   },
 ];

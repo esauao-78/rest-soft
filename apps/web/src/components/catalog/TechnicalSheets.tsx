@@ -399,7 +399,7 @@ function SheetEditor({
           </div>
           {ingredients.length === 0 && (
             <Notice kind="warn">
-              Aún no hay ingredientes. Agrégalos en Inventario y recetas para armar la receta.
+              Aún no hay ingredientes. Agrégalos en Ingredientes, recetas e inventario para armar la receta.
             </Notice>
           )}
           {lines.length > 0 && (

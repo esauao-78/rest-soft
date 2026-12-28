@@ -66,7 +66,64 @@ export interface InventoryIngredient {
   avgCostPerMajorUnitCents: number;
   /** Existencia propia de un producto que se vende por pieza (refrescos, postres comprados) */
   productId?: string;
+  /** Sin valor = sí. false: solo cuenta para el costo; no se descuenta, no avisa y no frena ventas */
+  trackStock?: boolean;
   updatedAt: string;
+}
+
+export const tracksStock = (ing: Pick<InventoryIngredient, 'trackStock'>): boolean =>
+  ing.trackStock !== false;
+
+export type StockLevel = 'sin_control' | 'agotado' | 'bajo' | 'suficiente';
+
+export const STOCK_LEVEL_LABELS: Record<StockLevel, string> = {
+  agotado: 'Agotado',
+  bajo: 'Stock bajo',
+  suficiente: 'Suficiente',
+  sin_control: 'Sin control',
+};
+
+export function stockLevelOf(ing: InventoryIngredient): StockLevel {
+  if (!tracksStock(ing)) return 'sin_control';
+  const available = getIngredientAvailableBaseQty(ing);
+  if (available <= 0) return 'agotado';
+  return available <= ing.minStockBaseQty ? 'bajo' : 'suficiente';
+}
+
+export interface StockCountLine {
+  ingredientId: string;
+  name: string;
+  category: string;
+  baseUnit: InventoryBaseUnit;
+  /** Unidad en que se capturó */
+  unit: InventoryInputUnit;
+  /** Existencia del sistema en el momento de contar este renglón */
+  stockBase: number;
+  /** null = todavía no se cuenta */
+  countedBase: number | null;
+  /** Al terminar, corrige la existencia con lo contado */
+  update: boolean;
+  /** Lo que se sumó o restó a la existencia al terminar */
+  appliedBase?: number;
+}
+
+export interface StockCountRecord {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  status: 'en_curso' | 'terminado';
+  createdBy: string;
+  createdAt: string;
+  finishedAt: string | null;
+  lines: StockCountLine[];
+}
+
+export interface SaveStockCountLine {
+  ingredientId: string;
+  /** null = borrar lo contado */
+  counted?: number | null;
+  unit?: InventoryInputUnit;
+  update?: boolean;
 }
 
 export function getIngredientAvailableBaseQty(ing: InventoryIngredient): number {

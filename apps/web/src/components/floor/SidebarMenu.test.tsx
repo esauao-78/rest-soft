@@ -67,4 +67,18 @@ describe('SidebarMenu', () => {
     );
     expect(screen.queryByRole('button', { name: 'Proveedores' })).toBeNull();
   });
+
+  it('separa ingredientes, recetas, conteos, mermas y traspasos', () => {
+    render(<SidebarMenu currentHref="/administracion/inventario" views={['inventario']} />);
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Ingredientes',
+      'Recetas',
+      'Control de stock',
+      'Conteo físico',
+      'Mermas',
+      'Traspasos',
+      'Control de inventario',
+      'Costeo',
+    ]);
+  });
 });

@@ -4,6 +4,7 @@ import {
   getIngredientAvailableBaseQty,
   isOrderSettled,
   recipeOfProduct,
+  tracksStock,
   type CatalogProduct,
   type InventoryIngredient,
   type InventoryMovement,
@@ -95,7 +96,7 @@ function stockOfProduct(
   const needs = new Map<InventoryIngredient, number>();
   for (const [id, qty] of expanded) {
     const ingredient = ingredientInBranch(db, organizationId, branchId, id);
-    if (ingredient) needs.set(ingredient, (needs.get(ingredient) ?? 0) + qty);
+    if (ingredient && tracksStock(ingredient)) needs.set(ingredient, (needs.get(ingredient) ?? 0) + qty);
   }
   return needs.size > 0 ? needs : null;
 }
