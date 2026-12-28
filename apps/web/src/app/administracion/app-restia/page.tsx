@@ -23,8 +23,10 @@ import {
   Toggle,
   requireMoney,
 } from '@/components/suite/kit';
+import { DeliveryZonesMap } from '@/components/store/DeliveryZonesMap';
 import { apiClient, getStoredBranchId } from '@/lib/api-client';
 import { parseMoney } from '@/lib/suite';
+import { splitZips } from '@/lib/zip-areas';
 
 interface ZoneForm {
   id: string;
@@ -52,7 +54,7 @@ const toForm = (zone: DeliveryZoneConfig): ZoneForm => ({
 const fromForm = (zone: ZoneForm): DeliveryZoneConfig => ({
   id: zone.id,
   name: zone.name.trim(),
-  zipCodes: zone.zips.split(/[\s,;]+/).filter(Boolean),
+  zipCodes: splitZips(zone.zips),
   deliveryFeeCents: requireMoney(parseMoney(zone.fee), `el envío de «${zone.name}»`, true),
   minOrderCents: requireMoney(parseMoney(zone.min), `el pedido mínimo de «${zone.name}»`, true),
   etaMinutes: Number(zone.eta),
@@ -357,6 +359,7 @@ export default function AppRestiaPage() {
               <Plus className="h-4 w-4" aria-hidden="true" />
               Agregar zona de entrega
             </button>
+            {zones.length > 0 && <DeliveryZonesMap zones={zones} />}
           </section>
 
           {error && <Notice kind="error">{error}</Notice>}

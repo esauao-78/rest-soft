@@ -129,7 +129,6 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
       { href: '/administracion/finanzas?ver=otras', label: 'Otras transacciones', views: ['finanzas'] },
       { href: '/administracion/finanzas?ver=reportes', label: 'Reportes', views: ['finanzas'] },
       { href: '/administracion/contabilidad', label: 'Contabilidad', views: ['finanzas'] },
-      { href: '/administracion/pagos-cfdi', label: 'Cobros en línea', views: ['pagos_cfdi'] },
     ],
   },
   {
@@ -147,6 +146,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     icon: Settings2,
     items: [
       { href: '/configuracion/operacion', label: 'Restaurante y cajas', views: ['configuracion'] },
+      { href: '/administracion/pagos-cfdi', label: 'Cobros en línea', views: ['pagos_cfdi'] },
       { href: '/operacion/impresion', label: 'Impresión', views: ['impresion'] },
       {
         href: '/operacion/equipos',

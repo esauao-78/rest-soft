@@ -41,6 +41,16 @@ describe('SidebarMenu', () => {
     ]);
   });
 
+  it('pone los cobros en línea en Configuración, también para contabilidad', () => {
+    render(<SidebarMenu currentHref="/operacion/mesas" views={['finanzas', 'pagos_cfdi']} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Finanzas' }));
+    expect(screen.queryByRole('link', { name: 'Cobros en línea' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Configuración' }));
+    expect(screen.getByRole('link', { name: 'Cobros en línea' }).getAttribute('href')).toBe(
+      '/administracion/pagos-cfdi',
+    );
+  });
+
   it('pone las fichas técnicas en Productos y los proveedores aparte', () => {
     render(<SidebarMenu currentHref="/administracion/productos" views={['productos']} />);
     expect(screen.getByRole('link', { name: 'Fichas técnicas' }).getAttribute('href')).toBe(
