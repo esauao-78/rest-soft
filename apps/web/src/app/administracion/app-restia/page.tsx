@@ -26,7 +26,7 @@ import {
 import { DeliveryZonesMap } from '@/components/store/DeliveryZonesMap';
 import { apiClient, getStoredBranchId } from '@/lib/api-client';
 import { parseMoney } from '@/lib/suite';
-import { splitZips } from '@/lib/zip-areas';
+import { splitZips, toggleZip } from '@/lib/zip-areas';
 
 interface ZoneForm {
   id: string;
@@ -308,7 +308,7 @@ export default function AppRestiaPage() {
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Códigos postales" hint="Sepáralos con comas o espacios.">
+                <Field label="Códigos postales" hint="Sepáralos con comas o espacios. Si no los sabes, busca la colonia en el mapa de abajo.">
                   <input
                     required
                     inputMode="text"
@@ -359,7 +359,12 @@ export default function AppRestiaPage() {
               <Plus className="h-4 w-4" aria-hidden="true" />
               Agregar zona de entrega
             </button>
-            {zones.length > 0 && <DeliveryZonesMap zones={zones} />}
+            {zones.length > 0 && (
+              <DeliveryZonesMap
+                zones={zones}
+                onToggle={(index, zip) => setZone(index, { zips: toggleZip(zones[index]!.zips, zip) })}
+              />
+            )}
           </section>
 
           {error && <Notice kind="error">{error}</Notice>}
