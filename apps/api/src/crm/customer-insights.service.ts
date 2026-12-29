@@ -89,6 +89,26 @@ export class CustomerInsightsService {
     return result;
   }
 
+  /** Cuentas ya pagadas de una sucursal desde cierto momento, de la más antigua a la más nueva */
+  purchasesSince(organizationId: string, branchId: string, since: string) {
+    const db = this.store.getRawDatabase();
+    const totals = new Map<string, { cents: number; at: string }>();
+    for (const p of db.paymentsByBranch[branchId] ?? []) {
+      const entry = totals.get(p.orderId) ?? { cents: 0, at: '' };
+      entry.cents += p.amountAppliedCents;
+      if (p.createdAt > entry.at) entry.at = p.createdAt;
+      totals.set(p.orderId, entry);
+    }
+    const recent = (db.ordersByBranch[branchId] ?? []).filter(
+      (o) => !o.removedAt && o.paymentStatus === 'pagado' && (totals.get(o.id)?.at ?? '') >= since,
+    );
+    if (recent.length === 0) return [];
+    const find = this.finder(this.customers(organizationId));
+    return recent
+      .map((o) => ({ orderId: o.id, customer: find(o), ...totals.get(o.id)! }))
+      .sort((a, b) => a.at.localeCompare(b.at));
+  }
+
   profile(organizationId: string, branchIds: string[], customerId: string): CustomerProfile {
     const db = this.store.getRawDatabase();
     const customers = this.customers(organizationId);

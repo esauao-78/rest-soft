@@ -128,6 +128,7 @@ import {
   type TransferTableInput,
 } from '../orders/orders.service';
 import { testShortcutsAllowed } from '../common/runtime-env';
+import { publicApiOrigin } from '../common/web-origin';
 import { RequiresPac, TestOnly } from '../common/test-only.guard';
 import { BackupsService } from '../ops/backups.service';
 import { OpsService } from '../ops/ops.service';
@@ -318,11 +319,7 @@ export class ApiController {
 
   /** Dirección pública del servidor, a la que avisan Mercado Pago y WhatsApp */
   private apiOrigin(req: RequestWithId): string | null {
-    const host = req.get('host') ?? '';
-    return (
-      process.env.RESTIA_API_ORIGIN?.trim().replace(/\/+$/, '') ||
-      (host && !/^(localhost|127\.)/.test(host) ? `https://${host}` : null)
-    );
+    return publicApiOrigin(req);
   }
 
   private assertPublicOrdersOpen(organizationId: string): void {

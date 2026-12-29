@@ -288,6 +288,7 @@ export class CrmService {
       consentWhatsapp: consent('whatsapp', input.consentWhatsapp, existing?.consentWhatsapp),
       consentSms: consent('sms', input.consentSms, existing?.consentSms),
       consentRecords,
+      bouncedEmail: existing?.bouncedEmail,
       tags: input.tags === undefined ? (existing?.tags ?? []) : cleanTags(input.tags),
       doNotDisturb: input.doNotDisturb ?? existing?.doNotDisturb ?? false,
       unsubscribed,

@@ -383,3 +383,5 @@ export * from './marketing';
 export * from './data-reset';
 export * from './forms';
 export * from './promo-pages';
+export * from './email-campaigns';
+export * from './flows';

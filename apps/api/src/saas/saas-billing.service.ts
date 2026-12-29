@@ -31,6 +31,7 @@ import {
 } from '@mesa-norte/contracts';
 import { testShortcutsAllowed } from '../common/runtime-env';
 import { decryptValue, encryptValue } from '../common/data-cipher';
+import { emailLinkSecretName, mailjetSecretName } from '../crm/mailjet';
 import { storeImageFiles } from '../store/store-images';
 import { deleteInvoicingOf, planStampsUsed } from '../invoicing/invoicing-state';
 import { TenantStoreService } from '../store/tenant-store.service';
@@ -1720,6 +1721,9 @@ export class SaasBillingService {
     delete db.discountReasonsByOrg?.[organizationId];
     delete db.orderCostsByOrg?.[organizationId];
     delete db.customersByOrg[organizationId];
+    delete db.emailConnectionByOrg?.[organizationId];
+    delete db.encryptedProviderSecrets?.[mailjetSecretName(organizationId)];
+    delete db.encryptedProviderSecrets?.[emailLinkSecretName(organizationId)];
     delete db.loyaltyConfigByOrg[organizationId];
     delete db.loyaltyLedgerByOrg[organizationId];
     delete db.cfdiInvoicesByOrg[organizationId];
@@ -1737,6 +1741,9 @@ export class SaasBillingService {
       delete db.ingredientsByBranch[bId];
       delete db.ingredientCategoriesByBranch?.[bId];
       delete db.promoPagesByBranch?.[bId];
+      delete db.emailCampaignsByBranch?.[bId];
+      delete db.flowsByBranch?.[bId];
+      delete db.flowEnrollmentsByBranch?.[bId];
       delete db.formsByBranch?.[bId];
       delete db.formResponsesByBranch?.[bId];
       delete db.googleReviewByBranch?.[bId];

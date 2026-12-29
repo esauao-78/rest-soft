@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import {
+  allFlowSteps,
   DEFAULT_STORE_DESIGN,
   STORE_DESIGN_LIMITS as LIMITS,
   STORE_FONTS,
@@ -179,6 +180,20 @@ export class StoreDesignService {
     );
     if (promo) {
       throw new ConflictException(`La página «${promo.title}» usa esta foto. Cámbiala ahí primero.`);
+    }
+    const email = (this.store.getRawDatabase().emailCampaignsByBranch?.[branchId] ?? []).find(
+      (c) => c.content.imageId === imageId,
+    );
+    if (email) {
+      throw new ConflictException(
+        `El correo «${email.name}» usa esta foto. Si ya se envió, dejaría de verse en los correos recibidos.`,
+      );
+    }
+    const flow = (this.store.getRawDatabase().flowsByBranch?.[branchId] ?? []).find((f) =>
+      allFlowSteps(f.steps).some((s) => s.kind === 'correo' && s.content.imageId === imageId),
+    );
+    if (flow) {
+      throw new ConflictException(`El flujo «${flow.name}» usa esta foto. Cámbiala ahí primero.`);
     }
     this.dropImage(state, imageId);
     this.store.persistAndAudit();

@@ -11,6 +11,11 @@ import type {
   DataResetKind,
   DataResetState,
   DiscountReasonRecord,
+  EmailCampaignSummary,
+  EmailContent,
+  EmailRecipient,
+  EmailSender,
+  EmailState,
   ExpenseCategoryRecord,
   ExpensePaymentInput,
   ExpensesResponse,
@@ -25,6 +30,10 @@ import type {
   PromoDraft,
   PromoPage,
   PromoPagesState,
+  FlowEnrollment,
+  FlowsState,
+  FlowSummary,
+  PublicEmailOptOut,
   PublicForm,
   PublicPromo,
   ReceivablesResponse,
@@ -32,7 +41,10 @@ import type {
   ReconciliationDetail,
   ReservationRecord,
   SalesHistoryResponse,
+  SaveEmailCampaignInput,
+  SaveEmailConnectionInput,
   SaveExpenseInput,
+  SaveFlowInput,
   SaveFormInput,
   SavePromoInput,
   SaveStockCountLine,
@@ -361,11 +373,73 @@ export const suiteApi = {
       { method: 'POST', body: JSON.stringify({ kind }), keepalive: true },
       null,
     ),
+  // Correos masivos
+  email: (branchId: string) => apiFetch<EmailState>(path(branchId, '/email')),
+  emailSenders: (branchId: string, body: SaveEmailConnectionInput) =>
+    send<{ senders: EmailSender[] }>('POST', branchId, '/email/connection/senders', body),
+  connectEmail: (branchId: string, body: SaveEmailConnectionInput) =>
+    send<EmailState>('PUT', branchId, '/email/connection', body),
+  disconnectEmail: (branchId: string) => send<EmailState>('DELETE', branchId, '/email/connection'),
+  testEmail: (branchId: string, content: EmailContent, to: string) =>
+    send('POST', branchId, '/email/test', { content, to }),
+  saveEmailCampaign: (branchId: string, campaignId: string | null, body: SaveEmailCampaignInput) =>
+    send<{ campaign: EmailCampaignSummary; reach: number }>(
+      campaignId ? 'PATCH' : 'POST',
+      branchId,
+      campaignId ? `/email/campaigns/${id(campaignId)}` : '/email/campaigns',
+      body,
+    ),
+  deleteEmailCampaign: (branchId: string, campaignId: string) =>
+    send('DELETE', branchId, `/email/campaigns/${id(campaignId)}`),
+  launchEmailCampaign: (branchId: string, campaignId: string, scheduledFor: string | null) =>
+    send<{ campaign: EmailCampaignSummary }>(
+      'POST',
+      branchId,
+      `/email/campaigns/${id(campaignId)}/launch`,
+      { scheduledFor },
+    ),
+  changeEmailCampaign: (
+    branchId: string,
+    campaignId: string,
+    action: 'cancelar' | 'detener' | 'continuar',
+  ) =>
+    send<{ campaign: EmailCampaignSummary }>(
+      'POST',
+      branchId,
+      `/email/campaigns/${id(campaignId)}/status`,
+      { action },
+    ),
+  emailRecipients: (branchId: string, campaignId: string) =>
+    apiFetch<{ recipients: EmailRecipient[] }>(
+      path(branchId, `/email/campaigns/${id(campaignId)}/recipients`),
+    ),
+  emailOptOutInfo: (token: string) =>
+    apiFetch<PublicEmailOptOut>(`/public/email-baja/${id(token)}`, {}, null),
+  emailOptOut: (token: string) =>
+    apiFetch<PublicEmailOptOut>(`/public/email-baja/${id(token)}`, { method: 'POST' }, null),
+
   automations: (branchId: string) => apiFetch<AutomationsState>(path(branchId, '/automations')),
   updateAutomations: (branchId: string, body: UpdateAutomationsInput) =>
     send<AutomationsState>('PATCH', branchId, '/automations', body),
   retryAutomation: (branchId: string, runId: string) =>
     send<AutomationsState>('POST', branchId, `/automations/runs/${id(runId)}/retry`),
+  flows: (branchId: string) => apiFetch<FlowsState>(path(branchId, '/flows')),
+  saveFlow: (branchId: string, flowId: string | null, body: SaveFlowInput) =>
+    send<{ flow: FlowSummary }>(
+      flowId ? 'PATCH' : 'POST',
+      branchId,
+      flowId ? `/flows/${id(flowId)}` : '/flows',
+      body,
+    ),
+  toggleFlow: (branchId: string, flowId: string, enabled: boolean) =>
+    send<{ flow: FlowSummary }>('PATCH', branchId, `/flows/${id(flowId)}/enabled`, { enabled }),
+  deleteFlow: (branchId: string, flowId: string) => send('DELETE', branchId, `/flows/${id(flowId)}`),
+  flowPeople: (branchId: string, flowId: string) =>
+    apiFetch<{ enrollments: FlowEnrollment[] }>(path(branchId, `/flows/${id(flowId)}/enrollments`)),
+  enrollInFlow: (branchId: string, flowId: string, customerId: string) =>
+    send('POST', branchId, `/flows/${id(flowId)}/enrollments`, { customerId }),
+  stopInFlow: (branchId: string, flowId: string, enrollmentId: string) =>
+    send('POST', branchId, `/flows/${id(flowId)}/enrollments/${id(enrollmentId)}/stop`),
 
   // Conteos físicos y borrado de datos
   stockCounts: (branchId: string) =>

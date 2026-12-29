@@ -324,6 +324,11 @@ export class DataResetService {
       for (const response of db.formResponsesByBranch?.[id] ?? []) {
         Object.assign(response, { customerId: null, name: '', phone: '', email: '' });
       }
+      for (const flow of db.flowsByBranch?.[id] ?? []) flow.entered = {};
+      delete db.flowEnrollmentsByBranch?.[id];
+      for (const campaign of db.emailCampaignsByBranch?.[id] ?? []) {
+        for (const r of campaign.recipients) Object.assign(r, { customerId: '', name: '', email: '' });
+      }
     }
     for (const run of db.automationRunsByOrg?.[organizationId] ?? []) {
       run.customerId = null;

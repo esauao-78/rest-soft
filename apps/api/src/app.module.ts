@@ -62,6 +62,11 @@ import { InvoicingService } from './invoicing/invoicing.service';
 import { FiscalCycleService } from './payments-cfdi/fiscal-cycle.service';
 import { CfdiVaultService } from './payments-cfdi/cfdi-vault.service';
 import { PrintingService } from './printing/printing.service';
+import { EmailController, PublicEmailController } from './controllers/email.controller';
+import { EmailCampaignsService } from './crm/email-campaigns.service';
+import { EmailService } from './crm/email.service';
+import { FlowsService } from './crm/flows.service';
+import { FlowsController } from './controllers/flows.controller';
 import { MercadoPagoBillingService } from './saas/mercadopago-billing.service';
 import { SaasBillingService } from './saas/saas-billing.service';
 import { SubscriptionGuard } from './saas/subscription.guard';
@@ -69,7 +74,7 @@ import { TenantStoreService } from './store/tenant-store.service';
 import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
-  controllers: [FinanceController, InvoicingController, MarketingController, FormsController, PublicFormsController, PromoPagesController, PublicPromoPagesController, OperationsController, ApiController],
+  controllers: [FinanceController, InvoicingController, MarketingController, FormsController, PublicFormsController, PromoPagesController, PublicPromoPagesController, EmailController, PublicEmailController, FlowsController, OperationsController, ApiController],
   providers: [
     { provide: APP_GUARD, useClass: SubscriptionGuard },
     TenantStoreService,
@@ -94,6 +99,9 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     AutomationsService,
     FormsService,
     PromoPagesService,
+    EmailService,
+    EmailCampaignsService,
+    FlowsService,
     ReservationChatService,
     WhatsappSenderService,
     CommerceService,

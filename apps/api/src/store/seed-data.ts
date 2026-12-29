@@ -124,6 +124,10 @@ import type {
   MetaSignupSettings,
   OwnerAssistantRecord,
   AutomationRun,
+  EmailCampaign,
+  EmailConnection,
+  FlowEnrollment,
+  FlowRecord,
   FormRecord,
   FormResponse,
   PromoPage,
@@ -252,6 +256,10 @@ export interface PersistedTenantDatabase {
   automationsByBranch?: Record<string, BranchAutomations>;
   automationRunsByOrg?: Record<string, AutomationRun[]>;
   promoPagesByBranch?: Record<string, PromoPage[]>;
+  flowsByBranch?: Record<string, FlowRecord[]>;
+  flowEnrollmentsByBranch?: Record<string, FlowEnrollment[]>;
+  emailConnectionByOrg?: Record<string, EmailConnection>;
+  emailCampaignsByBranch?: Record<string, EmailCampaign[]>;
   formsByBranch?: Record<string, FormRecord[]>;
   formResponsesByBranch?: Record<string, FormResponse[]>;
   googleReviewByBranch?: Record<string, { organizationId: string; url: string }>;

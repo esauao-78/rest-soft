@@ -1,13 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { ImagePlus, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import {
   couponIsActiveOn,
   PROMO_BUTTON_LABELS,
   PROMO_BUTTON_TEXT,
   PROMO_LIMITS as LIMITS,
-  STORE_DESIGN_LIMITS,
   STORE_FONT_LABELS,
   STORE_FONTS,
   type PromoButtonKind,
@@ -19,10 +18,9 @@ import {
   type StoreFont,
 } from '@mesa-norte/contracts';
 import { DateInputMx } from '@/components/common/DateInputMx';
+import { PhotoPicker } from '@/components/promos/PhotoPicker';
 import { PromoView } from '@/components/promos/PromoView';
 import { BUTTON, Field, INPUT, Notice, Tabs, Toggle } from '@/components/suite/kit';
-import { apiClient } from '@/lib/api-client';
-import { prepareImage } from '@/lib/prepare-image';
 import { suiteApi } from '@/lib/suite-api';
 
 type Draft = Required<SavePromoInput>;
@@ -82,8 +80,8 @@ export function PromoEditor({
   const [brief, setBrief] = useState('');
   const [previous, setPrevious] = useState<PromoDraft | null>(null);
   const [view, setView] = useState<'editar' | 'vista'>('editar');
-  const [busy, setBusy] = useState<'ia' | 'foto' | 'guardar' | null>(null);
-  const [error, setError] = useState<{ at: 'ia' | 'foto' | 'guardar'; text: string } | null>(null);
+  const [busy, setBusy] = useState<'ia' | 'guardar' | null>(null);
+  const [error, setError] = useState<{ at: 'ia' | 'guardar'; text: string } | null>(null);
 
   const edit = (next: Partial<Draft>) => setDraft((prev) => ({ ...prev, ...next }));
   const highlights = points
@@ -95,7 +93,7 @@ export function PromoEditor({
     edit(texts);
     setPoints(texts.highlights.join('\n'));
   };
-  const run = async (at: 'ia' | 'foto' | 'guardar', task: () => Promise<void>, fallback: string) => {
+  const run = async (at: 'ia' | 'guardar', task: () => Promise<void>, fallback: string) => {
     setBusy(at);
     setError(null);
     try {
@@ -106,7 +104,7 @@ export function PromoEditor({
       setBusy(null);
     }
   };
-  const problem = (at: 'ia' | 'foto' | 'guardar') =>
+  const problem = (at: 'ia' | 'guardar') =>
     error?.at === at && <Notice kind="error">{error.text}</Notice>;
 
   const write = () =>
@@ -131,18 +129,6 @@ export function PromoEditor({
         void onReload();
       },
       'No se pudieron escribir los textos. Intenta de nuevo.',
-    );
-  const addPhoto = (file: File) =>
-    run(
-      'foto',
-      async () => {
-        const data = await prepareImage(file, 'foto');
-        const { storeDesign } = await apiClient.addStoreImage(branchId, 'foto', data);
-        const added = storeDesign.images.filter((i) => i.kind === 'foto').at(-1);
-        await onReload();
-        if (added) edit({ imageId: added.id });
-      },
-      'No se pudo subir la foto. Intenta de nuevo.',
     );
   const pickButton = (kind: PromoButtonKind) =>
     edit({
@@ -289,60 +275,14 @@ export function PromoEditor({
 
           <section className={CARD}>
             <h2 className="text-base font-bold">Foto y colores</h2>
-            {problem('foto')}
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              <button
-                type="button"
-                aria-pressed={draft.imageId === null}
-                onClick={() => edit({ imageId: null })}
-                className={`flex aspect-[4/3] items-center justify-center rounded-lg border-2 text-sm ${
-                  draft.imageId === null ? 'border-[#103D40] font-bold' : 'border-[#DFE5E8]'
-                }`}
-              >
-                Sin foto
-              </button>
-              {state.photos.map((photo, index) => (
-                <button
-                  key={photo.id}
-                  type="button"
-                  aria-pressed={draft.imageId === photo.id}
-                  aria-label={`Usar foto ${index + 1}`}
-                  onClick={() => edit({ imageId: photo.id })}
-                  className={`aspect-[4/3] overflow-hidden rounded-lg border-2 ${
-                    draft.imageId === photo.id ? 'border-[#103D40]' : 'border-transparent'
-                  }`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={apiClient.storeImageUrl(photo.id)}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                </button>
-              ))}
-              {state.hasStore && state.photos.length < STORE_DESIGN_LIMITS.photos && (
-                <label className="flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-[#8FA0A8] text-center text-sm focus-within:border-[#103D40]">
-                  <ImagePlus className="h-5 w-5" aria-hidden="true" />
-                  {busy === 'foto' ? 'Subiendo…' : 'Subir foto'}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={busy !== null}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (file) void addPhoto(file);
-                    }}
-                    className="sr-only"
-                  />
-                </label>
-              )}
-            </div>
-            <p className="text-xs text-[#48606A]">
-              {state.photos.length >= STORE_DESIGN_LIMITS.photos
-                ? `Ya tienes ${STORE_DESIGN_LIMITS.photos} fotos. Para subir otra, quita una en Diseño de tu tienda.`
-                : 'Son las mismas fotos de Diseño de tu tienda.'}
-            </p>
+            <PhotoPicker
+              branchId={branchId}
+              photos={state.photos}
+              canUpload={state.hasStore}
+              value={draft.imageId}
+              onChange={(imageId) => edit({ imageId })}
+              onReload={onReload}
+            />
             <div className="grid grid-cols-3 gap-3">
               {COLORS.map(([key, label]) => (
                 <Field key={key} label={label}>

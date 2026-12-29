@@ -12,6 +12,8 @@ import {
   type AutomationSettings,
   type UpdateAutomationsInput,
 } from '@mesa-norte/contracts';
+import { FlowsTab } from '@/components/automations/FlowsTab';
+import { Switch } from '@/components/automations/Switch';
 import {
   Badge,
   BUTTON,
@@ -44,7 +46,10 @@ const SAMPLE: Record<string, string> = {
 };
 
 const RUN_TONE = { hecho: 'ok', omitido: 'warn', fallido: 'error', enviando: 'info' } as const;
-const recipeName = (key: string) => AUTOMATION_RECIPES.find((r) => r.key === key)?.name ?? key;
+const runName = (run: AutomationRun) =>
+  run.flowName
+    ? `${run.flowName} · ${run.channel === 'correo' ? 'correo' : 'WhatsApp'}`
+    : (AUTOMATION_RECIPES.find((r) => r.key === run.recipe)?.name ?? run.recipe);
 const whenText = (iso: string) =>
   new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -67,7 +72,7 @@ function problemOf(recipe: AutomationRecipe, state: AutomationsState): string | 
 export function AutomationsPanel({ branchId }: { branchId: string }) {
   const loaded = useResource(branchId, () => suiteApi.automations(branchId));
   const [saved, setSaved] = useState<AutomationsState | null>(null);
-  const [tab, setTab] = useUrlTab(['recetas', 'historial'] as const, 'recetas');
+  const [tab, setTab] = useUrlTab(['recetas', 'flujos', 'historial'] as const, 'recetas');
   const [adjusting, setAdjusting] = useState<AutomationRecipe | null>(null);
   const [limitsOpen, setLimitsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -99,7 +104,7 @@ export function AutomationsPanel({ branchId }: { branchId: string }) {
 
   const columns: Array<Column<AutomationRun>> = [
     { label: 'Cliente', value: (r) => r.customerName },
-    { label: 'Automatización', value: (r) => recipeName(r.recipe), wide: true },
+    { label: 'Automatización', value: runName, wide: true },
     { label: 'Fecha', value: (r) => whenText(r.at) },
     {
       label: 'Resultado',
@@ -108,7 +113,7 @@ export function AutomationsPanel({ branchId }: { branchId: string }) {
         <div className="space-y-1">
           <Badge tone={RUN_TONE[r.status]}>{AUTOMATION_RUN_LABELS[r.status]}</Badge>
           {r.detail && <p className="max-w-xs text-xs text-[#48606A]">{r.detail}</p>}
-          {r.status === 'fallido' && (
+          {r.status === 'fallido' && r.channel !== 'correo' && (
             <button
               type="button"
               disabled={busy}
@@ -168,7 +173,8 @@ export function AutomationsPanel({ branchId }: { branchId: string }) {
           void loaded.reload();
         }}
         tabs={[
-          ['recetas', 'Automatizaciones'],
+          ['recetas', 'Listas para usar'],
+          ['flujos', 'Flujos visuales'],
           ['historial', 'Historial'],
         ]}
       />
@@ -180,6 +186,8 @@ export function AutomationsPanel({ branchId }: { branchId: string }) {
           loading={loaded.loading}
           empty="Aquí verás cada mensaje enviado y, si alguno no salió, el motivo."
         />
+      ) : tab === 'flujos' ? (
+        <FlowsTab branchId={branchId} />
       ) : (
         <>
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DFE5E8] bg-white p-4">
@@ -273,40 +281,6 @@ export function AutomationsPanel({ branchId }: { branchId: string }) {
         />
       )}
     </div>
-  );
-}
-
-function Switch({
-  label,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className="flex min-h-[44px] w-[124px] items-center justify-end gap-2 text-sm font-semibold disabled:opacity-50"
-    >
-      {checked ? 'Activa' : 'Apagada'}
-      <span
-        aria-hidden="true"
-        className={`flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 ${
-          checked ? 'justify-end bg-[#0B6640]' : 'justify-start bg-[#7B8E97]'
-        }`}
-      >
-        <span className="h-5 w-5 rounded-full bg-white" />
-      </span>
-    </button>
   );
 }
 

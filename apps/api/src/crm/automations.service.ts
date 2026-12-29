@@ -11,6 +11,7 @@ import {
   AUTOMATION_RECIPES,
   canReceivePromos,
   DEFAULT_AUTOMATION_LIMITS,
+  FLOW_VARIABLES,
   lastPurchaseOf,
   linkedCustomer,
   type AutomationKey,
@@ -68,6 +69,25 @@ const OPT_OUT_LINE = 'Responde BAJA para no recibir promociones.';
 export const REPLY_OPTIONS = 'Responde:\n1 para confirmar\n2 para cambiarla\n3 para cancelarla';
 
 const RECIPES = new Map(AUTOMATION_RECIPES.map((r) => [r.key, r]));
+/** WhatsApp de publicidad: cuenta para el límite diario y el descanso entre mensajes */
+const isPromo = (run: AutomationRun): boolean =>
+  run.recipe === 'flujo' ? run.channel !== 'correo' : (RECIPES.get(run.recipe)?.promo ?? false);
+
+/** Si el cliente cumple años hoy; los del 29 de febrero, el 28 cuando no hay 29 */
+export function isBirthday(birthday: string | null | undefined, today: string): boolean {
+  const leap = new Date(Date.UTC(Number(today.slice(0, 4)), 1, 29)).getUTCMonth() === 1;
+  return (birthday === '02-29' && !leap ? '02-28' : birthday) === today.slice(5);
+}
+
+/** Lo que se manda en vez del texto y la plantilla de una receta */
+type Message = Pick<AutomationSettings, 'text' | 'templateName' | 'templateLanguage'>;
+
+export interface FlowMessage extends Message {
+  enrollmentId: string;
+  stepId: string;
+  flowName: string;
+  customer: CustomerRecord;
+}
 
 interface Actor {
   userId: string;
@@ -75,7 +95,8 @@ interface Actor {
 }
 
 interface Outgoing {
-  recipe: AutomationKey;
+  recipe: AutomationRun['recipe'];
+  flowName?: string;
   /** Lo que hace única a esta ejecución */
   key: string;
   /** Reserva o cliente del que trata */
@@ -139,7 +160,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     return record?.organizationId === organizationId ? record : null;
   }
 
-  private limits(organizationId: string, branchId: string): AutomationLimits {
+  limits(organizationId: string, branchId: string): AutomationLimits {
     return this.saved(organizationId, branchId)?.limits ?? DEFAULT_AUTOMATION_LIMITS;
   }
 
@@ -298,12 +319,12 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
 
   // ---------- Conexión ----------
 
-  private config(organizationId: string, branchId: string): WhatsAppBotConfig | null {
+  config(organizationId: string, branchId: string): WhatsAppBotConfig | null {
     const cfg = this.store.getRawDatabase().whatsappConfigByBranch[branchId];
     return cfg?.organizationId === organizationId ? cfg : null;
   }
 
-  private connected(cfg: WhatsAppBotConfig): boolean {
+  connected(cfg: WhatsAppBotConfig): boolean {
     return cfg.whatsappProvider === 'evolution_api'
       ? cfg.qrSession?.status === 'connected' && cfg.qrSession.mode === 'evolution_live'
       : Boolean(
@@ -329,7 +350,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private conversation(cfg: WhatsAppBotConfig, phone: string): WhatsAppConversation | undefined {
+  conversation(cfg: WhatsAppBotConfig, phone: string): WhatsAppConversation | undefined {
     const key = phoneKey(phone);
     return (
       this.store.getRawDatabase().whatsappConversationsByBranch[cfg.branchId] ?? []
@@ -347,19 +368,20 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
 
   // ---------- Ejecuciones ----------
 
-  private runs(organizationId: string): AutomationRun[] {
+  runs(organizationId: string): AutomationRun[] {
     return ((this.store.getRawDatabase().automationRunsByOrg ??= {})[organizationId] ??= []);
   }
 
-  private newRun(
+  newRun(
     organizationId: string,
     branchId: string,
-    out: Pick<Outgoing, 'recipe' | 'key' | 'customerId' | 'name' | 'phone'>,
+    out: Pick<Outgoing, 'recipe' | 'flowName' | 'key' | 'customerId' | 'name' | 'phone'>,
   ): AutomationRun {
     const run: AutomationRun = {
       id: `run-${randomUUID()}`,
       key: out.key,
       recipe: out.recipe,
+      ...(out.flowName ? { flowName: out.flowName } : {}),
       branchId,
       customerId: out.customerId,
       customerName: out.name,
@@ -385,15 +407,18 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private render(text: string, values: Record<string, string>): string {
+  render(text: string, values: Record<string, string>): string {
     return text.replace(/\{(\w+)\}/g, (all, name: string) => values[name] ?? all);
   }
 
-  private async send(cfg: WhatsAppBotConfig, out: Outgoing): Promise<void> {
+  private async send(
+    cfg: WhatsAppBotConfig,
+    out: Outgoing,
+    settings: Message,
+    variables: readonly string[],
+  ): Promise<void> {
     const { organizationId, branchId } = cfg;
     if (this.settled(organizationId, out.key)) return;
-    const recipe = RECIPES.get(out.recipe)!;
-    const settings = this.settings(organizationId, branchId, out.recipe);
     const run =
       this.runs(organizationId).find((r) => r.key === out.key) ??
       this.newRun(organizationId, branchId, out);
@@ -427,7 +452,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
           cfg,
           address,
           { name: settings.templateName, language: settings.templateLanguage },
-          recipe.variables.map((name) => out.values[name] ?? ''),
+          variables.map((name) => out.values[name] ?? ''),
         );
     if (result.status !== 'enviado') {
       return close('fallido', result.detail ?? 'WhatsApp no está conectado.');
@@ -442,6 +467,105 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     close('hecho');
   }
 
+  /** Mensaje de una receta, con el texto y la plantilla que tiene configurados */
+  private sendRecipe(
+    cfg: WhatsAppBotConfig,
+    out: Outgoing & { recipe: AutomationKey },
+  ): Promise<void> {
+    return this.send(
+      cfg,
+      out,
+      this.settings(cfg.organizationId, cfg.branchId, out.recipe),
+      RECIPES.get(out.recipe)!.variables,
+    );
+  }
+
+  private promosOn(organizationId: string, branch: BranchSummary, date: string): number {
+    return this.runs(organizationId).filter(
+      (r) =>
+        isPromo(r) &&
+        r.branchId === branch.id &&
+        r.status !== 'omitido' &&
+        localClock(new Date(r.at), branch.timezone).date === date,
+    ).length;
+  }
+
+  /**
+   * WhatsApp de un flujo. Devuelve por qué debe esperar, o null cuando ya se resolvió:
+   * enviado, omitido o fallido sin más intentos. El resultado queda en el historial.
+   */
+  async sendFlow(
+    organizationId: string,
+    branch: BranchSummary,
+    message: FlowMessage,
+    now: Date,
+  ): Promise<string | null> {
+    const { customer: c, enrollmentId, stepId } = message;
+    const prefix = `flujo:${enrollmentId}:`;
+    const key = prefix + stepId;
+    const run = () => this.runs(organizationId).find((r) => r.key === key);
+    const over = () => {
+      const last = run();
+      return last !== undefined && (last.status !== 'fallido' || last.attempts >= MAX_ATTEMPTS);
+    };
+    if (over()) return null;
+    const skip = (detail: string) => {
+      Object.assign(
+        run() ??
+          this.newRun(organizationId, branch.id, {
+            recipe: 'flujo',
+            flowName: message.flowName,
+            key,
+            customerId: c.id,
+            name: c.name,
+            phone: c.phone,
+          }),
+        { status: 'omitido', detail },
+      );
+      return null;
+    };
+    if (!canReceivePromos(c, 'whatsapp')) return skip('No ha aceptado promociones por WhatsApp.');
+    if (!this.entitled(organizationId, branch.id)) return skip('Tu plan no incluye WhatsApp.');
+    const cfg = this.config(organizationId, branch.id);
+    if (!cfg || !this.connected(cfg)) return 'WhatsApp no está conectado.';
+    if (this.conversation(cfg, c.phone)?.botPaused) return 'Espera a que tu equipo termine de atenderlo.';
+    const limits = this.limits(organizationId, branch.id);
+    if (!run()) {
+      const { date } = localClock(now, branch.timezone);
+      if (this.promosOn(organizationId, branch, date) >= limits.promosPerDay) {
+        return 'Se llegó al límite de promociones de hoy.';
+      }
+      const phone = phoneKey(c.phone);
+      const recent = this.runs(organizationId).some(
+        (r) =>
+          isPromo(r) &&
+          r.status !== 'omitido' &&
+          // Los pasos del mismo recorrido llevan su propio ritmo
+          !r.key.startsWith(prefix) &&
+          phoneKey(r.phone) === phone &&
+          now.getTime() - Date.parse(r.at) < limits.restDays * DAY,
+      );
+      if (recent) return 'Recibió otra promoción hace poco y está en sus días de descanso.';
+    }
+    await this.send(
+      cfg,
+      {
+        recipe: 'flujo',
+        flowName: message.flowName,
+        key,
+        subjectId: `${enrollmentId}:${stepId}`,
+        customerId: c.id,
+        name: c.name,
+        phone: c.phone,
+        values: { nombre: firstName(c.name), negocio: this.business(organizationId) },
+        footer: OPT_OUT_LINE,
+      },
+      message,
+      FLOW_VARIABLES,
+    );
+    return over() ? null : 'WhatsApp falló. Se vuelve a intentar en unos minutos.';
+  }
+
   // ---------- Reservas ----------
 
   private customerOf(r: ReservationRecord): CustomerRecord | undefined {
@@ -451,7 +575,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private business(organizationId: string): string {
+  business(organizationId: string): string {
     return this.store.findOrganizationById(organizationId)?.name ?? 'el restaurante';
   }
 
@@ -532,7 +656,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
       if (!cfg || !this.isOn(r.organizationId, r.branchId, recipe)) return;
       if (this.customerOf(r)?.doNotDisturb || this.isPast(r)) return;
       if (this.tooManyNotices(r)) return;
-      await this.send(cfg, {
+      await this.sendRecipe(cfg, {
         recipe,
         key: `${recipe}:${r.id}:${occurrence}`,
         subjectId: r.id,
@@ -771,7 +895,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     for (const r of due) {
       if (this.customerOf(r)?.doNotDisturb) continue;
       const key = `reserva_recordatorio:${r.id}:${r.dateLocal}T${r.timeLocal}`;
-      await this.send(cfg, {
+      await this.sendRecipe(cfg, {
         recipe: 'reserva_recordatorio',
         key,
         subjectId: r.id,
@@ -800,14 +924,11 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
       this.isOn(organizationId, branchId, key),
     );
     if (on.length === 0) return;
-    const promos = this.runs(organizationId).filter((r) => RECIPES.get(r.recipe)?.promo);
-    const sentToday = promos.filter(
-      (r) =>
-        r.branchId === branchId &&
-        r.status !== 'omitido' &&
-        localClock(new Date(r.at), branch.timezone).date === today,
-    ).length;
-    let left = Math.min(PROMOS_PER_SWEEP, limits.promosPerDay - sentToday);
+    const promos = this.runs(organizationId).filter(isPromo);
+    let left = Math.min(
+      PROMOS_PER_SWEEP,
+      limits.promosPerDay - this.promosOn(organizationId, branch, today),
+    );
     if (left <= 0) return;
     const rested = new Set(
       promos
@@ -842,7 +963,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
         if (!settings.templateName && !this.windowOpen(cfg, c.phone)) continue;
         rested.add(phoneKey(c.phone));
         left -= 1;
-        await this.send(cfg, {
+        await this.sendRecipe(cfg, {
           recipe,
           key,
           subjectId: c.id,
@@ -871,10 +992,9 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     reviewUrl: string,
   ): { occurrence: string; values: Record<string, string> } | null {
     if (recipe === 'cumpleanos') {
-      const year = Number(today.slice(0, 4));
-      const leap = new Date(Date.UTC(year, 1, 29)).getUTCMonth() === 1;
-      const birthday = c.birthday === '02-29' && !leap ? '02-28' : c.birthday;
-      return birthday === today.slice(5) ? { occurrence: String(year), values: {} } : null;
+      return isBirthday(c.birthday, today)
+        ? { occurrence: String(Number(today.slice(0, 4))), values: {} }
+        : null;
     }
     if (recipe === 'cliente_sin_volver') {
       const last = lastPurchaseOf(c, insight);
@@ -913,6 +1033,9 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     const cfg = this.config(organizationId, branchId);
     if (!run || !cfg) throw new NotFoundException('Este envío ya no existe.');
     if (run.status !== 'fallido') throw new BadRequestException('Este envío no falló.');
+    if (run.channel === 'correo') {
+      throw new BadRequestException('Los correos de un flujo no se pueden reenviar desde aquí.');
+    }
     const number = whatsappNumber(run.phone);
     if (!number || !this.connected(cfg)) {
       throw new BadRequestException('WhatsApp no está conectado o falta un teléfono válido.');

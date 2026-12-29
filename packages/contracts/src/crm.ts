@@ -34,6 +34,8 @@ export interface CustomerRecord {
   consentSms: boolean;
   /** Prueba del permiso; sin ella no se mandan promociones */
   consentRecords?: Partial<Record<ConsentChannel, ConsentRecord>>;
+  /** Dirección que ya no existe; al corregir el correo deja de aplicar */
+  bouncedEmail?: string;
   tags?: string[];
   /** No recibe ningún mensaje automático, ni siquiera de sus reservas */
   doNotDisturb?: boolean;

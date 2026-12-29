@@ -8,7 +8,7 @@ export type ConsentChannel = 'whatsapp' | 'email' | 'sms';
 export interface ConsentRecord {
   granted: boolean;
   at: string;
-  source: 'restaurante' | 'mi_club' | 'importacion' | 'whatsapp' | 'formulario';
+  source: 'restaurante' | 'mi_club' | 'importacion' | 'whatsapp' | 'formulario' | 'correo';
   by: string;
 }
 
@@ -38,7 +38,9 @@ export const EMPTY_INSIGHT: CustomerInsight = {
 export function canReceivePromos(customer: CustomerRecord, channel: ConsentChannel): boolean {
   if (customer.unsubscribed || customer.doNotDisturb) return false;
   if (!customer.consentRecords?.[channel]?.granted) return false;
-  return channel === 'email' ? customer.email !== '' : customer.phone !== '';
+  if (channel !== 'email') return customer.phone !== '';
+  // Insistir a una dirección que rebota perjudica la entrega de todos los demás correos
+  return customer.email !== '' && customer.bouncedEmail !== customer.email;
 }
 
 export type CustomerSegment =
@@ -425,7 +427,11 @@ export const AUTOMATION_RUN_LABELS: Record<AutomationRunStatus, string> = {
 export interface AutomationRun {
   id: string;
   key: string;
-  recipe: AutomationKey;
+  recipe: AutomationKey | 'flujo';
+  /** Nombre del flujo, tal como estaba al enviarse */
+  flowName?: string;
+  /** Sin él es WhatsApp o una tarea */
+  channel?: 'correo';
   branchId: string;
   customerId: string | null;
   customerName: string;
