@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ExternalLink, ImagePlus, Sparkles, Trash2 } from 'lucide-react';
 import {
   DEFAULT_STORE_DESIGN,
+  EMPTY_STORE_CONTACT,
   STORE_DESIGN_LIMITS as LIMITS,
   STORE_FONTS,
   STORE_FONT_LABELS,
@@ -14,6 +15,7 @@ import {
   type StoreFont,
   type StoreImageKind,
 } from '@mesa-norte/contracts';
+import { StoreContactForm } from '@/components/store/StoreContactForm';
 import { StoreDesignPreview } from '@/components/store/StoreDesignPreview';
 import { apiClient, getStoredBranchId } from '@/lib/api-client';
 import { prepareImage } from '@/lib/prepare-image';
@@ -44,7 +46,7 @@ export default function DisenoTiendaPage() {
   const [store, setStore] = useState<StoreInfo>({ title: 'Tu restaurante', schedule: '', products: [] });
   const [draft, setDraft] = useState<StoreDesign>(DEFAULT_STORE_DESIGN);
   const [brief, setBrief] = useState('');
-  const [busy, setBusy] = useState<'imagen' | 'ia' | 'publicar' | null>(null);
+  const [busy, setBusy] = useState<'imagen' | 'ia' | 'publicar' | 'contacto' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -435,6 +437,23 @@ export default function DisenoTiendaPage() {
                 </div>
                 <StoreDesignPreview design={draft} {...store} />
               </div>
+            </section>
+
+            <section className={CARD}>
+              <h2 className="text-base font-extrabold">4. Contacto, redes y facturación</h2>
+              <StoreContactForm
+                saved={{ ...EMPTY_STORE_CONTACT, ...data.contact }}
+                selfInvoice={data.selfInvoice === true}
+                busy={busy !== null}
+                onSave={async (contact) => {
+                  const next = await run(
+                    'contacto',
+                    async (branch) => (await apiClient.saveStoreContact(branch, contact)).storeDesign,
+                    'Datos guardados. Tus clientes ya los ven en la tienda.',
+                  );
+                  return next && { ...EMPTY_STORE_CONTACT, ...next.contact };
+                }}
+              />
             </section>
           </>
         )}

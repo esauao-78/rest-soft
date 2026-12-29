@@ -72,14 +72,42 @@ function ingredientInBranch(
   return (original && own.find((i) => i.sku === original.sku)) ?? null;
 }
 
-/** Lo que ocupa una pieza del producto; null si no se controla su stock en esta sucursal */
+/**
+ * Lo que ocupa una pieza del producto; null si no se controla su stock en esta sucursal.
+ * Un combo ocupa lo de cada uno de sus productos; con `blocking` solo cuentan los que no se
+ * pueden vender sin stock.
+ */
 function stockOfProduct(
   db: PersistedTenantDatabase,
   organizationId: string,
   branchId: string,
   product: CatalogProduct | undefined,
+  blocking = false,
 ): Map<InventoryIngredient, number> | null {
-  if (!product?.trackStock) return null;
+  if (!product) return null;
+  if (!product.isCombo || !product.comboLines?.length) {
+    return blocking && product.sellWithoutStock
+      ? null
+      : stockOfPiece(db, organizationId, branchId, product);
+  }
+  const needs = new Map<InventoryIngredient, number>();
+  for (const line of product.comboLines) {
+    const part = (db.productsByOrg[organizationId] ?? []).find((p) => p.id === line.productId);
+    if (!part || (blocking && part.sellWithoutStock)) continue;
+    for (const [ingredient, qty] of stockOfPiece(db, organizationId, branchId, part) ?? []) {
+      needs.set(ingredient, round4((needs.get(ingredient) ?? 0) + qty * line.quantity));
+    }
+  }
+  return needs.size > 0 ? needs : null;
+}
+
+function stockOfPiece(
+  db: PersistedTenantDatabase,
+  organizationId: string,
+  branchId: string,
+  product: CatalogProduct,
+): Map<InventoryIngredient, number> | null {
+  if (!product.trackStock) return null;
   const recipe = recipeOfProduct(db.productRecipesByOrg[organizationId] ?? [], product);
   if (!recipe) return null;
   let expanded: Map<string, number>;
@@ -116,8 +144,8 @@ export function assertStock(
   for (const line of lines) {
     if (line.stockUsed) continue;
     const product = products.get(line.productId);
-    if (!product || product.sellWithoutStock) continue;
-    const perPiece = stockOfProduct(db, organizationId, branchId, product);
+    if (!product) continue;
+    const perPiece = stockOfProduct(db, organizationId, branchId, product, true);
     if (!perPiece) continue;
     for (const [ingredient, qty] of perPiece) {
       const total = (requested.get(ingredient) ?? 0) + qty * line.quantity;
@@ -143,8 +171,7 @@ export function soldOutProductIds(
 ): Set<string> {
   const soldOut = new Set<string>();
   for (const product of db.productsByOrg[organizationId] ?? []) {
-    if (product.sellWithoutStock) continue;
-    const needs = stockOfProduct(db, organizationId, branchId, product);
+    const needs = stockOfProduct(db, organizationId, branchId, product, true);
     if (needs && [...needs].some(([i, qty]) => getIngredientAvailableBaseQty(i) < qty)) {
       soldOut.add(product.id);
     }

@@ -9,6 +9,7 @@ import {
   type WhatsAppFulfillment,
 } from '@mesa-norte/contracts';
 import { storePriceChannel } from '../commerce/commerce.service';
+import { whatsappPhoto } from '../commerce/product-photo';
 
 /** El mismo precio que muestra la tienda en línea, también a domicilio */
 export const CHAT_PRICE_CHANNEL = storePriceChannel('recoleccion');
@@ -32,7 +33,12 @@ export interface ReceptionAnswer {
   address: string;
   zipCode: string;
   customerName: string;
+  /** Platillos cuya foto se manda después de la respuesta */
+  photoProductIds: string[];
 }
+
+/** Más fotos por respuesta llenarían el chat */
+const MAX_PHOTOS = 3;
 
 const text = { type: 'string' };
 export const RECEPTION_SCHEMA = {
@@ -61,6 +67,7 @@ export const RECEPTION_SCHEMA = {
     necesitaPersona: { type: 'boolean' },
     esQueja: { type: 'boolean' },
     resumenParaEquipo: text,
+    fotos: { type: 'array', items: text },
   },
   required: [
     'items',
@@ -72,6 +79,7 @@ export const RECEPTION_SCHEMA = {
     'necesitaPersona',
     'esQueja',
     'resumenParaEquipo',
+    'fotos',
   ],
   additionalProperties: false,
 };
@@ -114,6 +122,13 @@ export function readReceptionAnswer(data: unknown): ReceptionAnswer {
     address: clean(raw.direccion, 300),
     zipCode: clean(raw.codigoPostal, 10).replace(/\D/g, '').slice(0, 5),
     customerName: clean(raw.nombre, 80),
+    photoProductIds: [
+      ...new Set(
+        (Array.isArray(raw.fotos) ? raw.fotos : []).filter(
+          (id): id is string => typeof id === 'string',
+        ),
+      ),
+    ].slice(0, MAX_PHOTOS),
   };
 }
 
@@ -172,6 +187,8 @@ export function menuForModel(products: CatalogProduct[], branchId: string) {
     nombre: p.name,
     precio: formatMxn(resolveProductBasePriceCents(p, branchId, CHAT_PRICE_CHANNEL)),
     ...(p.description?.trim() ? { descripcion: p.description.trim().slice(0, 160) } : {}),
+    ...(p.comboItems?.length ? { incluye: p.comboItems } : {}),
+    ...(whatsappPhoto(p) ? { tieneFoto: true } : {}),
     ...(p.variants.length > 0
       ? {
           variantes: p.variants.map((v) => ({

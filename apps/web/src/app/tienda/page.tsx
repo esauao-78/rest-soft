@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   CreditCard,
   MapPin,
-  Search,
   ShoppingBag,
   Trash2,
   Truck,
@@ -33,7 +32,9 @@ import { currentCampaign } from '@/lib/campaign-origin';
 import { leaveTo } from '@/lib/leave-page';
 import { readProfile, rememberOrder, saveProfile, visitingFromApp } from '@/lib/restia-app';
 import { STORE_TITLES, storeThemeStyle } from '@/lib/store-theme';
+import { StoreFooter, StoreTopBar } from '@/components/store/StoreContactInfo';
 import { StoreHero } from '@/components/store/StoreHero';
+import { StoreMenu } from '@/components/store/StoreMenu';
 import { needsChoice, StoreProductCard } from '@/components/store/StoreProductCard';
 import { OrderProgress, useTracking } from '@/components/orders/OrderProgress';
 import { StorePaymentReturn } from '@/components/store/StorePaymentReturn';
@@ -59,7 +60,6 @@ export default function TiendaPublicaPage() {
   const [openState, setOpenState] = useState<StoreOpenState>({ open: true, message: '' });
   const [fromApp, setFromApp] = useState(false);
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<StorefrontPaymentMethodsInfo>({
     cashOnDelivery: true,
@@ -69,7 +69,9 @@ export default function TiendaPublicaPage() {
     stripePublishableKey: null,
   });
 
-  const [search, setSearch] = useState('');
+  const [invoiceUrl, setInvoiceUrl] = useState<string | null>(null);
+  const cart = useRef<HTMLElement>(null);
+  const [cartInView, setCartInView] = useState(false);
   const [cartLines, setCartLines] = useState<StoreCartLine[]>([]);
   const [extrasModalProduct, setExtrasModalProduct] = useState<CatalogProduct | null>(null);
   const [tableNumber, setTableNumber] = useState<number | null>(null);
@@ -156,6 +158,7 @@ export default function TiendaPublicaPage() {
         setConfig(res.config);
         setCategories(res.categories ?? []);
         setProducts(res.products);
+        setInvoiceUrl(res.invoiceUrl ?? null);
         // Una api anterior no lo envía: la tienda sigue recibiendo pedidos
         if (res.openState) setOpenState(res.openState);
         if (!(urlMesa > 0)) {
@@ -183,18 +186,16 @@ export default function TiendaPublicaPage() {
     };
   }, []);
 
-  const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return products.filter((p) => {
-      const matchesCat =
-        selectedCategoryId === 'all' || p.categoryId === selectedCategoryId;
-      const matchesQuery =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q);
-      return matchesCat && matchesQuery;
-    });
-  }, [products, search, selectedCategoryId]);
+  // El botón flotante del celular estorba cuando ya se ve el pedido
+  useEffect(() => {
+    if (loading || !cart.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setCartInView(Boolean(entry?.isIntersecting)),
+      { rootMargin: '0px 0px -40% 0px' },
+    );
+    observer.observe(cart.current);
+    return () => observer.disconnect();
+  }, [loading]);
 
   const addSelectionToCart = (sel: ProductSelectionResult) => {
     const lineKey = [
@@ -313,8 +314,8 @@ export default function TiendaPublicaPage() {
           {
             id: 'mercadopago' as const,
             label: paymentMethods.mercadoPagoTest
-              ? 'Mercado Pago (PRUEBA, no cobra)'
-              : 'Mercado Pago (tarjeta o saldo)',
+              ? 'Pago con tarjeta débito o crédito (PRUEBA, no cobra)'
+              : 'Pago con tarjeta débito o crédito',
           },
         ]
       : []),
@@ -398,33 +399,34 @@ export default function TiendaPublicaPage() {
   const deliveryFeeCents =
     fulfillment === 'domicilio' && quote ? quote.deliveryFeeCents : 0;
 
+  const title = config?.brandTitle ?? 'Tienda en línea';
+  const schedule = (openState.open && openState.message) || config?.scheduleLabel;
+  const query = storeSlug ? `?slug=${encodeURIComponent(storeSlug)}` : '';
+
   return (
     <div
       className={`min-h-screen text-[#162A32] ${STORE_TITLES}`}
       style={storeThemeStyle(config?.design)}
     >
-      <StoreHero
-        title={config?.brandTitle ?? 'Tienda en línea'}
-        schedule={(openState.open && openState.message) || config?.scheduleLabel}
-        design={config?.design}
-      >
-        <div className="flex flex-wrap items-center gap-2">
+      <StoreTopBar contact={config?.contact} invoiceUrl={invoiceUrl} />
+      <StoreHero title={title} schedule={schedule} design={config?.design}>
+        <div className="mt-1 flex flex-wrap justify-center gap-2">
           <Link
-            href={storeSlug ? `/mi-club?slug=${encodeURIComponent(storeSlug)}` : '/mi-club'}
-            className="rounded-xl bg-[var(--sf-accent)] px-3 py-2 text-xs font-bold text-[var(--sf-on-accent)] hover:opacity-90"
-          >
-            Mi Club / QR Puntos
-          </Link>
-          <Link
-            href={`/reservar${storeSlug ? `?slug=${encodeURIComponent(storeSlug)}` : ''}`}
-            className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#162A32] hover:opacity-90"
+            href={`/reservar${query}`}
+            className="flex min-h-[44px] items-center rounded-xl bg-white px-4 text-sm font-bold text-[#162A32] hover:opacity-90"
           >
             Reservar mesa
+          </Link>
+          <Link
+            href={`/mi-club${query}`}
+            className="flex min-h-[44px] items-center rounded-xl bg-[var(--sf-accent)] px-4 text-sm font-bold text-[var(--sf-on-accent)] hover:opacity-90"
+          >
+            Mi Club y puntos
           </Link>
         </div>
       </StoreHero>
 
-      <main className="mx-auto max-w-6xl space-y-4 p-4">
+      <main className="mx-auto max-w-7xl space-y-4 p-4 pb-24 lg:pb-4">
         {error && (
           <div
             role="alert"
@@ -484,78 +486,30 @@ export default function TiendaPublicaPage() {
             Cargando menú en línea...
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
             {/* MENÚ */}
-            <section className="space-y-3 lg:col-span-7">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#48606A]" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Buscar platillo o bebida..."
-                  className="h-10 w-full rounded-xl border border-[#DFE5E8] bg-white pl-9 pr-3 text-sm"
+            <StoreMenu
+              categories={categories}
+              products={products}
+              renderProduct={(p, withPhoto) => (
+                <StoreProductCard
+                  key={p.id}
+                  product={p}
+                  withPhoto={withPhoto}
+                  inCart={cartLines
+                    .filter((l) => l.productId === p.id)
+                    .reduce((s, l) => s + l.quantity, 0)}
+                  onAdd={() => handleAddProductClick(p)}
+                  onExtras={() => setExtrasModalProduct(p)}
                 />
-              </div>
-
-              {categories.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategoryId('all')}
-                    className={`rounded-full px-3 py-1.5 text-xs font-bold ${
-                      selectedCategoryId === 'all'
-                        ? 'bg-[var(--sf-primary)] text-[var(--sf-on-primary)]'
-                        : 'border border-[#DFE5E8] bg-white text-[#48606A] hover:bg-[var(--sf-soft)]'
-                    }`}
-                  >
-                    Todos ({products.length})
-                  </button>
-                  {categories.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setSelectedCategoryId(cat.id)}
-                      className={`rounded-full px-3 py-1.5 text-xs font-bold ${
-                        selectedCategoryId === cat.id
-                          ? 'bg-[var(--sf-primary)] text-[var(--sf-on-primary)]'
-                          : 'border border-[#DFE5E8] bg-white text-[#48606A] hover:bg-[var(--sf-soft)]'
-                      }`}
-                    >
-                      {cat.name}
-                    </button>
-                  ))}
-                </div>
               )}
-
-              {filteredProducts.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#DFE5E8] bg-white p-8 text-center text-sm text-[#48606A]">
-                  {products.length > 0
-                    ? 'No encontramos platillos con esa búsqueda.'
-                    : 'Este restaurante no tiene productos disponibles por ahora. Vuelve más tarde.'}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {filteredProducts.map((p) => (
-                    <StoreProductCard
-                      key={p.id}
-                      product={p}
-                      inCart={cartLines
-                        .filter((l) => l.productId === p.id)
-                        .reduce((s, l) => s + l.quantity, 0)}
-                      onAdd={() => handleAddProductClick(p)}
-                      onExtras={() => setExtrasModalProduct(p)}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
+            />
 
             {/* CARRITO DETALLADO, ENTREGA Y PAGO */}
-            <section className="lg:col-span-5">
+            <section ref={cart} id="pedido" className="scroll-mt-4">
               <form
                 onSubmit={(e) => void handleCheckout(e)}
-                className="sticky top-4 space-y-4 rounded-2xl border border-[#DFE5E8] bg-white p-5 shadow-xs"
+                className="space-y-4 rounded-2xl border border-[#DFE5E8] bg-white p-5 shadow-sm lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto"
               >
                 <div className="flex items-center justify-between border-b border-[#DFE5E8] pb-3">
                   <div className="flex items-center gap-2">
@@ -885,6 +839,25 @@ export default function TiendaPublicaPage() {
           </div>
         )}
       </main>
+
+      <StoreFooter
+        title={title}
+        schedule={config?.scheduleLabel}
+        contact={config?.contact}
+        invoiceUrl={invoiceUrl}
+        clubUrl={`/mi-club${query}`}
+        bookingUrl={`/reservar${query}`}
+      />
+
+      {totalUnits > 0 && !cartInView && (
+        <a
+          href="#pedido"
+          className="fixed inset-x-4 bottom-4 z-30 flex min-h-[52px] items-center justify-between rounded-2xl bg-[var(--sf-accent)] px-5 text-base font-extrabold text-[var(--sf-on-accent)] shadow-lg lg:hidden"
+        >
+          <span>Ver pedido ({totalUnits})</span>
+          <span>{formatMxn(displayTotalCents)}</span>
+        </a>
+      )}
 
       {extrasModalProduct && (
         <ProductExtrasModal

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { unitCostCents } from '@mesa-norte/contracts';
 import { costPerMajorCents, inUnit, parseQuantity } from './inventory-units';
-import { productCostCents, productMargin } from './product-margin';
+import { productMargin } from './product-margin';
 
 describe('Cantidades y costos', () => {
   it('lee cantidades escritas a mano', () => {
@@ -29,8 +30,26 @@ describe('Cantidades y costos', () => {
     });
     expect(productMargin(10_000, 0)).toMatchObject({ marginPercent: 100, markupPercent: null });
     expect(productMargin(10_000, null)).toBeNull();
+  });
+
+  it('el costo sale de la receta, de lo capturado o de los productos del combo', () => {
     const recipes = [{ productId: 'a', computedCostCents: 900 }];
-    expect(productCostCents({ id: 'a', costMode: 'auto_recipe', costCents: 1 }, recipes)).toBe(900);
-    expect(productCostCents({ id: 'a', costMode: 'manual', costCents: 1 }, recipes)).toBe(1);
+    const a = { id: 'a', costMode: 'auto_recipe' as const, costCents: 1, isCombo: false };
+    const b = { id: 'b', costMode: 'manual' as const, costCents: 100, isCombo: false };
+    const unknown = { id: 'c', costMode: 'manual' as const, costCents: null, isCombo: false };
+    const combo = {
+      ...unknown,
+      id: 'combo',
+      isCombo: true,
+      comboLines: [
+        { productId: 'a', quantity: 2 },
+        { productId: 'b', quantity: 1 },
+      ],
+    };
+    const products = [a, b, unknown, combo];
+    expect(unitCostCents(a, products, recipes)).toBe(900);
+    expect(unitCostCents({ ...a, costMode: 'manual' }, products, recipes)).toBe(1);
+    expect(unitCostCents(unknown, products, recipes)).toBeNull();
+    expect(unitCostCents(combo, products, recipes)).toBe(1_900);
   });
 });

@@ -18,6 +18,28 @@ export interface CatalogCategory {
   active: boolean;
   /** Sin valor = visible en la tienda en línea, la app Restia y WhatsApp */
   onlineVisible?: boolean;
+  /** Divisiones de la categoría (ej. Horneados, Empanizados) para ordenar el menú y las promociones */
+  subcategories?: string[];
+}
+
+/** Las subcategorías guardadas en la categoría más las que ya usan sus productos */
+export function subcategoriesOf(
+  category: Pick<CatalogCategory, 'id' | 'subcategories'>,
+  products: readonly Pick<CatalogProduct, 'categoryId' | 'subcategory'>[],
+): string[] {
+  const names = new Map<string, string>();
+  const used = products.filter((p) => p.categoryId === category.id).map((p) => p.subcategory ?? '');
+  for (const raw of [...(category.subcategories ?? []), ...used]) {
+    const name = raw.trim();
+    if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+  }
+  return [...names.values()];
+}
+
+/** Subcategoría como la edita el restaurante; `was` es su nombre anterior */
+export interface SubcategoryInput {
+  name: string;
+  was?: string;
 }
 
 export interface ProductVariant {
@@ -64,6 +86,12 @@ export interface BranchChannelPrice {
   priceCents: number;
 }
 
+/** Producto que va dentro de un combo */
+export interface ComboLine {
+  productId: string;
+  quantity: number;
+}
+
 export interface CatalogProduct {
   id: string;
   sku: string;
@@ -93,13 +121,46 @@ export interface CatalogProduct {
   /** Proveedor habitual */
   supplierId?: string | null;
   isCombo: boolean;
+  /** Lo que incluye el combo, en texto; se arma solo con comboLines */
   comboItems: string[];
+  /** Productos del combo: de aquí salen su costo y lo que descuenta del inventario */
+  comboLines?: ComboLine[];
   isFavorite: boolean;
   available: boolean;
   prepAreaId: string | null;
   variants: ProductVariant[];
   modifierGroups: ModifierGroup[];
   updatedAt: string;
+}
+
+type CostedProduct = Pick<
+  CatalogProduct,
+  'id' | 'costMode' | 'costCents' | 'isCombo' | 'comboLines'
+>;
+
+/**
+ * Lo que cuesta una pieza: la suma de sus productos si es un combo, su receta si el costo es
+ * automático, o el costo capturado. null = sin costo.
+ */
+export function unitCostCents(
+  product: CostedProduct,
+  products: readonly CostedProduct[],
+  recipes: readonly { productId: string; computedCostCents: number }[],
+): number | null {
+  const own = (p: CostedProduct): number | null => {
+    const recipe = recipes.find((r) => r.productId === p.id);
+    if (p.costMode === 'auto_recipe' && recipe) return recipe.computedCostCents;
+    return p.costCents ?? recipe?.computedCostCents ?? null;
+  };
+  if (!product.isCombo || !product.comboLines?.length) return own(product);
+  const costs = product.comboLines.map((line) => {
+    const part = products.find((p) => p.id === line.productId);
+    const cost = part ? own(part) : null;
+    return cost === null ? null : cost * line.quantity;
+  });
+  return costs.every((c) => c === null)
+    ? null
+    : costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0);
 }
 
 export interface CashRegisterConfig {

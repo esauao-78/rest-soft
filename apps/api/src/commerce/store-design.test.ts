@@ -108,6 +108,49 @@ describe('Diseño de la tienda con IA', () => {
     vi.restoreAllMocks();
   });
 
+  it('muestra contacto, redes y dónde facturar', async () => {
+    const save = (body: object) => call('put', '/contact').send(body);
+    const res = await save({
+      phone: '669 100 0000',
+      instagram: '@brisa.mx',
+      facebook: 'facebook.com/brisa',
+      invoiceUrl: 'http://facturas.brisa.mx/portal',
+    }).expect(200);
+    expect(res.body.storeDesign.contact).toMatchObject({
+      instagram: 'https://www.instagram.com/brisa.mx',
+      facebook: 'https://facebook.com/brisa',
+    });
+    const store = await publicStore();
+    expect(store.config.contact.phone).toBe('669 100 0000');
+    expect(store.invoiceUrl).toBe('https://facturas.brisa.mx/portal');
+    await save({ facebook: 'https://facebook.com.otro.mx/x' }).expect(400);
+    await save({ invoiceUrl: 'javascript:alert(1)' }).expect(400);
+    await save({ phone: '12' }).expect(400);
+  });
+
+  it('la tienda enlaza las fotos del menú en lugar de incluirlas', async () => {
+    const product = Object.values(db().productsByOrg)
+      .flat()
+      .find((p) => p.id === 'prod-california')!;
+    product.imageUrl = `data:image/png;base64,${PNG.toString('base64')}`;
+    const read = async (host: string) =>
+      (
+        await api
+          .get(`/api/v1/public/storefront/${db().storefrontByBranch[BRANCH]!.slug}`)
+          .set('Host', host)
+          .expect(200)
+      ).body.products.find((p: { id: string }) => p.id === product.id).imageUrl as string;
+    const link = await read('api.restia.test');
+    expect(link).toMatch(
+      /^https:\/\/api\.restia\.test\/api\/v1\/public\/product-image\/prod-california\?v=\d+$/,
+    );
+    const image = await api.get(new URL(link).pathname).expect(200);
+    expect(image.headers['content-type']).toBe('image/png');
+    expect(image.body).toEqual(PNG);
+    product.imageUrl = null;
+    await api.get(new URL(link).pathname).expect(404);
+  });
+
   it('crea diseños con las imágenes, gasta un crédito y no publica nada solo', async () => {
     await useAi();
     const { images } = await upload('logo');

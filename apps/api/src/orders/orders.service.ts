@@ -599,6 +599,12 @@ export class OrdersService {
       }
     }
 
+    // Cocina necesita ver qué lleva cada combo
+    const comboContents = new Map(
+      (this.store.getRawDatabase().productsByOrg[order.organizationId] ?? [])
+        .filter((p) => p.isCombo && p.comboItems.length > 0)
+        .map((p) => [p.id, `Lleva: ${p.comboItems.join(' + ')}`]),
+    );
     const tickets: KitchenTicket[] = [];
     for (const [stationName, lines] of byStation.entries()) {
       const ticket: KitchenTicket = {
@@ -614,7 +620,7 @@ export class OrdersService {
           lineItemId: l.id,
           name: l.name,
           quantity: l.quantity,
-          note: l.note,
+          note: [comboContents.get(l.productId), l.note].filter(Boolean).join(' · '),
         })),
         createdBy: actorName,
         createdAt: now,

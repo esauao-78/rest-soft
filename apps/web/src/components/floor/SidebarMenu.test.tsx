@@ -51,6 +51,18 @@ describe('SidebarMenu', () => {
     ]);
   });
 
+  it('reúne el marketing en su propio módulo', () => {
+    render(<SidebarMenu currentHref="/operacion/mesas" views={[...ALL_USER_VIEWS]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Marketing' }));
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Campañas y ventas',
+      'Páginas de promociones',
+      'Formularios y encuestas',
+      'Correos masivos',
+      'Automatizaciones',
+    ]);
+  });
+
   it('pone los cobros en línea en Configuración, también para contabilidad', () => {
     render(<SidebarMenu currentHref="/operacion/mesas" views={['finanzas', 'pagos_cfdi']} />);
     fireEvent.click(screen.getByRole('button', { name: 'Finanzas' }));

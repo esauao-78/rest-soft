@@ -14,6 +14,7 @@ import type {
   WhatsAppReceptionSetup,
 } from '@mesa-norte/contracts';
 import * as crypto from 'node:crypto';
+import { whatsappPhoto } from '../commerce/product-photo';
 import { decryptValue, encryptValue } from '../common/data-cipher';
 import {
   metaAppSecretKey,
@@ -142,6 +143,7 @@ function readEvolutionContent(raw: Json): Pick<IncomingMessage, 'kind' | 'conten
 export class WhatsappInboxService {
   private readonly logger = new Logger(WhatsappInboxService.name);
   private readonly lastRegister = new Map<string, number>();
+  private readonly outbox = new Map<string, Promise<void>>();
 
   constructor(
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
@@ -308,7 +310,9 @@ export class WhatsappInboxService {
     const conversations =
       this.store.getRawDatabase().whatsappConversationsByBranch[cfg.branchId] ?? [];
     for (const conv of conversations) {
-      const message = conv.messages.find((m) => m.providerMessageId === id);
+      const message = conv.messages.find(
+        (m) => m.providerMessageId === id || m.morePartIds?.includes(id),
+      );
       if (!message) continue;
       message.delivery = 'fallido';
       message.deliveryDetail = 'WhatsApp no pudo entregarlo.';
@@ -523,6 +527,10 @@ export class WhatsappInboxService {
   private async answer(cfg: WhatsAppBotConfig, message: IncomingMessage): Promise<void> {
     const customerPhone = this.identity(message);
     const late = message.sentAtMs > 0 && Date.now() - message.sentAtMs > LATE_MS;
+    const replies = !late && this.answers(cfg);
+    if (replies && !this.conversationOf(cfg, customerPhone)?.botPaused) {
+      void this.sender.showTyping(cfg, message.address, message.id);
+    }
     try {
       const result = await this.assistant.processInboundMessage(
         cfg.organizationId,
@@ -536,7 +544,7 @@ export class WhatsappInboxService {
           replyAddress: message.address,
         },
         {
-          recordOnly: late || !this.answers(cfg),
+          recordOnly: !replies,
           intercept: (conv) => this.reservations.reply(cfg, conv, message.content, late),
         },
       );
@@ -544,7 +552,15 @@ export class WhatsappInboxService {
       const reply = result.conversation.messages.find(
         (m) => m.eventId === `${message.id}::reply`,
       );
-      if (reply) await this.deliver(cfg, result.conversation, reply);
+      const photos = result.conversation.messages.filter((m) =>
+        m.eventId.startsWith(`${message.id}::foto-`),
+      );
+      if (reply) {
+        await this.inOrder(result.conversation.id, async () => {
+          await this.deliver(cfg, result.conversation, reply, message.id);
+          for (const photo of photos) await this.deliver(cfg, result.conversation, photo);
+        });
+      }
       if (result.handOff) this.automations.complaint(result.conversation, result.handOff);
       if (result.handOff) await this.owner.notifyHandOff(result.conversation, result.handOff);
     } catch (error) {
@@ -570,12 +586,39 @@ export class WhatsappInboxService {
     ).find((c) => c.organizationId === cfg.organizationId && c.customerPhone === customerPhone);
   }
 
+  /** Las partes de una respuesta no se mezclan con las de la siguiente */
+  private async inOrder(conversationId: string, work: () => Promise<void>): Promise<void> {
+    const before = this.outbox.get(conversationId) ?? Promise.resolve();
+    const turn = before.catch(() => undefined).then(work);
+    this.outbox.set(conversationId, turn);
+    try {
+      await turn;
+    } finally {
+      if (this.outbox.get(conversationId) === turn) this.outbox.delete(conversationId);
+    }
+  }
+
+  private async sendPhotoOf(cfg: WhatsAppBotConfig, address: string, message: ConversationMessage) {
+    const product = (this.store.getRawDatabase().productsByOrg[cfg.organizationId] ?? []).find(
+      (p) => p.id === message.photoProductId,
+    );
+    const photo = product && whatsappPhoto(product);
+    if (!photo) return { status: 'fallido' as const, detail: 'El platillo ya no tiene foto.' };
+    return this.sender.sendPhoto(cfg, address, photo, message.content.replace(/^\[Foto\] /, ''));
+  }
+
   private async deliver(
     cfg: WhatsAppBotConfig,
     conv: WhatsAppConversation,
     message: ConversationMessage,
+    inboundId?: string,
   ): Promise<void> {
-    const sent = await this.sender.sendText(cfg, this.addressOf(conv), message.content);
+    const address = this.addressOf(conv);
+    const sent: Awaited<ReturnType<WhatsappSenderService['sendText']>> & { moreIds?: string[] } =
+      message.photoProductId
+        ? await this.sendPhotoOf(cfg, address, message)
+        : await this.sender.sendReply(cfg, address, message.content, inboundId);
+    if (sent.moreIds?.length) message.morePartIds = sent.moreIds;
     message.delivery = sent.status === 'enviado' ? 'enviado' : 'fallido';
     if (sent.messageId) message.providerMessageId = sent.messageId;
     if (sent.status !== 'enviado') {

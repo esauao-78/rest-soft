@@ -45,6 +45,7 @@ import type {
   StoreListingSettings,
   UserViewKey,
   AiProviderId,
+  SubcategoryInput,
 } from '@mesa-norte/contracts';
 import { AiProviderService, type UpdateAiPlatformInput } from '../ai/ai-provider.service';
 import {
@@ -81,6 +82,7 @@ import {
   type StorefrontCheckoutInput,
   type StorefrontQuoteInput,
 } from '../commerce/commerce.service';
+import { withPhotoLinks } from '../commerce/product-photo';
 import { StoreDesignService } from '../commerce/store-design.service';
 import { StoreDirectoryService } from '../commerce/store-directory.service';
 import { StorePaymentsService } from '../commerce/store-payments.service';
@@ -524,7 +526,7 @@ export class ApiController {
   createCategory(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
-    @Body() body: { name?: string },
+    @Body() body: { name?: string; subcategories?: SubcategoryInput[] },
     @Req() req: RequestWithId,
   ) {
     const session = this.requireSession(authHeader);
@@ -535,6 +537,7 @@ export class ApiController {
       session.organization.id,
       body?.name ?? '',
       this.toActor(session),
+      Array.isArray(body?.subcategories) ? body.subcategories : undefined,
     );
     if (!res.ok) throw new BadRequestException(res.error);
     return { requestId: req.requestId ?? 'req-cat-create', category: res.category };
@@ -545,7 +548,7 @@ export class ApiController {
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Param('categoryId') categoryId: string,
-    @Body() body: { name?: string; onlineVisible?: boolean },
+    @Body() body: { name?: string; onlineVisible?: boolean; subcategories?: SubcategoryInput[] },
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
@@ -2853,6 +2856,8 @@ export class ApiController {
     return {
       requestId: req.requestId ?? 'req-sf-pub',
       ...storefront,
+      products: withPhotoLinks(storefront.products, publicApiOrigin(req)),
+      invoiceUrl: this.storeDesign.invoiceLink(storefront.config),
       paymentMethods: {
         ...paymentMethods,
         mercadoPagoEnabled,
@@ -2867,6 +2872,18 @@ export class ApiController {
     // Cada imagen nueva tiene otro identificador: el navegador puede guardarla para siempre
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.type(mime).send(data);
+  }
+
+  @Get('public/product-image/:productId')
+  getProductImage(
+    @Param('productId') productId: string,
+    @Query('v') version: string | undefined,
+    @Res() res: Response,
+  ) {
+    const photo = this.storeDesign.readProductPhoto(productId);
+    // La dirección cambia al editar el producto: el navegador puede guardar la foto
+    res.setHeader('Cache-Control', `public, max-age=${version ? 31_536_000 : 300}`);
+    return res.type(photo.mime).send(photo.data);
   }
 
   @Get('branches/:branchId/store-design')
@@ -2915,6 +2932,16 @@ export class ApiController {
   ) {
     const session = this.designSession(auth, branchId);
     return { storeDesign: this.storeDesign.publish(session, branchId, body?.design ?? {}) };
+  }
+
+  @Put('branches/:branchId/store-design/contact')
+  saveStoreContact(
+    @Headers('authorization') auth: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const session = this.designSession(auth, branchId);
+    return { storeDesign: this.storeDesign.saveContact(session, branchId, body ?? {}) };
   }
 
   @Post('branches/:branchId/store-design/restore')
@@ -3079,9 +3106,11 @@ export class ApiController {
 
   @Get('public/qr/:token')
   getPublicQrMenu(@Param('token') token: string, @Req() req: RequestWithId) {
+    const menu = this.commerce.getPublicQrMenu(token);
     return {
       requestId: req.requestId ?? 'req-qr-pub',
-      ...this.commerce.getPublicQrMenu(token),
+      ...menu,
+      products: withPhotoLinks(menu.products, publicApiOrigin(req)),
     };
   }
 

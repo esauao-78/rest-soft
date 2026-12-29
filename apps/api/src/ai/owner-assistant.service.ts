@@ -348,6 +348,8 @@ export class OwnerAssistantService implements OnModuleInit, OnModuleDestroy {
     if (/^(resumen|detalle|ver detalle|men[uú]|ayuda|hola)[\s.!¡]*$/i.test(text)) {
       return this.send(owner, 'respuesta', this.report.dailyText(owner.organizationId, owner.branchId));
     }
+    const cfg = this.assistant.getOrInitConfig(owner.organizationId, owner.branchId);
+    void this.sender.showTyping(cfg, owner.address, message.id);
     return this.send(owner, 'respuesta', await this.answer(owner, text));
   }
 
@@ -545,7 +547,9 @@ export class OwnerAssistantService implements OnModuleInit, OnModuleDestroy {
       Date.now() - Date.parse(owner.lastMessageAt ?? '1970-01-01') < WINDOW_MS;
     let result: { status: string; detail?: string };
     if (open) {
-      result = await this.sender.sendText(cfg, owner.address, text);
+      result = await (kind === 'respuesta'
+        ? this.sender.sendReply(cfg, owner.address, text)
+        : this.sender.sendText(cfg, owner.address, text));
     } else if (owner.templateName && short) {
       const business =
         this.store.getRawDatabase().organizations.find((o) => o.id === owner.organizationId)?.name ??

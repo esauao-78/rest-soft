@@ -99,6 +99,27 @@ export interface StorePaymentPublicState {
   trackingToken: string | null;
 }
 
+/** Cómo encontrar al restaurante; se muestra en su tienda en línea */
+export interface StoreContact {
+  phone: string;
+  whatsapp: string;
+  address: string;
+  /** Direcciones completas `https://…` */
+  facebook: string;
+  instagram: string;
+  /** Página donde el cliente factura si no usa la de Restia */
+  invoiceUrl: string;
+}
+
+export const EMPTY_STORE_CONTACT: StoreContact = {
+  phone: '',
+  whatsapp: '',
+  address: '',
+  facebook: '',
+  instagram: '',
+  invoiceUrl: '',
+};
+
 export interface StorefrontConfig {
   organizationId: string;
   branchId: string;
@@ -114,6 +135,7 @@ export interface StorefrontConfig {
   connectors: ExternalDeliveryConnectorState[];
   /** Aspecto publicado; sin él se muestra el diseño de Restia */
   design?: StoreDesign | null;
+  contact?: StoreContact;
   /** App de restaurantes y horario; sin él no aparece y recibe pedidos a cualquier hora */
   listing?: StoreListing;
   updatedAt: string;

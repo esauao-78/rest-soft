@@ -12,68 +12,85 @@ export const needsChoice = (product: CatalogProduct) =>
 export function StoreProductCard({
   product: p,
   inCart = 0,
+  withPhoto = true,
   onAdd,
   onExtras,
 }: {
   product: CatalogProduct;
   inCart?: number;
+  /** false cuando ningún platillo de la sección tiene foto: la tarjeta queda más baja */
+  withPhoto?: boolean;
   onAdd?: () => void;
   onExtras?: () => void;
 }) {
   return (
-    <div className="flex flex-col justify-between overflow-hidden rounded-xl border border-[#DFE5E8] bg-white shadow-2xs">
-      <div className="relative h-36 w-full bg-[var(--sf-soft)]">
-        {p.imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={p.imageUrl} alt={p.name} className="h-full w-full object-cover" />
-        ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[#48606A]/70">
-            <UtensilsCrossed className="h-7 w-7" aria-hidden="true" />
-            <span className="text-[11px] font-semibold">Sin imagen</span>
-          </div>
-        )}
-        {p.prepTimeMinutes && p.prepTimeMinutes > 0 ? (
-          <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[var(--sf-ink)] shadow-xs backdrop-blur-xs">
-            <Clock className="h-3 w-3" aria-hidden="true" />~{p.prepTimeMinutes} min
-          </span>
-        ) : null}
-      </div>
-      <div className="flex flex-1 flex-col justify-between p-4">
-        <div>
-          <h3 className="text-sm font-extrabold text-[#162A32]">{p.name}</h3>
-          <p className="mt-1 text-xs text-[#48606A]">{p.description}</p>
+    <article className="flex flex-col overflow-hidden rounded-2xl border border-[#DFE5E8] bg-white shadow-sm transition-shadow hover:shadow-md">
+      {withPhoto && (
+        <div className="aspect-[3/2] w-full overflow-hidden bg-[var(--sf-soft)]">
+          {p.imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={p.imageUrl}
+              alt={p.name}
+              loading="lazy"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-[var(--sf-ink)]/35">
+              <UtensilsCrossed className="h-10 w-10" aria-hidden="true" />
+            </div>
+          )}
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-sm font-extrabold text-[var(--sf-ink)]">
+      )}
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="flex-1 space-y-1.5">
+          <h3 className="text-base font-extrabold uppercase leading-snug text-[var(--sf-ink)]">
+            {p.name}
+          </h3>
+          {p.description && <p className="text-sm text-[#48606A]">{p.description}</p>}
+          {p.isCombo && p.comboItems.length > 0 && (
+            <p className="text-sm text-[#48606A]">
+              <span className="font-semibold">Incluye:</span> {p.comboItems.join(', ')}
+            </p>
+          )}
+          {p.prepTimeMinutes && p.prepTimeMinutes > 0 ? (
+            <p className="flex items-center gap-1 text-xs text-[#48606A]">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              {p.prepTimeMinutes} min aprox.
+            </p>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-lg font-extrabold tabular-nums text-[#162A32]">
             {formatMxn(p.basePriceCents)}
           </span>
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-            {inCart > 0 && (
-              <span className="rounded-md bg-[var(--sf-soft)] px-2 py-1 font-mono text-xs font-extrabold text-[var(--sf-ink)]">
-                {inCart} en carrito
-              </span>
-            )}
-            {hasExtras(p) && !needsChoice(p) && (
-              <button
-                type="button"
-                onClick={onExtras}
-                aria-label={`Elegir extras de ${p.name}`}
-                className="h-10 rounded-lg border border-[#C3CDD2] bg-white px-3 text-xs font-bold text-[var(--sf-ink)]"
-              >
-                Extras
-              </button>
-            )}
+          {inCart > 0 && (
+            <span className="rounded-md bg-[var(--sf-soft)] px-2 py-1 text-xs font-bold text-[var(--sf-ink)]">
+              {inCart} en carrito
+            </span>
+          )}
+        </div>
+        <div className="flex gap-2">
+          {hasExtras(p) && !needsChoice(p) && (
             <button
               type="button"
-              onClick={onAdd}
-              aria-label={`+ Agregar ${p.name}`}
-              className="h-10 rounded-lg bg-[var(--sf-primary)] px-3 text-xs font-bold text-[var(--sf-on-primary)]"
+              onClick={onExtras}
+              aria-label={`Elegir extras de ${p.name}`}
+              className="min-h-[44px] rounded-xl border border-[#C3CDD2] bg-white px-3 text-sm font-bold text-[var(--sf-ink)]"
             >
-              + Agregar
+              Extras
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={onAdd}
+            aria-label={`+ Agregar ${p.name}`}
+            className="min-h-[44px] flex-1 rounded-xl bg-[var(--sf-primary)] px-3 text-sm font-bold text-[var(--sf-on-primary)] hover:opacity-90"
+          >
+            + Agregar
+          </button>
         </div>
       </div>
-    </div>
+    </article>
   );
 }

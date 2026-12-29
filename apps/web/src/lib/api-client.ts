@@ -175,6 +175,7 @@ import type {
   PaymentMethod,
   PersistedOrder,
   PrepAreaConfig,
+  SubcategoryInput,
   ProductRecipe,
   PurchaseRecord,
   ReceivablePayableRecord,
@@ -220,6 +221,7 @@ import type {
   MercadoPagoReconciliationSummary,
   StorePaymentPublicState,
   StoreDesign,
+  StoreContact,
   StoreDesignOverview,
   StoreImageKind,
   StorePaymentsOverview,
@@ -604,17 +606,17 @@ export const apiClient = {
     );
   },
 
-  createCategory(branchId: string, name: string) {
+  createCategory(branchId: string, name: string, subcategories?: SubcategoryInput[]) {
     return apiFetch<{ requestId: string; category: CatalogCategory }>(
       `/branches/${encodeURIComponent(branchId)}/catalog/categories`,
-      { method: 'POST', body: JSON.stringify({ name }) },
+      { method: 'POST', body: JSON.stringify({ name, subcategories }) },
     );
   },
 
   updateCategory(
     branchId: string,
     categoryId: string,
-    payload: { name?: string; onlineVisible?: boolean },
+    payload: { name?: string; onlineVisible?: boolean; subcategories?: SubcategoryInput[] },
   ) {
     return apiFetch<{ category: CatalogCategory }>(
       `/branches/${encodeURIComponent(branchId)}/catalog/categories/${encodeURIComponent(categoryId)}`,
@@ -1806,6 +1808,7 @@ export const apiClient = {
       products: CatalogProduct[];
       paymentMethods?: StorefrontPaymentMethodsInfo;
       openState?: StoreOpenState;
+      invoiceUrl?: string | null;
     }>(`/public/storefront/${encodeURIComponent(slug)}`);
   },
 
@@ -1985,6 +1988,13 @@ export const apiClient = {
     return apiFetch<{ storeDesign: StoreDesignOverview }>(storeDesignPath(branchId), {
       method: 'PUT',
       body: JSON.stringify({ design }),
+    });
+  },
+
+  saveStoreContact(branchId: string, contact: StoreContact) {
+    return apiFetch<{ storeDesign: StoreDesignOverview }>(`${storeDesignPath(branchId)}/contact`, {
+      method: 'PUT',
+      body: JSON.stringify(contact),
     });
   },
 

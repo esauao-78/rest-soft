@@ -280,6 +280,10 @@ export function createInitialProductsByOrg(): Record<string, CatalogProduct[]> {
         sellWithoutStock: true,
         isCombo: true,
         comboItems: ['1× California', '1× Refresco 355 ml'],
+        comboLines: [
+          { productId: 'prod-california', quantity: 1 },
+          { productId: 'prod-refresco', quantity: 1 },
+        ],
         isFavorite: true,
         available: true,
         prepAreaId: 'prep-brisa-barra-fria',

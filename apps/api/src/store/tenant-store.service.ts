@@ -12,7 +12,10 @@ import {
   type BranchOperationalConfig,
   type PrepAreaConfig,
   type BranchSummary,
+  subcategoriesOf,
   type CatalogCategory,
+  type ComboLine,
+  type SubcategoryInput,
   type CatalogProduct,
   type CsvImportPreviewRow,
   type FloorState,
@@ -1007,6 +1010,7 @@ export class TenantStoreService {
     organizationId: string,
     rawName: string,
     actor: { userId: string; fullName: string },
+    subcategories?: SubcategoryInput[],
   ): { ok: boolean; error?: string; category?: CatalogCategory } {
     const name = rawName.trim();
     if (name.length < 2) {
@@ -1023,6 +1027,10 @@ export class TenantStoreService {
       sortOrder: list.length + 1,
       active: true,
     };
+    if (subcategories) {
+      const problem = this.saveSubcategories(organizationId, category, subcategories);
+      if (problem) return { ok: false, error: problem };
+    }
     this.db.categoriesByOrg[organizationId] = [...list, category];
     this.appendAudit({
       organizationId,
@@ -1038,10 +1046,89 @@ export class TenantStoreService {
     return { ok: true, category };
   }
 
+  /**
+   * Guarda las subcategorías; un cambio de nombre se lleva a sus productos y promociones.
+   * Regresa el motivo si no se puede, sin haber cambiado nada.
+   */
+  private saveSubcategories(
+    organizationId: string,
+    category: CatalogCategory,
+    input: SubcategoryInput[],
+  ): string | null {
+    const key = (value: unknown) => String(value ?? '').trim().toLowerCase();
+    const next = input
+      .map((s) => ({ name: String(s?.name ?? '').trim().slice(0, 40), was: key(s?.was) }))
+      .filter((s) => s.name);
+    if (next.length > 40) return 'Una categoría admite hasta 40 subcategorías.';
+    const repeated = next.find((s, i) => next.findIndex((o) => key(o.name) === key(s.name)) !== i);
+    if (repeated) return `La subcategoría «${repeated.name}» está repetida.`;
+
+    const products = this.db.productsByOrg[organizationId] ?? [];
+    // Las promociones buscan por nombre: dos categorías con la misma subcategoría se mezclarían
+    for (const other of this.db.categoriesByOrg[organizationId] ?? []) {
+      if (other.id === category.id) continue;
+      const taken = new Set(subcategoriesOf(other, products).map(key));
+      const clash = next.find((s) => taken.has(key(s.name)));
+      if (clash) {
+        return `«${clash.name}» ya es subcategoría de ${other.name}. Usa otro nombre, por ejemplo «${category.name} ${clash.name.toLowerCase()}».`;
+      }
+    }
+
+    const before = subcategoriesOf(category, products).map(key);
+    const renamed = new Map(next.filter((s) => s.was).map((s) => [s.was, s.name]));
+    const kept = new Set(next.map((s) => key(s.name)));
+    const removed = before.filter((name) => !renamed.has(name) && !kept.has(name));
+    const promotions = this.db.branches
+      .filter((b) => b.organizationId === organizationId)
+      .flatMap((b) => this.db.floorsByBranch[b.id]?.promotions ?? []);
+    for (const promo of promotions) {
+      const used = (promo.applicableSubcategories ?? []).find((s) => removed.includes(key(s)));
+      if (used) {
+        return `La promoción «${promo.label}» usa la subcategoría «${used}». Quítala primero de la promoción.`;
+      }
+    }
+
+    category.subcategories = next.map((s) => s.name);
+    for (const product of products) {
+      const current = key(product.subcategory);
+      if (product.categoryId !== category.id || !current) continue;
+      if (renamed.has(current)) product.subcategory = renamed.get(current)!;
+      else if (removed.includes(current)) product.subcategory = null;
+    }
+    for (const promo of promotions) {
+      promo.applicableSubcategories = promo.applicableSubcategories?.map((s) =>
+        before.includes(key(s)) ? (renamed.get(key(s)) ?? s) : s,
+      );
+    }
+    return null;
+  }
+
+  /** Productos válidos de un combo; un combo no puede llevar otro combo ni a sí mismo */
+  private comboLinesOf(
+    products: readonly CatalogProduct[],
+    lines: ComboLine[],
+    ownId: string | undefined,
+  ): { lines: ComboLine[]; error?: string } {
+    const quantities = new Map<string, number>();
+    for (const line of lines) {
+      const part = products.find((p) => p.id === line?.productId);
+      if (!part) return { lines: [], error: 'Un producto del combo ya no existe. Vuelve a elegirlo.' };
+      if (part.id === ownId || part.isCombo) {
+        return { lines: [], error: `«${part.name}» es un combo y no puede ir dentro de otro.` };
+      }
+      const quantity = Math.round(Number(line.quantity));
+      if (!(quantity >= 1 && quantity <= 50)) {
+        return { lines: [], error: `Revisa la cantidad de «${part.name}» en el combo.` };
+      }
+      quantities.set(part.id, (quantities.get(part.id) ?? 0) + quantity);
+    }
+    return { lines: [...quantities].map(([productId, quantity]) => ({ productId, quantity })) };
+  }
+
   updateCategory(
     organizationId: string,
     categoryId: string,
-    input: { name?: string; onlineVisible?: boolean },
+    input: { name?: string; onlineVisible?: boolean; subcategories?: SubcategoryInput[] },
     actor: { userId: string; fullName: string },
   ): { ok: boolean; error?: string; category?: CatalogCategory } {
     const list = this.db.categoriesByOrg[organizationId] ?? [];
@@ -1053,6 +1140,10 @@ export class TenantStoreService {
     }
     if (list.some((c) => c.id !== categoryId && c.name.toLowerCase() === name.toLowerCase())) {
       return { ok: false, error: `Ya existe la categoría «${name}».` };
+    }
+    if (Array.isArray(input.subcategories)) {
+      const problem = this.saveSubcategories(organizationId, category, input.subcategories);
+      if (problem) return { ok: false, error: problem };
     }
     category.name = name;
     if (typeof input.onlineVisible === 'boolean') category.onlineVisible = input.onlineVisible;
@@ -1145,6 +1236,30 @@ export class TenantStoreService {
     const categoryId = input.categoryId ?? existing?.categoryId ?? categories[0]?.id ?? 'cat-general';
     const sku = (input.sku ?? existing?.sku ?? `SKU-${Date.now().toString(36).toUpperCase()}`).trim().toUpperCase();
 
+    const isCombo = input.isCombo ?? existing?.isCombo ?? false;
+    let comboLines = isCombo ? (existing?.comboLines ?? []) : [];
+    if (isCombo && Array.isArray(input.comboLines)) {
+      const checked = this.comboLinesOf(list, input.comboLines, existing?.id);
+      if (checked.error) return { ok: false, error: checked.error };
+      comboLines = checked.lines;
+    }
+    if (isCombo && existing) {
+      const parent = list.find((p) => p.comboLines?.some((l) => l.productId === existing.id));
+      if (parent) {
+        return {
+          ok: false,
+          error: `«${existing.name}» va dentro del combo «${parent.name}»: no puede ser también un combo.`,
+        };
+      }
+    }
+    const comboItems = comboLines.length
+      ? comboLines.map(
+          (l) => `${l.quantity}× ${list.find((p) => p.id === l.productId)?.name ?? 'Producto'}`,
+        )
+      : isCombo
+        ? (input.comboItems ?? existing?.comboItems ?? [])
+        : [];
+
     const now = new Date().toISOString();
     const nextProduct: CatalogProduct = {
       id: existing?.id ?? `prod-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
@@ -1184,8 +1299,9 @@ export class TenantStoreService {
       sellWithoutStock: input.sellWithoutStock ?? existing?.sellWithoutStock ?? true,
       supplierId:
         input.supplierId !== undefined ? input.supplierId || null : (existing?.supplierId ?? null),
-      isCombo: input.isCombo ?? existing?.isCombo ?? false,
-      comboItems: input.comboItems ?? existing?.comboItems ?? [],
+      isCombo,
+      comboItems,
+      comboLines,
       isFavorite: input.isFavorite ?? existing?.isFavorite ?? false,
       available: input.available ?? existing?.available ?? true,
       prepAreaId: input.prepAreaId !== undefined ? input.prepAreaId : (existing?.prepAreaId ?? null),
@@ -1197,6 +1313,15 @@ export class TenantStoreService {
     this.db.productsByOrg[organizationId] = existing
       ? list.map((p) => (p.id === existing.id ? nextProduct : p))
       : [...list, nextProduct];
+    if (existing && existing.name !== name) {
+      const renamedList = this.db.productsByOrg[organizationId]!;
+      for (const combo of renamedList) {
+        if (!combo.comboLines?.some((l) => l.productId === existing.id)) continue;
+        combo.comboItems = combo.comboLines.map(
+          (l) => `${l.quantity}× ${renamedList.find((p) => p.id === l.productId)?.name ?? 'Producto'}`,
+        );
+      }
+    }
 
     this.appendAudit({
       organizationId,
@@ -1221,6 +1346,13 @@ export class TenantStoreService {
     const target = list.find((p) => p.id === productId);
     if (!target) {
       return { ok: false, error: 'Producto no encontrado en tu catálogo.' };
+    }
+    const combo = list.find((p) => p.comboLines?.some((l) => l.productId === productId));
+    if (combo) {
+      return {
+        ok: false,
+        error: `«${target.name}» va en el combo «${combo.name}». Quítalo primero del combo.`,
+      };
     }
     this.db.productsByOrg[organizationId] = list.filter((p) => p.id !== productId);
     this.appendAudit({

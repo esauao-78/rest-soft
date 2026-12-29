@@ -6,6 +6,7 @@ import {
   bankAccountKind,
   isOrderSettled,
   splitIncludedTax,
+  unitCostCents,
   type BankAccountRecord,
   type BankMovementRecord,
   type BranchSummary,
@@ -159,11 +160,7 @@ export function orderCostCents(
   for (const item of order.items) {
     if (item.elaborationStatus === 'cancelado') continue;
     const product = products.find((p) => p.id === item.productId);
-    const recipe = recipes.find((r) => r.productId === item.productId);
-    const unit =
-      product?.costMode === 'auto_recipe' && recipe
-        ? recipe.computedCostCents
-        : (product?.costCents ?? recipe?.computedCostCents ?? 0);
+    const unit = (product && unitCostCents(product, products, recipes)) ?? 0;
     total += unit * item.quantity;
   }
   costs[order.id] = total;

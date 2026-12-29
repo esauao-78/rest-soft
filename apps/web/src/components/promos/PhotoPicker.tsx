@@ -1,13 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { ImagePlus } from 'lucide-react';
+import { ImagePlus, Trash2 } from 'lucide-react';
 import { STORE_DESIGN_LIMITS, type StoreImage } from '@mesa-norte/contracts';
-import { Notice } from '@/components/suite/kit';
+import { BUTTON, Notice } from '@/components/suite/kit';
 import { apiClient } from '@/lib/api-client';
 import { prepareImage } from '@/lib/prepare-image';
 
-/** Elige una de las fotos de la tienda o sube otra */
+/** Elige una de las fotos de la tienda, sube otra o elimina las que ya no sirven */
 export function PhotoPicker({
   branchId,
   photos,
@@ -25,6 +25,22 @@ export function PhotoPicker({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const remove = async (id: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiClient.removeStoreImage(branchId, id);
+      if (value === id) onChange(null);
+      setRemoving(null);
+      await onReload();
+    } catch (err) {
+      setRemoving(null);
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar la foto. Intenta de nuevo.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const add = async (file: File) => {
     setBusy(true);
     setError(null);
@@ -55,23 +71,36 @@ export function PhotoPicker({
           Sin foto
         </button>
         {photos.map((photo, index) => (
-          <button
-            key={photo.id}
-            type="button"
-            aria-pressed={value === photo.id}
-            aria-label={`Usar foto ${index + 1}`}
-            onClick={() => onChange(photo.id)}
-            className={`aspect-[4/3] overflow-hidden rounded-lg border-2 ${
-              value === photo.id ? 'border-[#103D40]' : 'border-transparent'
-            }`}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={apiClient.storeImageUrl(photo.id)}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          </button>
+          <div key={photo.id} className="relative">
+            <button
+              type="button"
+              aria-pressed={value === photo.id}
+              aria-label={`Usar foto ${index + 1}`}
+              onClick={() => onChange(photo.id)}
+              className={`block aspect-[4/3] w-full overflow-hidden rounded-lg border-2 ${
+                value === photo.id ? 'border-[#103D40]' : 'border-transparent'
+              }`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={apiClient.storeImageUrl(photo.id)}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            </button>
+            {canUpload && (
+              <button
+                type="button"
+                aria-label={`Eliminar foto ${index + 1}`}
+                title="Eliminar foto"
+                disabled={busy}
+                onClick={() => setRemoving(photo.id)}
+                className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-lg bg-white/95 text-[#9B1C1C] shadow disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         ))}
         {canUpload && photos.length < STORE_DESIGN_LIMITS.photos && (
           <label className="flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-[#8FA0A8] text-center text-sm focus-within:border-[#103D40]">
@@ -91,9 +120,37 @@ export function PhotoPicker({
           </label>
         )}
       </div>
+      {removing && (
+        <div
+          role="alertdialog"
+          aria-label="Eliminar foto"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-[#F5B5B5] bg-[#FFF2F2] p-3 text-sm"
+        >
+          <p className="min-w-[180px] flex-1">
+            ¿Eliminar la foto {photos.findIndex((p) => p.id === removing) + 1}? También se quita de
+            Diseño de tu tienda.
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void remove(removing)}
+            className={BUTTON.danger}
+          >
+            {busy ? 'Eliminando…' : 'Sí, eliminar'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setRemoving(null)}
+            className={BUTTON.plain}
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
       <p className="text-xs text-[#48606A]">
         {photos.length >= STORE_DESIGN_LIMITS.photos
-          ? `Ya tienes ${STORE_DESIGN_LIMITS.photos} fotos. Para subir otra, quita una en Diseño de tu tienda.`
+          ? `Ya tienes ${STORE_DESIGN_LIMITS.photos} fotos. Para subir otra, elimina una.`
           : 'Son las mismas fotos de Diseño de tu tienda.'}
       </p>
     </div>

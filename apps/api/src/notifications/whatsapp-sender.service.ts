@@ -1,12 +1,19 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ReservationRecord, WhatsappDelivery, WhatsAppBotConfig } from '@mesa-norte/contracts';
+import type { ProductPhoto } from '../commerce/product-photo';
 import { decryptValue } from '../common/data-cipher';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { splitReply } from './split-reply';
 
 const TIMEOUT_MS = 8_000;
 const DAY_MS = 86_400_000;
 /** Un mismo teléfono no recibe más avisos que estos al día */
 const MAX_PER_PHONE = 3;
+
+/** Lo que Evolution mantiene «escribiendo…»; se apaga solo al llegar el mensaje */
+const TYPING_MS = 8_000;
+/** Pausa antes de cada parte, según lo que tardaría en escribirse */
+const typingTime = (text: string) => Math.min(3_500, 900 + text.length * 10);
 
 /** Tiempo en que WhatsApp puede devolver como eco un mensaje enviado por Restia */
 const ECHO_MS = 5 * 60_000;
@@ -57,6 +64,122 @@ export class WhatsappSenderService {
       this.logger.warn(`Mensaje de WhatsApp sin enviar: ${(error as Error).name}`);
       return { status: 'fallido', detail: 'WhatsApp no respondió.', unsure: true };
     }
+  }
+
+  /** Respuesta a un cliente: si es larga sale en dos o tres mensajes, con «escribiendo…» entre ellos */
+  async sendReply(
+    cfg: WhatsAppBotConfig,
+    address: string,
+    text: string,
+    inboundId?: string,
+  ): Promise<SendResult & { moreIds: string[] }> {
+    const [first, ...rest] = splitReply(text);
+    const result = await this.sendText(cfg, address, first!);
+    const moreIds: string[] = [];
+    if (result.status !== 'enviado') return { ...result, moreIds };
+    for (const part of rest) {
+      void this.showTyping(cfg, address, inboundId);
+      await this.wait(typingTime(part));
+      const sent = await this.sendText(cfg, address, part);
+      if (sent.status !== 'enviado') {
+        const detail = `Solo llegó una parte del mensaje. ${sent.detail ?? ''}`.trim();
+        return { ...sent, messageId: result.messageId, detail, moreIds };
+      }
+      if (sent.messageId) moreIds.push(sent.messageId);
+    }
+    return { ...result, moreIds };
+  }
+
+  wait(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Muestra «escribiendo…» al cliente. Es un detalle: si falla, la respuesta sale igual */
+  async showTyping(cfg: WhatsAppBotConfig, address: string, inboundId?: string): Promise<void> {
+    try {
+      if (cfg.whatsappProvider === 'evolution_api') {
+        await this.postEvolution(cfg, 'chat/sendPresence', {
+          number: address,
+          presence: 'composing',
+          delay: TYPING_MS,
+        });
+        return;
+      }
+      const access = this.metaAccess(cfg);
+      // Meta lo pide ligado al mensaje del cliente, que además queda como leído
+      if (!access || !inboundId) return;
+      await fetch(access.url('messages'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...access.headers },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          status: 'read',
+          message_id: inboundId,
+          typing_indicator: { type: 'text' },
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch {
+      // Sin aviso: no afecta la conversación
+    }
+  }
+
+  /** Foto con pie. Nunca lanza */
+  async sendPhoto(
+    cfg: WhatsAppBotConfig,
+    address: string,
+    photo: ProductPhoto,
+    caption: string,
+  ): Promise<SendResult> {
+    try {
+      if (cfg.whatsappProvider === 'evolution_api') {
+        // El eco de una foto llega con esta marca delante del pie
+        this.remember(cfg.branchId, `[Imagen] ${caption}`);
+        const mime = 'mime' in photo ? photo.mime : 'image/jpeg';
+        return await this.postEvolution(cfg, 'message/sendMedia', {
+          number: address,
+          mediatype: 'image',
+          mimetype: mime,
+          caption,
+          media: 'link' in photo ? photo.link : photo.data.toString('base64'),
+          fileName: mime === 'image/png' ? 'platillo.png' : 'platillo.jpg',
+        });
+      }
+      const image = 'link' in photo ? { link: photo.link } : await this.uploadToMeta(cfg, photo);
+      if (!image) return { status: 'fallido', detail: 'WhatsApp no aceptó la foto.' };
+      return await this.postMeta(cfg, address, { type: 'image', image: { ...image, caption } });
+    } catch (error) {
+      this.logger.warn(`Foto de WhatsApp sin enviar: ${(error as Error).name}`);
+      return { status: 'fallido', detail: 'WhatsApp no respondió.', unsure: true };
+    }
+  }
+
+  private async uploadToMeta(
+    cfg: WhatsAppBotConfig,
+    photo: { mime: string; data: Buffer },
+  ): Promise<{ id: string } | null> {
+    const access = this.metaAccess(cfg);
+    if (!access) return null;
+    const form = new FormData();
+    form.set('messaging_product', 'whatsapp');
+    form.set('type', photo.mime);
+    form.set(
+      'file',
+      new Blob([new Uint8Array(photo.data)], { type: photo.mime }),
+      photo.mime === 'image/png' ? 'platillo.png' : 'platillo.jpg',
+    );
+    const res = await fetch(access.url('media'), {
+      method: 'POST',
+      headers: access.headers,
+      body: form,
+      signal: AbortSignal.timeout(TIMEOUT_MS * 2),
+    });
+    if (!res.ok) {
+      this.logger.warn(`WhatsApp rechazó una foto (${res.status})`);
+      return null;
+    }
+    const { id } = (await res.json()) as { id?: string };
+    return id ? { id } : null;
   }
 
   /** Plantilla aprobada por Meta, para quien no ha escrito en 24 horas. Nunca lanza */
@@ -164,18 +287,29 @@ export class WhatsappSenderService {
   }
 
   private async viaEvolution(cfg: WhatsAppBotConfig, number: string, text: string) {
+    this.remember(cfg.branchId, text);
+    return this.postEvolution(cfg, 'message/sendText', { number, text });
+  }
+
+  private async postEvolution(cfg: WhatsAppBotConfig, path: string, body: object) {
     const baseUrl = (process.env.EVOLUTION_API_URL ?? '').trim().replace(/\/+$/, '');
     const apikey = (process.env.EVOLUTION_API_KEY ?? '').trim();
     const qr = cfg.qrSession;
     if (!baseUrl || !apikey || qr?.mode !== 'evolution_live' || qr.status !== 'connected') {
       return { status: 'sin_conexion' as const };
     }
-    this.remember(cfg.branchId, text);
-    return this.post(
-      `${baseUrl}/message/sendText/${encodeURIComponent(qr.instanceName)}`,
-      { apikey },
-      { number, text },
-    );
+    return this.post(`${baseUrl}/${path}/${encodeURIComponent(qr.instanceName)}`, { apikey }, body);
+  }
+
+  private metaAccess(cfg: WhatsAppBotConfig) {
+    const stored =
+      this.store.getRawDatabase().encryptedProviderSecrets?.[metaTokenKey(cfg.branchId)];
+    const numberId = cfg.metaPhoneNumberId;
+    if (!stored || !numberId) return null;
+    return {
+      url: (path: string) => metaGraphUrl(`${encodeURIComponent(numberId)}/${path}`),
+      headers: { Authorization: `Bearer ${decryptValue('providers', stored)}` },
+    };
   }
 
   private async viaMeta(
@@ -200,14 +334,13 @@ export class WhatsappSenderService {
   }
 
   private async postMeta(cfg: WhatsAppBotConfig, address: string, message: object) {
-    const stored =
-      this.store.getRawDatabase().encryptedProviderSecrets?.[metaTokenKey(cfg.branchId)];
-    if (!stored || !cfg.metaPhoneNumberId) return { status: 'sin_conexion' as const };
+    const access = this.metaAccess(cfg);
+    if (!access) return { status: 'sin_conexion' as const };
     // Quien oculta su número con un nombre de usuario se atiende por su identificador
     const target = /^\d+$/.test(address) ? { to: address } : { recipient: address };
     return this.post(
-      metaGraphUrl(`${encodeURIComponent(cfg.metaPhoneNumberId)}/messages`),
-      { Authorization: `Bearer ${decryptValue('providers', stored)}` },
+      access.url('messages'),
+      access.headers,
       { messaging_product: 'whatsapp', recipient_type: 'individual', ...target, ...message },
     );
   }

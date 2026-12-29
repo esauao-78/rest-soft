@@ -23,8 +23,10 @@ import {
   formatMxn,
   normalizeExpenseToMonthlyMxn,
   resolveProductBasePriceCents,
+  unitCostCents,
   type CatalogCategory,
   type CatalogProduct,
+  type ComboLine,
   type CostingOverviewResponse,
   type InventoryIngredient,
   type ModifierGroup,
@@ -36,6 +38,9 @@ import {
   type SupplierRecord,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { prepareImage } from '@/lib/prepare-image';
+import { ComboFields } from './ComboFields';
+import { SubcategoryField } from './SubcategoryField';
 import {
   SaleFields,
   StockFields,
@@ -63,7 +68,6 @@ interface ProductEditorViewProps {
   onDelete: (productId: string) => Promise<void>;
 }
 
-const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
 
 export function ProductEditorView({
   product,
@@ -138,8 +142,8 @@ export function ProductEditorView({
 
   // Personalización derecha: Productos asociados (combo) y Grupos modificadores
   const [isCombo, setIsCombo] = useState(product.isCombo);
-  const [comboItems, setComboItems] = useState<string[]>(product.comboItems);
-  const [associateProductName, setAssociateProductName] = useState('');
+  const [comboLines, setComboLines] = useState<ComboLine[]>(product.comboLines ?? []);
+  const [recipes, setRecipes] = useState<readonly ProductRecipe[]>([]);
 
   const [modifierGroups, setModifierGroups] = useState<ModifierGroup[]>(
     product.modifierGroups,
@@ -165,6 +169,7 @@ export function ProductEditorView({
         setInvIngredients(invRes.value.ingredients ?? []);
         setInvSubRecipes(invRes.value.subRecipes ?? []);
         setSuppliers(invRes.value.suppliers ?? []);
+        setRecipes(invRes.value.productRecipes ?? []);
         const rec = recipeOfProduct(invRes.value.productRecipes ?? [], product);
         const own = invRes.value.ingredients.find((i) => i.productId === product.id) ?? null;
         const { onHand, min } = saleValuesOf(product, own);
@@ -268,27 +273,22 @@ export function ProductEditorView({
     setModifierGroups((prev) => [...prev, cloned]);
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setImageError(null);
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setImageError('Formato no soportado. Usa JPG, PNG o WebP.');
       return;
     }
-    if (file.size > MAX_IMAGE_BYTES) {
-      setImageError('La imagen supera el límite de 2 MB.');
-      return;
+    try {
+      // Más ligera y siempre en JPG: WhatsApp no muestra fotos WebP
+      setImageUrl(`data:image/jpeg;base64,${await prepareImage(file, 'foto')}`);
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : 'No se pudo preparar la foto.');
     }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleAddModifierGroup = () => {
@@ -338,6 +338,11 @@ export function ProductEditorView({
     setNewOptionDrafts((prev) => ({ ...prev, [groupId]: { name: '', price: '' } }));
   };
 
+  const pesosToCents = (value: string) =>
+    Math.max(0, Math.round((Number.parseFloat(value) || 0) * 100));
+  // El costo de un combo sale de sus productos: no se captura ni lleva receta propia
+  const costFromCombo = isCombo && comboLines.length > 0;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const baseCents = Math.max(0, Math.round(Number.parseFloat(basePricePesos || '0') * 100));
@@ -370,8 +375,9 @@ export function ProductEditorView({
       basePriceCents: baseCents,
       platformMarkupPercent: !Number.isNaN(pctNum) && pctNum >= 0 ? pctNum : 30,
       branchChannelPrices: nextChannelPrices,
-      costMode,
+      costMode: costFromCombo ? 'manual' : costMode,
       costCents:
+        costFromCombo ||
         costMode === 'auto_recipe' || Number.isNaN(parsedCost) || parsedCost < 0
           ? null
           : Math.round(parsedCost * 100),
@@ -381,16 +387,15 @@ export function ProductEditorView({
       prepTimeMinutes:
         !Number.isNaN(parsedPrep) && parsedPrep >= 0 ? parsedPrep : null,
       isCombo,
-      comboItems,
+      comboLines,
       modifierGroups,
     };
-    await onSave(payload, saleBefore && !deductsRecipe ? stockInput(sale, saleBefore) : null);
+    await onSave(payload, saleBefore && !deductsRecipe && !costFromCombo ? stockInput(sale, saleBefore) : null);
   };
 
   const ownStock = invIngredients.find((i) => i.productId === product.id) ?? null;
   const deductsRecipe = usesInputs(linkedRecipe, invIngredients, product.id);
 
-  const otherProducts = allProducts.filter((p) => p.id !== product.id);
 
   return (
     <form onSubmit={(e) => void handleSubmit(e)} className="flex min-h-screen flex-col bg-[#F6F7F9]">
@@ -474,7 +479,10 @@ export function ProductEditorView({
                   </label>
                   <select
                     value={categoryId}
-                    onChange={(e) => setCategoryId(e.target.value)}
+                    onChange={(e) => {
+                      setCategoryId(e.target.value);
+                      setSubcategory('');
+                    }}
                     className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm"
                   >
                     {categories.map((c) => (
@@ -498,18 +506,13 @@ export function ProductEditorView({
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-bold text-[#162A32]">
-                    Subcategoría (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={subcategory}
-                    onChange={(e) => setSubcategory(e.target.value)}
-                    placeholder="Ej. Naturales, Empanizados, Horneados"
-                    className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
-                  />
-                </div>
+                <SubcategoryField
+                  key={categoryId}
+                  category={categories.find((c) => c.id === categoryId)}
+                  products={allProducts}
+                  value={subcategory}
+                  onChange={setSubcategory}
+                />
                 <label className="mt-5 flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3 text-xs font-bold text-[#103D40]">
                   <input
                     type="checkbox"
@@ -583,6 +586,13 @@ export function ProductEditorView({
                 </div>
               </div>
 
+              {costFromCombo ? (
+                <p className="rounded-xl bg-[#F6F7F9] p-3 text-sm">
+                  El costo se suma solo con los productos del combo. Su utilidad y margen están en la
+                  sección Combo.
+                </p>
+              ) : (
+                <>
               {/* Costo */}
               <div className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3">
                 <span className="block text-xs font-bold text-[#162A32]">Costo</span>
@@ -973,6 +983,8 @@ export function ProductEditorView({
                   </div>
                 )}
               </div>
+                </>
+              )}
 
             </div>
           </section>
@@ -1038,7 +1050,7 @@ export function ProductEditorView({
                           <input
                             type="file"
                             accept="image/jpeg,image/png,image/webp"
-                            onChange={handleImageUpload}
+                            onChange={(e) => void handleImageUpload(e)}
                             className="sr-only"
                           />
                         </label>
@@ -1053,7 +1065,7 @@ export function ProductEditorView({
                         )}
                       </div>
                       <p className="text-[11px] text-[#48606A]">
-                        Máx. 1 archivo JPG, PNG o WebP de hasta 2 MB.
+                        Una foto JPG, PNG o WebP. Se ve en tu tienda y el asistente la manda por WhatsApp.
                       </p>
                       {imageError && (
                         <p role="alert" className="text-xs font-semibold text-[#9B1C1C]">
@@ -1071,13 +1083,19 @@ export function ProductEditorView({
           <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
             <h2 className="text-base font-bold text-[#162A32]">Control de Stock</h2>
             <div className="mt-3">
-              <StockFields
-                values={sale}
-                onChange={changeSale}
-                suppliers={suppliers}
-                recipe={deductsRecipe}
-                own={ownStock}
-              />
+              {costFromCombo ? (
+                <p className="text-sm text-[#48606A]">
+                  Al venderlo se descuenta el stock de cada producto del combo.
+                </p>
+              ) : (
+                <StockFields
+                  values={sale}
+                  onChange={changeSale}
+                  suppliers={suppliers}
+                  recipe={deductsRecipe}
+                  own={ownStock}
+                />
+              )}
             </div>
 
             <div className="mt-4 border-t border-[#F0F3F5] pt-4">
@@ -1149,67 +1167,40 @@ export function ProductEditorView({
               </button>
             </section>
 
-            {/* Tarjeta Productos asociados (Combo / Acompañamientos) */}
-            <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+            {/* Combo */}
+            <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs sm:col-span-2">
               <div className="flex items-center gap-2 text-[#103D40]">
                 <Layers className="h-5 w-5" aria-hidden="true" />
-                <h2 className="text-base font-bold text-[#162A32]">
-                  Productos asociados
-                </h2>
+                <h2 className="text-base font-bold text-[#162A32]">Combo</h2>
               </div>
-              <p className="mt-2 text-xs text-[#48606A]">
-                Asocia otros productos terminados que componen o acompañan a este platillo (combos).
-              </p>
-
-              <div className="mt-3 flex gap-1.5">
-                <select
-                  value={associateProductName}
-                  onChange={(e) => setAssociateProductName(e.target.value)}
-                  aria-label="Seleccionar producto para asociar"
-                  className="h-10 flex-1 rounded-lg border border-[#DFE5E8] bg-white px-2 text-xs"
-                >
-                  <option value="">Elegir producto...</option>
-                  {otherProducts.map((p) => (
-                    <option key={p.id} value={`1× ${p.name}`}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!associateProductName) return;
-                    setComboItems((prev) => [...prev, associateProductName]);
-                    setIsCombo(true);
-                    setAssociateProductName('');
-                  }}
-                  className="flex h-10 items-center gap-1 rounded-lg bg-[#103D40] px-2.5 text-xs font-bold text-white"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              {comboItems.length > 0 && (
-                <ul className="mt-2.5 space-y-1">
-                  {comboItems.map((item, idx) => (
-                    <li
-                      key={`${item}-${idx}`}
-                      className="flex items-center justify-between rounded-lg bg-[#F6F7F9] px-2.5 py-1.5 text-xs font-medium"
-                    >
-                      <span>{item}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setComboItems((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        aria-label={`Quitar ${item}`}
-                        className="text-[#9B1C1C]"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+              <label className="mt-2 flex min-h-[44px] items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={isCombo}
+                  onChange={(e) => setIsCombo(e.target.checked)}
+                  className="h-4 w-4 accent-[#103D40]"
+                />
+                Es un combo de varios productos
+              </label>
+              {isCombo && (
+                <>
+                  {comboLines.length === 0 && product.comboItems.length > 0 && (
+                    <p className="mb-3 text-xs text-[#48606A]">
+                      Antes decía: {product.comboItems.join(', ')}. Elige los productos para calcular
+                      su costo y descontar su inventario.
+                    </p>
+                  )}
+                  <ComboFields
+                    products={allProducts}
+                    categories={categories}
+                    ownId={product.id}
+                    lines={comboLines}
+                    onChange={setComboLines}
+                    costOf={(p) => unitCostCents(p, allProducts, recipes)}
+                    priceCents={pesosToCents(basePricePesos)}
+                    platformCents={pesosToCents(platformPricePesos)}
+                  />
+                </>
               )}
             </section>
           </div>

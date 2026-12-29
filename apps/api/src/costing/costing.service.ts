@@ -8,6 +8,7 @@ import {
   evaluateCostingScenario,
   resolveProductBasePriceCents,
   round2,
+  unitCostCents,
   type CostingAllocationMethod,
   type CostingBudgetRecord,
   type CostingChannel,
@@ -96,6 +97,25 @@ export class CostingService {
     return computed > 0 ? computed : recipe.computedCostCents;
   }
 
+  /** Costo al día de la receta de cada producto; las viejas se ligan por nombre */
+  private liveRecipeCosts(organizationId: string, branchId: string) {
+    const db = this.store.getRawDatabase();
+    const recipes = db.productRecipesByOrg[organizationId] ?? [];
+    return (db.productsByOrg[organizationId] ?? []).flatMap((p) => {
+      const name = p.name.trim().toLowerCase();
+      const recipe =
+        recipes.find((r) => r.productId === p.id) ??
+        recipes.find((r) => r.recipeName?.trim().toLowerCase() === name);
+      if (!recipe) return [];
+      return [
+        {
+          productId: p.id,
+          computedCostCents: this.computeLiveRecipeCostCents(organizationId, branchId, recipe),
+        },
+      ];
+    });
+  }
+
   private buildDefaultBudget(
     organizationId: string,
     branchId: string,
@@ -106,7 +126,7 @@ export class CostingService {
     const db = this.store.getRawDatabase();
     const products = db.productsByOrg[organizationId] ?? [];
     const categories = db.categoriesByOrg[organizationId] ?? [];
-    const recipes = db.productRecipesByOrg[organizationId] ?? [];
+    const recipes = this.liveRecipeCosts(organizationId, branchId);
     const branchExpenses = (db.expensesByBranch[branchId] ?? []).filter(
       (e) => e.organizationId === organizationId && e.isOperating,
     );
@@ -131,20 +151,7 @@ export class CostingService {
 
     const recipeInputs: CostingRecipeInput[] = products.map((p) => {
       const cat = categories.find((c) => c.id === p.categoryId);
-      const rec =
-        recipes.find((r) => r.productId === p.id) ??
-        recipes.find(
-          (r) =>
-            r.recipeName &&
-            r.recipeName.trim().toLowerCase() === p.name.trim().toLowerCase(),
-        );
-      const liveRecCostCents = rec
-        ? this.computeLiveRecipeCostCents(organizationId, branchId, rec)
-        : 0;
-      const costCents =
-        p.costMode === 'auto_recipe' && rec
-          ? liveRecCostCents
-          : (p.costCents ?? (rec ? liveRecCostCents : 0));
+      const costCents = unitCostCents(p, products, recipes) ?? 0;
       const listPriceCents =
         channel === 'plataformas'
           ? resolveProductBasePriceCents(p, branchId, 'domicilio')
@@ -218,12 +225,8 @@ export class CostingService {
         if (item.elaborationStatus === 'cancelado') continue;
         units += item.quantity;
         netSalesCents += item.unitPriceCents * item.quantity;
-        const rec = recipes.find((r) => r.productId === item.productId);
         const prod = products.find((p) => p.id === item.productId);
-        const unitCost =
-          prod?.costMode === 'auto_recipe' && rec
-            ? rec.computedCostCents
-            : (prod?.costCents ?? rec?.computedCostCents ?? 0);
+        const unitCost = (prod && unitCostCents(prod, products, recipes)) ?? 0;
         cogsCents += unitCost * item.quantity;
       }
       netSalesCents = Math.max(0, netSalesCents - (order.discountCents ?? 0));
@@ -294,24 +297,20 @@ export class CostingService {
       // que todavía no estaban en este presupuesto/canal guardado
       const catalogProducts = db.productsByOrg[orgId] ?? [];
       const catalogCategories = db.categoriesByOrg[orgId] ?? [];
-      const catalogRecipes = db.productRecipesByOrg[orgId] ?? [];
+      const catalogRecipes = this.liveRecipeCosts(orgId, branchId);
       for (const rInput of budget.recipes) {
         const prod = catalogProducts.find((p) => p.id === rInput.productId);
         if (!prod) continue;
-        const rec =
-          catalogRecipes.find((r) => r.productId === prod.id) ??
-          catalogRecipes.find(
-            (r) =>
-              r.recipeName &&
-              r.recipeName.trim().toLowerCase() === prod.name.trim().toLowerCase(),
-          );
-        if (rec) {
-          const liveCostMxn = round2(
-            this.computeLiveRecipeCostCents(orgId, branchId, rec) / 100,
-          );
-          if (liveCostMxn > 0 && (prod.costMode === 'auto_recipe' || rInput.ingredientsCostMxn <= 0)) {
-            rInput.ingredientsCostMxn = liveCostMxn;
-          }
+        const isCombo = prod.isCombo && Boolean(prod.comboLines?.length);
+        const liveCents = isCombo
+          ? unitCostCents(prod, catalogProducts, catalogRecipes)
+          : catalogRecipes.find((r) => r.productId === prod.id)?.computedCostCents;
+        const liveCostMxn = round2((liveCents ?? 0) / 100);
+        if (
+          liveCostMxn > 0 &&
+          (isCombo || prod.costMode === 'auto_recipe' || rInput.ingredientsCostMxn <= 0)
+        ) {
+          rInput.ingredientsCostMxn = liveCostMxn;
         }
       }
       const isSyntheticOnly =
@@ -322,20 +321,7 @@ export class CostingService {
         for (const p of catalogProducts) {
           if (existingProductIds.has(p.id)) continue;
           const cat = catalogCategories.find((c) => c.id === p.categoryId);
-          const rec =
-            catalogRecipes.find((r) => r.productId === p.id) ??
-            catalogRecipes.find(
-              (r) =>
-                r.recipeName &&
-                r.recipeName.trim().toLowerCase() === p.name.trim().toLowerCase(),
-            );
-          const liveRecCostCents = rec
-            ? this.computeLiveRecipeCostCents(orgId, branchId, rec)
-            : 0;
-          const costCents =
-            p.costMode === 'auto_recipe' && rec
-              ? liveRecCostCents
-              : (p.costCents ?? (rec ? liveRecCostCents : 0));
+          const costCents = unitCostCents(p, catalogProducts, catalogRecipes) ?? 0;
           const listPriceCents =
             channel === 'plataformas'
               ? resolveProductBasePriceCents(p, branchId, 'domicilio')

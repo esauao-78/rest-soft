@@ -69,7 +69,7 @@ export function StorePaymentReturn({
           href={state.url}
           className="inline-flex min-h-[44px] items-center rounded-xl bg-[#BD400D] px-4 font-bold text-white"
         >
-          Volver a Mercado Pago
+          Volver al pago
         </a>
       )}
     </section>

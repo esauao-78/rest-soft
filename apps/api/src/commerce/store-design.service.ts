@@ -10,10 +10,12 @@ import * as crypto from 'node:crypto';
 import {
   allFlowSteps,
   DEFAULT_STORE_DESIGN,
+  EMPTY_STORE_CONTACT,
   STORE_DESIGN_LIMITS as LIMITS,
   STORE_FONTS,
   isHexColor,
   type SessionContext,
+  type StoreContact,
   type StoreDesign,
   type StoreDesignOverview,
   type StoreFont,
@@ -22,9 +24,11 @@ import {
   type StorefrontConfig,
 } from '@mesa-norte/contracts';
 import { AiProviderService } from '../ai/ai-provider.service';
+import { selfInvoiceActive } from '../invoicing/invoicing-state';
 import { sniffImage, storeImageFiles } from '../store/store-images';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { onlineProducts } from './online-products';
+import { productPhoto } from './product-photo';
 
 export interface StoreDesignState {
   images: StoreImage[];
@@ -74,6 +78,34 @@ const SYSTEM = `Diseñas la tienda en línea de restaurantes en México. Propone
 const clean = (value: unknown, max: number): string =>
   typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max).trim() : '';
 
+function readPhone(value: unknown, label: string): string {
+  const phone = clean(value, 20);
+  const digits = phone.replace(/\D/g, '');
+  if (phone && (digits.length < 10 || digits.length > 15)) {
+    throw new BadRequestException(`Revisa el ${label}: son 10 dígitos.`);
+  }
+  return phone;
+}
+
+/** Dirección https; con `site` acepta también el puro nombre de usuario de esa red */
+function readLink(value: unknown, label: string, site?: 'facebook.com' | 'instagram.com'): string {
+  const text = clean(value, 300);
+  if (!text) return '';
+  if (site && /^@?[\w.-]{2,60}$/.test(text) && !text.toLowerCase().includes(site)) {
+    return `https://www.${site}/${text.replace(/^@/, '')}`;
+  }
+  try {
+    const url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+    url.protocol = 'https:';
+    const host = url.hostname.toLowerCase();
+    const known = !site || host === site || host.endsWith(`.${site}`);
+    if (known && host.includes('.') && !url.username && !url.password) return url.href;
+  } catch {
+    // Se informa abajo
+  }
+  throw new BadRequestException(`Revisa el enlace de ${label}.`);
+}
+
 /** Logo, fotos y diseño de la tienda en línea, con propuestas hechas por IA */
 @Injectable()
 export class StoreDesignService {
@@ -120,12 +152,54 @@ export class StoreDesignService {
       proposals,
       published: config.design ?? null,
       canRestore: previous !== undefined,
+      contact: { ...EMPTY_STORE_CONTACT, ...config.contact },
+      selfInvoice: selfInvoiceActive(
+        this.store.getRawDatabase(),
+        session.organization.id,
+        branchId,
+      ),
       ai: {
         source: account.activeSource,
         creditsLeft: Math.max(0, account.creditsQuota - account.creditsUsed),
         simulated: account.simulated,
       },
     };
+  }
+
+  // ---------- Contacto ----------
+
+  saveContact(
+    session: SessionContext,
+    branchId: string,
+    input: Partial<Record<keyof StoreContact, unknown>>,
+  ): StoreDesignOverview {
+    const config = this.config(session, branchId);
+    config.contact = {
+      phone: readPhone(input.phone, 'teléfono'),
+      whatsapp: readPhone(input.whatsapp, 'WhatsApp'),
+      address: clean(input.address, 200),
+      facebook: readLink(input.facebook, 'Facebook', 'facebook.com'),
+      instagram: readLink(input.instagram, 'Instagram', 'instagram.com'),
+      invoiceUrl: readLink(input.invoiceUrl, 'tu página de facturación'),
+    };
+    config.updatedAt = new Date().toISOString();
+    this.audit(session, branchId, 'store.contact_updated', 'Datos de contacto de la tienda actualizados.');
+    return this.overview(session, branchId);
+  }
+
+  /** Enlace «Factura tu consumo»; null si el restaurante todavía no lo ofrece */
+  invoiceLink({ organizationId, branchId, contact }: StorefrontConfig): string | null {
+    if (selfInvoiceActive(this.store.getRawDatabase(), organizationId, branchId)) return '/facturar';
+    return contact?.invoiceUrl || null;
+  }
+
+  readProductPhoto(productId: string): { mime: string; data: Buffer } {
+    const product = Object.values(this.store.getRawDatabase().productsByOrg)
+      .flat()
+      .find((p) => p.id === productId);
+    const photo = product && productPhoto(product);
+    if (!photo || 'link' in photo) throw new NotFoundException('Imagen no encontrada.');
+    return photo;
   }
 
   // ---------- Imágenes ----------

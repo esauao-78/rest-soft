@@ -270,6 +270,10 @@ export interface ConversationMessage {
   agentRole: AiAgentRole | null;
   /** Identificador en WhatsApp de un mensaje enviado */
   providerMessageId?: string;
+  /** Un mensaje largo sale en varias partes; aquí van las que siguen a la primera */
+  morePartIds?: string[];
+  /** Platillo cuya foto se envía en este mensaje */
+  photoProductId?: string;
   /** Ausente mientras se envía y en mensajes que no salieron de Restia */
   delivery?: 'enviado' | 'fallido';
   deliveryDetail?: string;

@@ -124,7 +124,7 @@ it('la tienda abre Mercado Pago sin crear el pedido, y no lo ofrece si está apa
   const leave = vi.spyOn(leavePage, 'leaveTo').mockReturnValue(new Promise(() => {}));
   const { unmount } = render(<TiendaPublicaPage />);
   fireEvent.click(await screen.findByRole('button', { name: /^\+ Agregar/ }));
-  fireEvent.click(screen.getByLabelText('Mercado Pago (tarjeta o saldo)'));
+  fireEvent.click(screen.getByLabelText('Pago con tarjeta débito o crédito'));
   fireEvent.change(screen.getByPlaceholderText('Tu nombre *'), { target: { value: 'Camila' } });
   fireEvent.change(screen.getByPlaceholderText('Tu WhatsApp / teléfono *'), {
     target: { value: '6695550199' },
@@ -141,7 +141,7 @@ it('la tienda abre Mercado Pago sin crear el pedido, y no lo ofrece si está apa
   });
   render(<TiendaPublicaPage />);
   await screen.findByRole('button', { name: /^\+ Agregar/ });
-  expect(screen.queryByText(/Mercado Pago/)).toBeNull();
+  expect(screen.queryByText(/tarjeta débito/)).toBeNull();
 });
 
 it('el reembolso de un pago en línea se hace en Mercado Pago', () => {

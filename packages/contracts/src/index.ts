@@ -310,7 +310,12 @@ export function calculateDiscountCents(
       return Math.min(subtotal, Math.round((eligibleSubtotal * pct) / 100));
     }
     if (typeof benefit.fixedCents === 'number' && benefit.fixedCents > 0) {
-      return Math.min(subtotal, Math.round(benefit.fixedCents));
+      // Con subcategorías, el monto fijo solo descuenta de los productos que participan
+      const limit =
+        allowedSubs.length > 0
+          ? eligibleItems.reduce((sum, it) => sum + it.unitPriceCents * it.quantity, 0)
+          : subtotal;
+      return Math.min(limit, Math.round(benefit.fixedCents));
     }
   }
 

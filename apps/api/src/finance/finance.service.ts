@@ -14,6 +14,7 @@ import {
   getIngredientAvailableBaseQty,
   isIsoDate,
   sanitizeSpreadsheetCell,
+  unitCostCents,
   type BankAccountRecord,
   type BankMovementRecord,
   type CashFlowSummary,
@@ -154,12 +155,8 @@ export class FinanceService {
       if (!paidOrderIds.has(order.id)) continue;
       for (const item of order.items) {
         if (item.elaborationStatus === 'cancelado') continue;
-        const recipe = recipes.find((r) => r.productId === item.productId);
         const prod = products.find((p) => p.id === item.productId);
-        const unitCost =
-          prod?.costMode === 'auto_recipe' && recipe
-            ? recipe.computedCostCents
-            : (prod?.costCents ?? recipe?.computedCostCents ?? 0);
+        const unitCost = (prod && unitCostCents(prod, products, recipes)) ?? 0;
         costOfGoodsSoldCents += unitCost * item.quantity;
       }
     }

@@ -6,6 +6,7 @@ import request from 'supertest';
 import { createConfiguredApp } from '../main';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { localHour } from '../finance/bank-ledger';
+import { WhatsappSenderService } from '../notifications/whatsapp-sender.service';
 import { OwnerAssistantService } from './owner-assistant.service';
 import { isOrderConfirmation, soundsLikeComplaint } from './reception';
 
@@ -23,6 +24,8 @@ describe('WhatsApp: recibe a los clientes y les contesta', () => {
   let owner: string;
   let waiter: string;
   let sent: Sent[];
+  /** Mensajes del cliente en los que se mostró «escribiendo…» */
+  let typing: string[];
   let model: () => unknown;
   let sendStatus: number;
   let counter = 0;
@@ -111,6 +114,7 @@ describe('WhatsApp: recibe a los clientes y les contesta', () => {
 
   beforeEach(async () => {
     sent = [];
+    typing = [];
     sendStatus = 200;
     model = () => answer('Hola, ¿qué te preparo?');
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -126,6 +130,11 @@ describe('WhatsApp: recibe a los clientes y les contesta', () => {
           usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.01 },
         });
       }
+      if (body.typing_indicator || url.includes('/chat/sendPresence/')) {
+        typing.push(body.message_id ?? body.number);
+        return json({ success: true });
+      }
+      if (url.endsWith('/media')) return json({ id: 'foto-meta' });
       if (/\/messages$|\/sendText\//.test(url)) {
         sent.push({ url, body });
         const id = `out-${sent.length}`;
@@ -137,6 +146,7 @@ describe('WhatsApp: recibe a los clientes y les contesta', () => {
     app = await createConfiguredApp();
     await app.init();
     api = request(app.getHttpServer());
+    vi.spyOn(app.get(WhatsappSenderService), 'wait').mockResolvedValue();
     const login = async (email: string) =>
       (await api.post('/api/v1/auth/login').send({ email }).expect(201)).body.token as string;
     owner = await login('ana@brisadelpuerto.mx');
@@ -489,6 +499,36 @@ describe('WhatsApp: recibe a los clientes y les contesta', () => {
     const last = conversations()[0]!.messages.find((m) => m.direction === 'inbound')!;
     last.createdAt = new Date(Date.now() - 25 * 3_600_000).toISOString();
     expect((await reply('Tarde').expect(409)).body.message).toContain('24 horas');
+  });
+
+  it('divide una respuesta larga y muestra que está escribiendo', async () => {
+    const parts = ['A', 'B', 'C'].map((letter) => `${letter}${' muy rico'.repeat(30)}.`);
+    model = () => answer(parts.join('\n\n'));
+    await postMeta(metaPayload({ type: 'text', text: { body: '¿Qué recomiendas?' } })).expect(200);
+    await settled(() => expect(conversations()[0]!.messages.at(-1)!.delivery).toBe('enviado'));
+    expect(texts()).toEqual(parts);
+    expect(typing).toHaveLength(3);
+    // En la bandeja es un solo mensaje, y se sabe si falló cualquiera de sus partes
+    const reply = conversations()[0]!.messages.at(-1)!;
+    expect(reply.content).toBe(parts.join('\n\n'));
+    expect([reply.providerMessageId, ...reply.morePartIds!]).toEqual(['out-1', 'out-2', 'out-3']);
+  });
+
+  it('manda la foto del platillo solo si la tiene y WhatsApp la acepta', async () => {
+    const photo = (head: number[]) =>
+      `data:image/png;base64,${Buffer.concat([Buffer.from(head), Buffer.alloc(20)]).toString('base64')}`;
+    catalog('prod-california').imageUrl = photo([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    catalog('prod-refresco').imageUrl = null;
+    model = () =>
+      answer('Mira, así viene.', { fotos: ['prod-california', 'prod-refresco', 'inventado'] });
+    await postMeta(metaPayload({ type: 'text', text: { body: '¿Cómo es el California?' } }));
+    await settled(() => expect(conversations()[0]!.messages.at(-1)!.delivery).toBe('enviado'));
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.body).toMatchObject({
+      type: 'image',
+      image: { id: 'foto-meta', caption: expect.stringMatching(/California · \$/) },
+    });
+    expect(conversations()[0]!.messages.at(-1)!.content).toMatch(/^\[Foto\] /);
   });
 
   it('marca como fallido lo que Meta no entregó', async () => {

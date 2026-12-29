@@ -108,6 +108,16 @@ export function invoicingSetup(
   return { mode, issuer, certificate, missing };
 }
 
+/** El cliente puede facturar su consumo en la página de Restia */
+export function selfInvoiceActive(
+  db: PersistedTenantDatabase,
+  organizationId: string,
+  branchId: string,
+): boolean {
+  const { mode, issuer, missing } = invoicingSetup(db, organizationId, branchId);
+  return mode === 'live' && missing.length === 0 && issuer?.selfInvoice === true;
+}
+
 export interface OrderSale {
   order: PersistedOrder;
   totalCents: number;
@@ -163,8 +173,7 @@ export function printableInvoiceCode(
   order: PersistedOrder,
 ): string | null {
   const { organizationId, branchId, id } = order;
-  const { mode, issuer, missing } = invoicingSetup(db, organizationId, branchId);
-  if (mode !== 'live' || missing.length > 0 || !issuer?.selfInvoice || !isOrderSettled(order)) {
+  if (!isOrderSettled(order) || !selfInvoiceActive(db, organizationId, branchId)) {
     return null;
   }
   const [sale] = settledSales(db, branchId, 'UTC', new Set([id])).filter((s) => s.order.id === id);

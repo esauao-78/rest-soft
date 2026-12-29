@@ -43,6 +43,7 @@ import { metaAppSecretKey, metaTokenKey } from '../notifications/whatsapp-sender
 import { TenantStoreService } from '../store/tenant-store.service';
 import { CommerceService } from '../commerce/commerce.service';
 import { onlineProducts } from '../commerce/online-products';
+import { whatsappPhoto } from '../commerce/product-photo';
 import { OwnerReportService } from './owner-report.service';
 import { AiProviderService, type AiSuccess } from './ai-provider.service';
 import { encryptProviderSecret, invokeLlmAdapter } from './llm-adapter';
@@ -522,6 +523,19 @@ export class AiWhatsappService {
     const pushBotReply = (text: string) => {
       this.pushReply(conv, `${input.eventId.trim()}::reply`, text);
     };
+    const photos: CatalogProduct[] = [];
+    const pushPhotos = () => {
+      photos.forEach((product, index) => {
+        const price = formatMxn(resolveProductBasePriceCents(product, branchId, CHAT_PRICE_CHANNEL));
+        const message = this.pushReply(
+          conv,
+          `${input.eventId.trim()}::foto-${index + 1}`,
+          `[Foto] ${product.name} · ${price}`,
+        );
+        message.kind = 'archivo';
+        message.photoProductId = product.id;
+      });
+    };
 
     const handOff = (
       owner: string,
@@ -710,6 +724,10 @@ export class AiWhatsappService {
         );
       }
       aiReply = answer.reply;
+      for (const id of answer.photoProductIds) {
+        const product = products.find((p) => p.id === id);
+        if (product && whatsappPhoto(product)) photos.push(product);
+      }
       // La IA solo elige platillos; existencia y precio siempre salen del catálogo
       for (const item of answer.items) {
         const prod = products.find((p) => p.id === item.productId);
@@ -792,6 +810,7 @@ export class AiWhatsappService {
         storefront: db.storefrontByBranch[branchId] ?? null,
       });
       pushBotReply(reply);
+      pushPhotos();
       this.recordUsage(
         organizationId,
         branchId,
@@ -817,6 +836,7 @@ export class AiWhatsappService {
       aiReply ||
       '¡Hola! Soy el asistente de recepción. Dime qué platillos deseas pedir o si prefieres reservar mesa.';
     pushBotReply(genericReply);
+    pushPhotos();
     this.recordUsage(
       organizationId,
       branchId,
@@ -1218,6 +1238,7 @@ export class AiWhatsappService {
         'entrega, direccion y codigoPostal: solo lo que el cliente haya dicho en la conversación; si no lo dijo, sin_definir o vacío. nombre: solo si lo dio.',
         'respuesta: no repitas la lista del pedido, no des totales ni preguntes tamaño, entrega, dirección o código postal; el sistema los agrega después.',
         'No prometas descuentos ni tiempos que no estén aquí, no confirmes pagos y no digas que un pedido quedó confirmado.',
+        'fotos: productId de hasta 3 platillos con tieneFoto cuando el cliente pida ver uno, pregunte cómo es o le ayude a decidir entre varios. No repitas una foto ya enviada, marcada como [Foto], salvo que la pida otra vez. Si no aplica, sin elementos. Si pide la foto de un platillo sin tieneFoto, dile que todavía no hay. Nunca escribas [Foto] en respuesta.',
         'Si no sabes un dato, dilo; nunca lo inventes.',
         'necesitaPersona: true si pide hablar con alguien, se queja, quiere cambiar o cancelar un pedido que ya está en cocina, o no puedes ayudar con estos datos.',
         'esQueja: true solo si reclama por la comida, el servicio, la entrega o un cobro. resumenParaEquipo: si necesitaPersona es true, una frase con lo que pasó y lo que pide; si no, vacío.',

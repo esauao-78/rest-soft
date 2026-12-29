@@ -1,4 +1,5 @@
 import type { AiKeySource } from './ai-whatsapp';
+import type { StoreContact } from './commerce';
 
 export const STORE_FONTS = ['moderna', 'elegante', 'amigable', 'urbana', 'clasica'] as const;
 export type StoreFont = (typeof STORE_FONTS)[number];
@@ -53,6 +54,10 @@ export interface StoreDesignOverview {
   published: StoreDesign | null;
   /** Hay un diseño anterior al que se puede regresar */
   canRestore: boolean;
+  /** Falta si la API es anterior a la web */
+  contact?: StoreContact;
+  /** El cliente ya puede facturar su ticket en Restia */
+  selfInvoice?: boolean;
   ai: {
     source: AiKeySource | null;
     creditsLeft: number;

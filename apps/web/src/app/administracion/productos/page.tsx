@@ -25,8 +25,10 @@ import {
   formatBaseQuantity,
   formatMxn,
   resolveProductBasePriceCents,
+  unitCostCents,
   type CatalogCategory,
   type CatalogProduct,
+  type ComboLine,
   type CsvImportPreviewResponse,
   type InventoryIngredient,
   type InventoryInputUnit,
@@ -40,6 +42,8 @@ import {
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 import { CategoriesManager } from '@/components/catalog/CategoriesManager';
+import { ComboFields } from '@/components/catalog/ComboFields';
+import { SubcategoryField } from '@/components/catalog/SubcategoryField';
 import { ProductEditorView } from '@/components/catalog/ProductEditorView';
 import { ProductList, ProductThumb } from '@/components/catalog/ProductList';
 import {
@@ -52,7 +56,7 @@ import {
   type StockInput,
 } from '@/components/catalog/ProductSaleFields';
 import { TechnicalSheets } from '@/components/catalog/TechnicalSheets';
-import { productCostCents } from '@/lib/product-margin';
+import { productMargin } from '@/lib/product-margin';
 import { useUrlTab } from '@/components/suite/hooks';
 import { Notice, Tabs } from '@/components/suite/kit';
 import { ModuleNav } from '@/components/suite/ModuleNav';
@@ -119,6 +123,8 @@ export default function ProductosCatalogoPage() {
   const [invSubRecipes, setInvSubRecipes] = useState<SubRecipe[]>([]);
   const [selectedRecipeId, setSelectedRecipeId] = useState('');
   const [newIsCombo, setNewIsCombo] = useState(false);
+  const [newComboLines, setNewComboLines] = useState<ComboLine[]>([]);
+  const [newSubcategory, setNewSubcategory] = useState('');
   const [newDescription, setNewDescription] = useState('');
   const [newSale, setNewSale] = useState<SaleValues>(() => saleValuesOf(null));
   const changeNewSale = (change: Partial<SaleValues>) =>
@@ -292,11 +298,15 @@ export default function ProductosCatalogoPage() {
     e.preventDefault();
     if (!branchId) return;
     setError(null);
+    if (newIsCombo && newComboLines.length === 0) {
+      setError('Elige al menos un producto para el combo.');
+      return;
+    }
     const baseCents = Math.round(Number.parseFloat(newPricePesos) * 100);
     const platPesos = Number.parseFloat(newPlataformasPesos);
     const parsedCostPesos = Number.parseFloat(newCostPesos);
     const chosenRecipe = availableRecipes.find((r) => r.productId === selectedRecipeId);
-    const copiesRecipe = newCostMode === 'auto_recipe' && Boolean(chosenRecipe?.lines.length);
+    const copiesRecipe = !newIsCombo && newCostMode === 'auto_recipe' && Boolean(chosenRecipe?.lines.length);
     const costCents =
       newCostMode === 'auto_recipe'
         ? (chosenRecipe?.computedCostCents ?? null)
@@ -333,10 +343,12 @@ export default function ProductosCatalogoPage() {
         categoryId: newCategoryId,
         basePriceCents: baseCents,
         platformMarkupPercent: Number.parseFloat(newPlatformPercent) || 30,
-        costMode: newCostMode,
-        costCents,
+        subcategory: newSubcategory.trim() || null,
+        costMode: newIsCombo ? 'manual' : newCostMode,
+        costCents: newIsCombo ? null : costCents,
         branchChannelPrices,
         isCombo: newIsCombo,
+        comboLines: newIsCombo ? newComboLines : [],
         description: newDescription.trim(),
         ...salePayload(newSale),
         modifierGroups: chosenTemplates,
@@ -353,7 +365,7 @@ export default function ProductosCatalogoPage() {
             ...(chosenRecipe!.sheet ? { sheet: chosenRecipe!.sheet } : {}),
           });
         } else {
-          const stock = stockInput(newSale, null);
+          const stock = newIsCombo ? null : stockInput(newSale, null);
           if (stock) await apiClient.setProductStock(branchId, productId, stock);
         }
       } catch (err) {
@@ -368,6 +380,8 @@ export default function ProductosCatalogoPage() {
       setNewCostMode('manual');
       setNewCostPesos('');
       setNewIsCombo(false);
+      setNewComboLines([]);
+      setNewSubcategory('');
       setNewDescription('');
       setSelectedRecipeId('');
       setNewSale({ ...saleValuesOf(null), prepAreaId: prepAreas[0]?.id ?? '' });
@@ -802,7 +816,7 @@ export default function ProductosCatalogoPage() {
             products={filteredProducts}
             categoryName={(id) => categoryMap.get(id) ?? 'General'}
             priceOf={(p) => resolveProductBasePriceCents(p, branchId ?? undefined, channelPreview)}
-            costOf={(p) => productCostCents(p, availableRecipes)}
+            costOf={(p) => unitCostCents(p, products, availableRecipes)}
             onEdit={(p) => setEditingProductId(p.id)}
             onSheet={(p) => openSheet(p.id)}
             onFavorite={(p) => void handleToggleFavorite(p)}
@@ -816,6 +830,7 @@ export default function ProductosCatalogoPage() {
                 branchId ?? undefined,
                 channelPreview,
               );
+              const cost = unitCostCents(product, products, availableRecipes);
 
               return (
                 <article
@@ -831,6 +846,7 @@ export default function ProductosCatalogoPage() {
                           </span>
                           <span className="text-[11px] font-semibold text-[#48606A]">
                             {categoryMap.get(product.categoryId) ?? 'General'}
+                            {product.subcategory ? ` · ${product.subcategory}` : ''}
                           </span>
                           {product.isCombo && (
                             <span className="inline-flex items-center gap-0.5 rounded bg-[#F3EEFF] px-1.5 py-0.5 text-[10px] font-bold text-[#5B21B6]">
@@ -883,20 +899,14 @@ export default function ProductosCatalogoPage() {
 
                         {/* Costo y margen / Precio Plataformas */}
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                          {product.costMode === 'auto_recipe' ? (
-                            <span className="rounded-md bg-[#F0F7F7] px-2 py-0.5 font-semibold text-[#103D40]">
-                              Costo: Automático por ingredientes
-                            </span>
-                          ) : product.costCents !== null && product.costCents !== undefined ? (
-                            <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 font-semibold text-[#162A32] tabular-nums">
-                              Costo: {formatMxn(product.costCents)} · Margen{' '}
-                              {displayPrice > 0
-                                ? `${Math.round(((displayPrice - product.costCents) / displayPrice) * 100)}%`
-                                : '0%'}
-                            </span>
-                          ) : (
+                          {cost === null ? (
                             <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 text-[#48606A]">
                               Sin costo asignado
+                            </span>
+                          ) : (
+                            <span className="rounded-md bg-[#F6F7F9] px-2 py-0.5 font-semibold text-[#162A32] tabular-nums">
+                              Costo: {formatMxn(cost)} · Margen{' '}
+                              {Math.round(productMargin(displayPrice, cost)?.marginPercent ?? 0)}%
                             </span>
                           )}
 
@@ -1304,7 +1314,10 @@ export default function ProductosCatalogoPage() {
                   <label className="block text-xs font-bold">Categoría</label>
                   <select
                     value={newCategoryId}
-                    onChange={(e) => setNewCategoryId(e.target.value)}
+                    onChange={(e) => {
+                      setNewCategoryId(e.target.value);
+                      setNewSubcategory('');
+                    }}
                     className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] px-3 text-sm"
                   >
                     {categories.length === 0 ? (
@@ -1358,6 +1371,13 @@ export default function ProductosCatalogoPage() {
                   </div>
                 </div>
               </div>
+              <SubcategoryField
+                key={newCategoryId}
+                category={categories.find((c) => c.id === newCategoryId)}
+                products={products}
+                value={newSubcategory}
+                onChange={setNewSubcategory}
+              />
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-bold">
@@ -1418,6 +1438,27 @@ export default function ProductosCatalogoPage() {
                 </div>
               </div>
 
+              <label className="flex min-h-[44px] items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={newIsCombo}
+                  onChange={(e) => setNewIsCombo(e.target.checked)}
+                  className="h-4 w-4 accent-[#103D40]"
+                />
+                <span>Es un combo de varios productos</span>
+              </label>
+              {newIsCombo ? (
+                <ComboFields
+                  products={products}
+                  categories={categories}
+                  lines={newComboLines}
+                  onChange={setNewComboLines}
+                  costOf={(p) => unitCostCents(p, products, availableRecipes)}
+                  priceCents={Math.round((Number.parseFloat(newPricePesos) || 0) * 100)}
+                  platformCents={Math.round((Number.parseFloat(newPlataformasPesos) || 0) * 100)}
+                />
+              ) : (
+              <>
               {/* Costo del producto: Manual o Automático por ingredientes */}
               <div className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3">
                 <span className="block text-xs font-bold text-[#162A32]">
@@ -1556,6 +1597,8 @@ export default function ProductosCatalogoPage() {
                   );
                 })()}
               </div>
+              </>
+              )}
               {branchId && (
                 <fieldset className="rounded-xl border border-[#DFE5E8] p-3">
                   <legend className="px-1 text-sm font-bold">Venta</legend>
@@ -1581,6 +1624,7 @@ export default function ProductosCatalogoPage() {
                   className="mt-1 w-full rounded-xl border border-[#DFE5E8] p-3 text-sm"
                 />
               </div>
+              {!newIsCombo && (
               <fieldset className="rounded-xl border border-[#DFE5E8] p-3">
                 <legend className="px-1 text-sm font-bold">Control de stock</legend>
                 <StockFields
@@ -1590,6 +1634,7 @@ export default function ProductosCatalogoPage() {
                   recipe={newCostMode === 'auto_recipe' && Boolean(selectedRecipeId)}
                 />
               </fieldset>
+              )}
               {/* Seleccionar grupos de extras reutilizables ya capturados */}
               {modifierTemplates.length > 0 && (
                 <div className="rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-3">
@@ -1633,16 +1678,6 @@ export default function ProductosCatalogoPage() {
                   </div>
                 </div>
               )}
-
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={newIsCombo}
-                  onChange={(e) => setNewIsCombo(e.target.checked)}
-                  className="h-4 w-4 accent-[#103D40]"
-                />
-                <span>Es un combo</span>
-              </label>
               </div>
 
               <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-[#DFE5E8] bg-[#F6F7F9] px-6 py-3">
