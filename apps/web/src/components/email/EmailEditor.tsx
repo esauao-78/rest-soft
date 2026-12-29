@@ -9,9 +9,9 @@ import {
   type EmailSegment,
   type EmailState,
 } from '@mesa-norte/contracts';
-import { DateInputMx } from '@/components/common/DateInputMx';
 import { EmailContentFields, EmailPreview } from '@/components/email/EmailContentFields';
 import { BUTTON, Field, FormDialog, INPUT, Notice, Tabs } from '@/components/suite/kit';
+import { SendDialog } from '@/components/suite/SendDialog';
 import { suiteApi } from '@/lib/suite-api';
 
 const CARD = 'space-y-4 rounded-xl border border-[#DFE5E8] bg-white p-4';
@@ -198,14 +198,22 @@ export function EmailEditor({
       )}
       {sending !== null && (
         <SendDialog
-          reach={sending}
+          title={`Enviar a ${people(sending)}`}
+          note="Un correo enviado ya no se puede recuperar."
           today={state.today}
           onSend={async (scheduledFor) => {
             await suiteApi.launchEmailCampaign(branchId, id!, scheduledFor);
             onDone(scheduledFor ? 'El correo quedó programado.' : `El correo va en camino a ${people(sending)}.`);
           }}
           onClose={() => setSending(null)}
-        />
+        >
+          {sending === 0 && (
+            <Notice kind="warn">
+              Ningún cliente de este grupo acepta correos. El permiso se marca en su ficha, o lo dan
+              ellos mismos en tus formularios.
+            </Notice>
+          )}
+        </SendDialog>
       )}
     </div>
   );
@@ -225,76 +233,6 @@ function TestDialog({ onSend, onClose }: { onSend: (to: string) => Promise<void>
           className={INPUT}
         />
       </Field>
-    </FormDialog>
-  );
-}
-
-function SendDialog({
-  reach,
-  today,
-  onSend,
-  onClose,
-}: {
-  reach: number;
-  today: string;
-  onSend: (scheduledFor: string | null) => Promise<void>;
-  onClose: () => void;
-}) {
-  const [later, setLater] = useState(false);
-  const [date, setDate] = useState(today);
-  const [time, setTime] = useState('10:00');
-  return (
-    <FormDialog
-      title={`Enviar a ${people(reach)}`}
-      submitLabel={later ? 'Programar envío' : 'Enviar ahora'}
-      onSubmit={() => onSend(later ? `${date}T${time}` : null)}
-      onClose={onClose}
-    >
-      {reach === 0 && (
-        <Notice kind="warn">
-          Ningún cliente de este grupo acepta correos. El permiso se marca en su ficha, o lo dan ellos
-          mismos en tus formularios.
-        </Notice>
-      )}
-      <fieldset className="space-y-1">
-        <legend className="text-sm font-semibold">Cuándo</legend>
-        {(
-          [
-            [false, 'Ahora'],
-            [true, 'Otro día u hora'],
-          ] as const
-        ).map(([value, label]) => (
-          <label key={label} className="flex min-h-[44px] items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="cuando"
-              checked={later === value}
-              onChange={() => setLater(value)}
-              className="h-5 w-5 accent-[#103D40]"
-            />
-            {label}
-          </label>
-        ))}
-      </fieldset>
-      {later ? (
-        <div className="grid grid-cols-[1fr_130px] gap-3">
-          <div className="text-sm font-semibold">
-            Día
-            <DateInputMx title="Día del envío" value={date} onChange={setDate} className="mt-1 min-h-[44px]" />
-          </div>
-          <Field label="Hora">
-            <input
-              type="time"
-              required
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-              className={INPUT}
-            />
-          </Field>
-        </div>
-      ) : (
-        <p className="text-sm text-[#48606A]">Un correo enviado ya no se puede recuperar.</p>
-      )}
     </FormDialog>
   );
 }

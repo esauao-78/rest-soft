@@ -31,6 +31,7 @@ import {
 } from '@mesa-norte/contracts';
 import { testShortcutsAllowed } from '../common/runtime-env';
 import { decryptValue, encryptValue } from '../common/data-cipher';
+import { socialSecretNames } from '../crm/social.service';
 import { emailLinkSecretName, mailjetSecretName } from '../crm/mailjet';
 import { storeImageFiles } from '../store/store-images';
 import { deleteInvoicingOf, planStampsUsed } from '../invoicing/invoicing-state';
@@ -1742,6 +1743,11 @@ export class SaasBillingService {
       delete db.ingredientCategoriesByBranch?.[bId];
       delete db.promoPagesByBranch?.[bId];
       delete db.emailCampaignsByBranch?.[bId];
+      delete db.messageCampaignsByBranch?.[bId];
+      delete db.sharedLinksByBranch?.[bId];
+      delete db.socialConnectionByBranch?.[bId];
+      delete db.socialContactsByBranch?.[bId];
+      for (const name of socialSecretNames(bId)) delete db.encryptedProviderSecrets?.[name];
       delete db.flowsByBranch?.[bId];
       delete db.flowEnrollmentsByBranch?.[bId];
       delete db.formsByBranch?.[bId];

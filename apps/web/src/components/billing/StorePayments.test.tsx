@@ -123,7 +123,7 @@ it('la tienda abre Mercado Pago sin crear el pedido, y no lo ofrece si está apa
     .mockResolvedValue({ payment: { url: 'https://www.mercadopago.com.mx/x', token: 't' } });
   const leave = vi.spyOn(leavePage, 'leaveTo').mockReturnValue(new Promise(() => {}));
   const { unmount } = render(<TiendaPublicaPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '+ Agregar' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^\+ Agregar/ }));
   fireEvent.click(screen.getByLabelText('Mercado Pago (tarjeta o saldo)'));
   fireEvent.change(screen.getByPlaceholderText('Tu nombre *'), { target: { value: 'Camila' } });
   fireEvent.change(screen.getByPlaceholderText('Tu WhatsApp / teléfono *'), {
@@ -140,7 +140,7 @@ it('la tienda abre Mercado Pago sin crear el pedido, y no lo ofrece si está apa
     paymentMethods: { ...storefront.paymentMethods!, mercadoPagoEnabled: false },
   });
   render(<TiendaPublicaPage />);
-  await screen.findByRole('button', { name: '+ Agregar' });
+  await screen.findByRole('button', { name: /^\+ Agregar/ });
   expect(screen.queryByText(/Mercado Pago/)).toBeNull();
 });
 

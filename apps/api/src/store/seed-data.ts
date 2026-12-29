@@ -125,6 +125,10 @@ import type {
   OwnerAssistantRecord,
   AutomationRun,
   EmailCampaign,
+  MessageCampaign,
+  SharedLink,
+  SocialConnection,
+  SocialContact,
   EmailConnection,
   FlowEnrollment,
   FlowRecord,
@@ -260,6 +264,10 @@ export interface PersistedTenantDatabase {
   flowEnrollmentsByBranch?: Record<string, FlowEnrollment[]>;
   emailConnectionByOrg?: Record<string, EmailConnection>;
   emailCampaignsByBranch?: Record<string, EmailCampaign[]>;
+  messageCampaignsByBranch?: Record<string, MessageCampaign[]>;
+  sharedLinksByBranch?: Record<string, SharedLink[]>;
+  socialConnectionByBranch?: Record<string, SocialConnection>;
+  socialContactsByBranch?: Record<string, SocialContact[]>;
   formsByBranch?: Record<string, FormRecord[]>;
   formResponsesByBranch?: Record<string, FormResponse[]>;
   googleReviewByBranch?: Record<string, { organizationId: string; url: string }>;

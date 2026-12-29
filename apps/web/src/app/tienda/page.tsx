@@ -29,11 +29,12 @@ import {
   getStoredBranchId,
   getStoredToken,
 } from '@/lib/api-client';
+import { currentCampaign } from '@/lib/campaign-origin';
 import { leaveTo } from '@/lib/leave-page';
 import { readProfile, rememberOrder, saveProfile, visitingFromApp } from '@/lib/restia-app';
 import { STORE_TITLES, storeThemeStyle } from '@/lib/store-theme';
 import { StoreHero } from '@/components/store/StoreHero';
-import { hasExtras, StoreProductCard } from '@/components/store/StoreProductCard';
+import { needsChoice, StoreProductCard } from '@/components/store/StoreProductCard';
 import { OrderProgress, useTracking } from '@/components/orders/OrderProgress';
 import { StorePaymentReturn } from '@/components/store/StorePaymentReturn';
 import {
@@ -214,7 +215,7 @@ export default function TiendaPublicaPage() {
   };
 
   const handleAddProductClick = (p: CatalogProduct) => {
-    if (hasExtras(p)) {
+    if (needsChoice(p)) {
       setExtrasModalProduct(p);
       return;
     }
@@ -352,6 +353,7 @@ export default function TiendaPublicaPage() {
         customerName: customerName.trim() || (tableNumber ? `Mesa #${tableNumber}` : ''),
         customerPhone: customerPhone.trim(),
         loyaltyCardCode: loyaltyCardCode.trim() || undefined,
+        campaign: currentCampaign(),
         items: cartItems,
       };
       if (fromApp) {
@@ -542,6 +544,7 @@ export default function TiendaPublicaPage() {
                         .filter((l) => l.productId === p.id)
                         .reduce((s, l) => s + l.quantity, 0)}
                       onAdd={() => handleAddProductClick(p)}
+                      onExtras={() => setExtrasModalProduct(p)}
                     />
                   ))}
                 </div>

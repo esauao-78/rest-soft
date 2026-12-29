@@ -396,6 +396,8 @@ interface StorefrontCheckoutPayload {
   customerName: string;
   customerPhone: string;
   loyaltyCardCode?: string;
+  /** Enlace de campaña con el que llegó */
+  campaign?: string;
   scheduledFor?: string | null;
   items: Array<{
     productId: string;
@@ -1770,6 +1772,8 @@ export const apiClient = {
       customerPhone?: string;
       notes?: string;
       allowWaitlist?: boolean;
+      /** Enlace de campaña con el que llegó */
+      campaign?: string;
     },
   ) {
     return apiFetch<{ requestId: string; reservation: ReservationRecord }>(

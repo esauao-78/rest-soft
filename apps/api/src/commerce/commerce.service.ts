@@ -25,6 +25,7 @@ import {
   type TableQrSession,
 } from '@mesa-norte/contracts';
 import { parseBirthday } from '../cash/coupons';
+import { campaignOf } from '../crm/campaign-links';
 import { localDate } from '../finance/bank-ledger';
 import { applyDeliveryInput, ensureTrackingToken } from '../delivery/order-delivery';
 import { OrdersService } from '../orders/orders.service';
@@ -56,6 +57,8 @@ export interface StorefrontCheckoutInput extends StorefrontQuoteInput {
   notes?: string;
   paymentMethod?: StorefrontPaymentMethod;
   scheduledFor?: string | null;
+  /** Código del enlace de campaña con el que llegó */
+  campaign?: string;
 }
 
 /** «Precio Plataformas» es para apps externas: la tienda propia cobra el precio normal que muestra */
@@ -496,6 +499,7 @@ export class CommerceService {
     );
     // El cliente aceptó un total con envío: la cuenta debe cobrar lo mismo
     created.order.deliveryFeeCents ??= quote.deliveryFeeCents;
+    created.order.campaign ??= campaignOf(db, config.branchId, input.campaign);
     const existingToken = ensureTrackingToken(db, created.order, prepaid?.trackingToken);
     this.store.persistAndAudit();
 

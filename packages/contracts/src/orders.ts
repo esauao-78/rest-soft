@@ -198,6 +198,8 @@ export interface PersistedOrder {
   /** Motivo del descuento elegido al cobrar */
   discountReason?: string | null;
   coupon?: OrderCoupon | null;
+  /** Código del enlace de campaña con el que llegó el cliente */
+  campaign?: string;
   /** Costo de envío de la tienda en línea; no recibe descuentos */
   deliveryFeeCents?: number;
   /** Solo domicilio; los pedidos antiguos no lo tienen */

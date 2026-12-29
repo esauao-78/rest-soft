@@ -26,6 +26,7 @@ import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { AiWhatsappService } from './ai-whatsapp.service';
 import { AutomationsService } from '../crm/automations.service';
+import { MessageCampaignsService } from '../crm/message-campaigns.service';
 import { ReservationChatService } from '../crm/reservation-chat.service';
 import { OwnerAssistantService } from './owner-assistant.service';
 
@@ -150,6 +151,7 @@ export class WhatsappInboxService {
     @Inject(OwnerAssistantService) private readonly owner: OwnerAssistantService,
     @Inject(AutomationsService) private readonly automations: AutomationsService,
     @Inject(ReservationChatService) private readonly reservations: ReservationChatService,
+    @Inject(MessageCampaignsService) private readonly campaigns: MessageCampaignsService,
   ) {}
 
   // ---------- Claves ----------
@@ -298,10 +300,11 @@ export class WhatsappInboxService {
     );
   }
 
-  /** Meta acepta el envío y puede avisar después que no se entregó */
+  /** Meta acepta el envío y avisa después si se entregó, se leyó o falló */
   private applyStatus(cfg: WhatsAppBotConfig, status: Json): void {
-    if (status.status !== 'failed') return;
     const id = str(status.id);
+    this.campaigns.status(cfg.organizationId, cfg.branchId, id, str(status.status));
+    if (status.status !== 'failed') return;
     const conversations =
       this.store.getRawDatabase().whatsappConversationsByBranch[cfg.branchId] ?? [];
     for (const conv of conversations) {

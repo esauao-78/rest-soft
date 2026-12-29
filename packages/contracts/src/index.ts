@@ -385,3 +385,4 @@ export * from './forms';
 export * from './promo-pages';
 export * from './email-campaigns';
 export * from './flows';
+export * from './campaigns';

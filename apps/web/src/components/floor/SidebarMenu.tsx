@@ -73,6 +73,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
       { href: '/operacion/clientes', label: 'Clientes', views: ['clientes'] },
       { href: '/operacion/formularios', label: 'Formularios y encuestas', views: ['clientes'] },
       { href: '/operacion/promociones-web', label: 'Páginas de promociones', views: ['clientes'] },
+      { href: '/operacion/campanas', label: 'Campañas y ventas', views: ['clientes'] },
       { href: '/operacion/correos', label: 'Correos masivos', views: ['clientes'] },
       { href: '/operacion/escanear-qr', label: 'Escáner QR Club', views: ['clientes'] },
       { href: '/operacion/qr-mesas', label: 'QR de mesas', views: ['clientes', 'tienda'] },

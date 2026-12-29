@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Check, Minus, Plus, X } from 'lucide-react';
 import {
   formatMxn,
+  requiredChoices,
   type CatalogProduct,
 } from '@mesa-norte/contracts';
 
@@ -83,7 +84,7 @@ export function ProductExtrasModal({
   const handleConfirm = () => {
     for (const grp of product.modifierGroups) {
       const picked = selectedByGroup[grp.id] ?? [];
-      const minNeeded = grp.required ? Math.max(1, grp.minSelect || 1) : 0;
+      const minNeeded = requiredChoices(grp);
       if (picked.length < minNeeded) {
         setValidationError(
           `Selecciona al menos ${minNeeded} opción(es) en «${grp.name}».`,
@@ -183,7 +184,7 @@ export function ProductExtrasModal({
                     {grp.name}
                   </span>
                   <span className="rounded bg-[#F6F7F9] px-2 py-0.5 text-[10px] font-bold text-[#48606A]">
-                    {grp.required ? 'Obligatorio' : 'Opcional'} · Máx. {grp.maxSelect || 1}
+                    {requiredChoices(grp) > 0 ? 'Obligatorio' : 'Opcional'} · Máx. {grp.maxSelect || 1}
                   </span>
                 </div>
                 <div className="space-y-1.5">

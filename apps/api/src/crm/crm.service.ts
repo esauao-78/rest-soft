@@ -27,6 +27,7 @@ import { localDate } from '../finance/bank-ledger';
 import { OrdersService } from '../orders/orders.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { parseBirthday } from '../cash/coupons';
+import { campaignOf } from './campaign-links';
 import { phoneKey } from './customer-insights.service';
 
 export interface UpsertCustomerInput {
@@ -69,6 +70,8 @@ export interface CreateReservationInput {
   notes?: string;
   allowWaitlist?: boolean;
   source?: 'manual' | 'portal_web';
+  /** Código del enlace de campaña con el que llegó */
+  campaign?: string;
 }
 
 const cleanTags = (tags: unknown): string[] =>
@@ -713,6 +716,7 @@ export class CrmService {
       reminderSent: false,
       linkedOrderId: null,
       source: input.source ?? 'manual',
+      campaign: campaignOf(db, branchId, input.campaign),
       createdAt: now,
       updatedAt: now,
     };

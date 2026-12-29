@@ -17,7 +17,11 @@ export const metaGraphVersion = () => process.env.META_GRAPH_VERSION?.trim() || 
 export const metaGraphUrl = (path: string) =>
   `https://graph.facebook.com/${metaGraphVersion()}/${path}`;
 
-type SendResult = Omit<WhatsappDelivery, 'at'> & { messageId?: string };
+type SendResult = Omit<WhatsappDelivery, 'at'> & {
+  messageId?: string;
+  /** No contestó: puede que sí haya llegado */
+  unsure?: boolean;
+};
 
 /** Teléfono con lada de país y sin signos; un número de 10 dígitos se toma como de México */
 export function whatsappNumber(phone: string): string | null {
@@ -51,7 +55,7 @@ export class WhatsappSenderService {
         : await this.postMeta(cfg, address, { type: 'text', text: { body: text } });
     } catch (error) {
       this.logger.warn(`Mensaje de WhatsApp sin enviar: ${(error as Error).name}`);
-      return { status: 'fallido', detail: 'WhatsApp no respondió.' };
+      return { status: 'fallido', detail: 'WhatsApp no respondió.', unsure: true };
     }
   }
 
@@ -66,7 +70,7 @@ export class WhatsappSenderService {
       return await this.postMeta(cfg, address, this.templateMessage(template, values));
     } catch (error) {
       this.logger.warn(`Plantilla de WhatsApp sin enviar: ${(error as Error).name}`);
-      return { status: 'fallido', detail: 'WhatsApp no respondió.' };
+      return { status: 'fallido', detail: 'WhatsApp no respondió.', unsure: true };
     }
   }
 

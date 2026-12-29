@@ -35,6 +35,7 @@ import { apiClient, getStoredBranchId, getStoredToken } from '@/lib/api-client';
 import { BirthdayField } from '@/components/crm/BirthdayField';
 import { describeCoupon, describeCouponRules } from '@/lib/coupons';
 import { PwaInstallShareBar } from '@/components/club/PwaInstallShareBar';
+import { hasExtras, needsChoice } from '@/components/store/StoreProductCard';
 import {
   ProductExtrasModal,
   type ProductSelectionResult,
@@ -278,10 +279,7 @@ export default function MiClubAppPage() {
   };
 
   const handleAddClubProduct = (p: CatalogProduct) => {
-    const hasExtras =
-      p.variants.length > 0 ||
-      p.modifierGroups.some((g) => g.options.some((o) => o.available !== false));
-    if (hasExtras) {
+    if (needsChoice(p)) {
       setExtrasModalProduct(p);
       return;
     }
@@ -783,9 +781,6 @@ export default function MiClubAppPage() {
                   const qty = cartLines
                     .filter((l) => l.productId === p.id)
                     .reduce((s, l) => s + l.quantity, 0);
-                  const hasExtras =
-                    p.variants.length > 0 ||
-                    p.modifierGroups.some((g) => g.options.some((o) => o.available !== false));
                   return (
                     <div
                       key={p.id}
@@ -819,22 +814,33 @@ export default function MiClubAppPage() {
                             {p.description}
                           </p>
                         </div>
-                        <div className="mt-2 flex items-center justify-between">
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
                           <span className="font-mono text-sm font-extrabold text-[#103D40]">
                             {formatMxn(p.basePriceCents)}
                           </span>
-                          <div className="flex items-center gap-1">
+                          <div className="ml-auto flex items-center gap-1">
                             {qty > 0 && (
                               <span className="rounded bg-[#EBF4F4] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#103D40]">
                                 {qty}
                               </span>
                             )}
+                            {hasExtras(p) && !needsChoice(p) && (
+                              <button
+                                type="button"
+                                onClick={() => setExtrasModalProduct(p)}
+                                aria-label={`Elegir extras de ${p.name}`}
+                                className="h-10 rounded-lg border border-[#C3CDD2] bg-white px-2.5 text-[11px] font-bold text-[#103D40]"
+                              >
+                                Extras
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleAddClubProduct(p)}
-                              className="h-7 rounded-lg bg-[#103D40] px-2.5 text-[11px] font-bold text-white"
+                              aria-label={`+ Agregar ${p.name}`}
+                              className="h-10 rounded-lg bg-[#103D40] px-2.5 text-[11px] font-bold text-white"
                             >
-                              {hasExtras ? '+ Extras' : '+ Agregar'}
+                              + Agregar
                             </button>
                           </div>
                         </div>

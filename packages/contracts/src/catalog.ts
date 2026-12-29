@@ -53,6 +53,11 @@ export interface ModifierGroup {
   options: ModifierOption[];
 }
 
+/** Cuántas opciones hay que elegir por fuerza en un grupo */
+export function requiredChoices(group: Pick<ModifierGroup, 'required' | 'minSelect'>): number {
+  return group.required ? Math.max(1, group.minSelect) : group.minSelect;
+}
+
 export interface BranchChannelPrice {
   branchId: string;
   channel: SalesChannel;
@@ -214,7 +219,7 @@ export function getProductPriceRangeCents(
   let maxCents = baseCents + Math.max(...deltas);
   for (const group of product.modifierGroups ?? []) {
     const prices = group.options.map((o) => o.priceCents).sort((a, b) => a - b);
-    const minRequired = group.required ? Math.max(1, group.minSelect) : group.minSelect;
+    const minRequired = requiredChoices(group);
     minCents += prices.slice(0, minRequired).reduce((sum, c) => sum + c, 0);
     maxCents += prices
       .slice(-Math.max(1, group.maxSelect))
@@ -254,7 +259,7 @@ export function evaluateProductSelection(
   const selectedSet = new Set(params.selectedOptionIds);
   for (const group of product.modifierGroups) {
     const chosen = group.options.filter((opt) => selectedSet.has(opt.id));
-    const minRequired = group.required ? Math.max(1, group.minSelect) : group.minSelect;
+    const minRequired = requiredChoices(group);
 
     if (chosen.length < minRequired) {
       return {

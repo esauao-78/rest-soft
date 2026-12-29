@@ -1,3 +1,4 @@
+import type { CampaignLink } from './campaigns';
 import type { CustomerSegment } from './marketing';
 import { storeTheme, type StoreDesign, type StoreImage } from './store-design';
 
@@ -110,6 +111,8 @@ export interface EmailRecipient {
   email: string;
   status: EmailRecipientStatus;
   detail: string;
+  /** Cuándo se envió */
+  at?: string;
   opened?: boolean;
   clicked?: boolean;
   bounced?: boolean;
@@ -145,6 +148,8 @@ export interface EmailCampaign {
   startedAt: string | null;
   finishedAt: string | null;
   recipients: EmailRecipient[];
+  /** Mide las visitas y ventas del botón, si abre una página propia */
+  link?: CampaignLink | null;
   /** Cifras finales, cuando ya se borró la lista de quién lo recibió */
   closedStats?: EmailStats;
 }

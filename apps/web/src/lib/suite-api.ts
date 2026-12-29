@@ -11,7 +11,19 @@ import type {
   DataResetKind,
   DataResetState,
   DiscountReasonRecord,
+  CampaignReach,
+  CampaignRecipient,
+  CampaignReport,
+  CampaignsState,
   EmailCampaignSummary,
+  MessageCampaignSummary,
+  PublicCampaignLink,
+  ReportDays,
+  SaveMessageCampaignInput,
+  SaveSharedLinkInput,
+  SaveSocialInput,
+  SharedLink,
+  SocialState,
   EmailContent,
   EmailRecipient,
   EmailSender,
@@ -374,6 +386,50 @@ export const suiteApi = {
       null,
     ),
   // Correos masivos
+  // ---------- Campañas ----------
+  campaigns: (branchId: string) => apiFetch<CampaignsState>(path(branchId, '/campaigns')),
+  saveCampaign: (branchId: string, campaignId: string | null, body: SaveMessageCampaignInput) =>
+    send<{ campaign: MessageCampaignSummary; reach: CampaignReach }>(
+      campaignId ? 'PATCH' : 'POST',
+      branchId,
+      campaignId ? `/campaigns/${id(campaignId)}` : '/campaigns',
+      body,
+    ),
+  deleteCampaign: (branchId: string, campaignId: string) =>
+    send('DELETE', branchId, `/campaigns/${id(campaignId)}`),
+  launchCampaign: (branchId: string, campaignId: string, scheduledFor: string | null) =>
+    send('POST', branchId, `/campaigns/${id(campaignId)}/launch`, { scheduledFor }),
+  testCampaign: (branchId: string, campaignId: string, phone: string) =>
+    send('POST', branchId, `/campaigns/${id(campaignId)}/test`, { phone }),
+  changeCampaign: (
+    branchId: string,
+    campaignId: string,
+    action: 'cancelar' | 'detener' | 'continuar',
+  ) => send('POST', branchId, `/campaigns/${id(campaignId)}/status`, { action }),
+  campaignRecipients: (branchId: string, campaignId: string) =>
+    apiFetch<{ recipients: CampaignRecipient[] }>(
+      path(branchId, `/campaigns/${id(campaignId)}/recipients`),
+    ),
+  campaignReport: (branchId: string, days: ReportDays) =>
+    apiFetch<CampaignReport>(path(branchId, `/campaigns/report?days=${days}`)),
+  saveCampaignLink: (branchId: string, linkId: string | null, body: SaveSharedLinkInput) =>
+    send<{ link: SharedLink }>(
+      linkId ? 'PATCH' : 'POST',
+      branchId,
+      linkId ? `/campaigns/links/${id(linkId)}` : '/campaigns/links',
+      body,
+    ),
+  deleteCampaignLink: (branchId: string, linkId: string) =>
+    send('DELETE', branchId, `/campaigns/links/${id(linkId)}`),
+  social: (branchId: string) => apiFetch<SocialState>(path(branchId, '/campaigns/social')),
+  connectSocial: (branchId: string, body: SaveSocialInput) =>
+    send<SocialState>('PUT', branchId, '/campaigns/social', body),
+  disconnectSocial: (branchId: string) =>
+    send<SocialState>('DELETE', branchId, '/campaigns/social'),
+  publicCampaignLink: (code: string, signal?: AbortSignal) =>
+    apiFetch<PublicCampaignLink>(`/public/campaign-links/${id(code)}`, { signal }, null),
+  countCampaignLink: (code: string) =>
+    apiFetch(`/public/campaign-links/${id(code)}/visit`, { method: 'POST' }, null),
   email: (branchId: string) => apiFetch<EmailState>(path(branchId, '/email')),
   emailSenders: (branchId: string, body: SaveEmailConnectionInput) =>
     send<{ senders: EmailSender[] }>('POST', branchId, '/email/connection/senders', body),

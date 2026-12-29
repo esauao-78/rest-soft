@@ -41,6 +41,7 @@ import {
 } from '../notifications/whatsapp-sender.service';
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { campaignSends } from './campaign-links';
 import { CustomerInsightsService, phoneKey } from './customer-insights.service';
 import { googleReviewUrl } from './google-review';
 import { TasksService } from './tasks.service';
@@ -65,7 +66,7 @@ const MAX_RATING_TASKS_PER_DAY = 20;
 /** Si la noche o los límites lo retrasan, todavía se le pide al día siguiente */
 const REVIEW_WINDOW_MS = 2 * DAY;
 const SHOWN_RUNS = 200;
-const OPT_OUT_LINE = 'Responde BAJA para no recibir promociones.';
+export const OPT_OUT_LINE = 'Responde BAJA para no recibir promociones.';
 export const REPLY_OPTIONS = 'Responde:\n1 para confirmar\n2 para cambiarla\n3 para cancelarla';
 
 const RECIPES = new Map(AUTOMATION_RECIPES.map((r) => [r.key, r]));
@@ -358,7 +359,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Se puede escribir texto libre: con QR siempre, con Meta solo si escribió hace menos de 24 h */
-  private windowOpen(cfg: WhatsAppBotConfig, phone: string): boolean {
+  windowOpen(cfg: WhatsAppBotConfig, phone: string): boolean {
     if (cfg.whatsappProvider === 'evolution_api') return true;
     const last = this.conversation(cfg, phone)
       ?.messages.filter((m) => m.direction === 'inbound')
@@ -480,6 +481,20 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  /** Teléfonos que recibieron una promoción hace poco, de un flujo, una receta o una campaña */
+  resting(organizationId: string, restDays: number, now: number, exceptPrefix = '\0'): Set<string> {
+    return new Set(
+      [
+        ...this.runs(organizationId).filter(
+          (r) => isPromo(r) && r.status !== 'omitido' && !r.key.startsWith(exceptPrefix),
+        ),
+        ...campaignSends(this.store.getRawDatabase(), organizationId),
+      ]
+        .filter((r) => now - Date.parse(r.at) < restDays * DAY)
+        .map((r) => phoneKey(r.phone)),
+    );
+  }
+
   private promosOn(organizationId: string, branch: BranchSummary, date: string): number {
     return this.runs(organizationId).filter(
       (r) =>
@@ -536,16 +551,8 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
         return 'Se llegó al límite de promociones de hoy.';
       }
       const phone = phoneKey(c.phone);
-      const recent = this.runs(organizationId).some(
-        (r) =>
-          isPromo(r) &&
-          r.status !== 'omitido' &&
-          // Los pasos del mismo recorrido llevan su propio ritmo
-          !r.key.startsWith(prefix) &&
-          phoneKey(r.phone) === phone &&
-          now.getTime() - Date.parse(r.at) < limits.restDays * DAY,
-      );
-      if (recent) return 'Recibió otra promoción hace poco y está en sus días de descanso.';
+      // Los pasos del mismo recorrido llevan su propio ritmo
+      if (this.resting(organizationId, limits.restDays, now.getTime(), prefix).has(phone)) return 'Recibió otra promoción hace poco y está en sus días de descanso.';
     }
     await this.send(
       cfg,
@@ -930,11 +937,7 @@ export class AutomationsService implements OnModuleInit, OnModuleDestroy {
       limits.promosPerDay - this.promosOn(organizationId, branch, today),
     );
     if (left <= 0) return;
-    const rested = new Set(
-      promos
-        .filter((r) => r.status !== 'omitido' && now.getTime() - Date.parse(r.at) < limits.restDays * DAY)
-        .map((r) => phoneKey(r.phone)),
-    );
+    const rested = this.resting(organizationId, limits.restDays, now.getTime());
     // Un reintento sí puede repetir al cliente cuyo envío falló
     const retry = new Set(promos.filter((r) => r.status === 'fallido').map((r) => r.key));
     const db = this.store.getRawDatabase();

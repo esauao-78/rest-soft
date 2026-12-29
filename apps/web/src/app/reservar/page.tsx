@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarClock, CheckCircle2, AlertCircle, UtensilsCrossed } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
+import { currentCampaign } from '@/lib/campaign-origin';
 import { dayLabel, todayIso } from '@/lib/suite';
 
 export default function PortalReservarPublicoPage() {
@@ -57,6 +58,7 @@ export default function PortalReservarPublicoPage() {
         customerPhone: customerPhone.trim(),
         notes: notes.trim(),
         allowWaitlist,
+        campaign: currentCampaign(),
       });
       setConfirmation(
         `${

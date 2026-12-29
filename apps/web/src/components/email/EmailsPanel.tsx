@@ -385,7 +385,7 @@ function CampaignResult({
         columns={COLUMNS}
         rowKey={(r) => r.customerId || r.email}
         loading={loading}
-        empty="La lista de quién lo recibió se borra a los 90 días. Las cifras se conservan."
+        empty="La lista de quién lo recibió se borra a los 100 días. Las cifras se conservan."
       />
     </div>
   );

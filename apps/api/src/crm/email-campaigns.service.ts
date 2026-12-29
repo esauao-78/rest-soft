@@ -13,7 +13,6 @@ import {
   EMAIL_LIMITS as LIMITS,
   EMAIL_SEGMENT_LABELS,
   emailStats,
-  inSegment,
   isEmailAddress,
   type CustomerRecord,
   type EmailAudience,
@@ -30,7 +29,8 @@ import { localClock } from '../common/local-clock';
 import { RateLimit } from '../common/rate-limit';
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
-import { CustomerInsightsService } from './customer-insights.service';
+import { linkTo, publicPages } from './campaign-links';
+import { CustomerInsightsService, hasTag, tagCounts } from './customer-insights.service';
 import { EmailService, type Actor, type Origins } from './email.service';
 
 const MINUTE = 60_000;
@@ -39,7 +39,7 @@ const BATCH = 50;
 /** Salen de a poco: un envío de golpe se parece al correo no deseado */
 const BATCHES_PER_SWEEP = 6;
 /** La lista de quién lo recibió se borra después; quedan las cifras */
-const KEPT_MS = 90 * 86_400_000;
+const KEPT_MS = 100 * 86_400_000;
 const FLUSH_MS = 30_000;
 const MAX_TESTS_PER_HOUR = 10;
 const MAYBE = 'Mailjet no confirmó el envío. Puede que sí haya llegado, por eso no se repite.';
@@ -134,21 +134,14 @@ export class EmailCampaignsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private selector(organizationId: string, branchId: string) {
-    const db = this.store.getRawDatabase();
-    const branchIds = db.branches.filter((b) => b.organizationId === organizationId).map((b) => b.id);
-    const insights = this.insights.insights(organizationId, branchIds);
-    const { date } = this.clock(organizationId, branchId);
-    return (c: CustomerRecord, segment: EmailSegment) =>
-      segment === 'todos' || inSegment(c, insights[c.id], segment, date);
+    return this.insights.matcher(organizationId, this.clock(organizationId, branchId).date);
   }
 
   private chosen(campaign: EmailCampaign): CustomerRecord[] {
     const { segment, tag } = campaign.audience;
     const matches = this.selector(campaign.organizationId, campaign.branchId);
-    const wanted = tag.toLowerCase();
     return this.reachable(campaign.organizationId).filter(
-      (c) =>
-        matches(c, segment) && (!wanted || (c.tags ?? []).some((t) => t.toLowerCase() === wanted)),
+      (c) => matches(c, segment) && hasTag(c, tag),
     );
   }
 
@@ -163,12 +156,6 @@ export class EmailCampaignsService implements OnModuleInit, OnModuleDestroy {
     const connection = this.email.connection(organizationId);
     const reachable = this.reachable(organizationId);
     const matches = this.selector(organizationId, branchId);
-    const tags = new Map<string, { tag: string; count: number }>();
-    for (const tag of reachable.flatMap((c) => c.tags ?? [])) {
-      const entry = tags.get(tag.toLowerCase()) ?? { tag, count: 0 };
-      entry.count += 1;
-      tags.set(tag.toLowerCase(), entry);
-    }
     const store = db.storefrontByBranch[branchId];
     const { date, time } = this.clock(organizationId, branchId);
     return {
@@ -195,20 +182,11 @@ export class EmailCampaignsService implements OnModuleInit, OnModuleDestroy {
           reachable.filter((c) => matches(c, segment)).length,
         ]),
       ) as EmailState['reach'],
-      tags: [...tags.values()].sort((a, b) => a.tag.localeCompare(b.tag)),
+      tags: tagCounts(reachable),
       photos: (db.storeDesignByBranch?.[branchId]?.images ?? []).filter((i) => i.kind === 'foto'),
       design: store?.design ?? null,
       hasStore: Boolean(store),
-      pages: [
-        ...(store ? [{ title: 'Tienda en línea', path: `/tienda?slug=${encodeURIComponent(store.slug)}` }] : []),
-        { title: 'Reservar mesa', path: `/reservar?sucursal=${encodeURIComponent(branchId)}` },
-        ...(db.promoPagesByBranch?.[branchId] ?? [])
-          .filter((p) => p.organizationId === organizationId && p.published)
-          .map((p) => ({ title: `Página: ${p.title}`, path: `/p/${p.slug}` })),
-        ...(db.formsByBranch?.[branchId] ?? [])
-          .filter((f) => f.organizationId === organizationId && f.active)
-          .map((f) => ({ title: `Formulario: ${f.title}`, path: `/f/${f.slug}` })),
-      ],
+      pages: publicPages(db, organizationId, branchId),
     };
   }
 
@@ -347,6 +325,12 @@ export class EmailCampaignsService implements OnModuleInit, OnModuleDestroy {
       status: 'pendiente',
       detail: '',
     }));
+    const db = this.store.getRawDatabase();
+    const origin = this.email.connection(campaign.organizationId)?.webOrigin ?? '';
+    const page = publicPages(db, campaign.organizationId, campaign.branchId).find(
+      (p) => `${origin}${p.path}` === campaign.content.buttonUrl,
+    );
+    campaign.link = linkTo(db, campaign.link, page?.path ?? '');
     Object.assign(campaign, {
       status: 'enviando',
       scheduledFor: null,
@@ -492,7 +476,7 @@ export class EmailCampaignsService implements OnModuleInit, OnModuleDestroy {
         const result = await this.email.send(
           organizationId,
           branchId,
-          campaign.content,
+          this.withLink(campaign),
           batch.map((r) => ({ ...r, customId: `c|${campaign.id}|${r.customerId}` })),
         );
         if (!result.ok) {
@@ -513,6 +497,7 @@ export class EmailCampaignsService implements OnModuleInit, OnModuleDestroy {
         batch.forEach((r, i) => {
           const outcome = result.outcomes[i]!;
           r.status = outcome.kind === 'enviado' ? 'enviado' : 'fallido';
+          r.at = new Date().toISOString();
           r.detail = outcome.kind === 'enviado' ? '' : outcome.kind === 'dudoso' ? MAYBE : outcome.detail;
         });
         const unsure = result.outcomes.every((o) => o.kind === 'dudoso');
@@ -524,6 +509,14 @@ export class EmailCampaignsService implements OnModuleInit, OnModuleDestroy {
       }
       this.store.persistAndAudit();
     }
+  }
+
+  /** El botón pasa por el enlace de la campaña para saber qué vendió */
+  private withLink(campaign: EmailCampaign): EmailCampaign['content'] {
+    const origin = this.email.connection(campaign.organizationId)?.webOrigin;
+    return campaign.link && campaign.content.buttonText && origin
+      ? { ...campaign.content, buttonUrl: `${origin}/l/${campaign.link.code}` }
+      : campaign.content;
   }
 
   private forget(campaign: EmailCampaign, now: number): void {

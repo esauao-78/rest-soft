@@ -65,6 +65,10 @@ import { PrintingService } from './printing/printing.service';
 import { EmailController, PublicEmailController } from './controllers/email.controller';
 import { EmailCampaignsService } from './crm/email-campaigns.service';
 import { EmailService } from './crm/email.service';
+import { CampaignsController, PublicCampaignsController } from './controllers/campaigns.controller';
+import { CampaignResultsService } from './crm/campaign-results.service';
+import { MessageCampaignsService } from './crm/message-campaigns.service';
+import { SocialService } from './crm/social.service';
 import { FlowsService } from './crm/flows.service';
 import { FlowsController } from './controllers/flows.controller';
 import { MercadoPagoBillingService } from './saas/mercadopago-billing.service';
@@ -74,7 +78,7 @@ import { TenantStoreService } from './store/tenant-store.service';
 import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
-  controllers: [FinanceController, InvoicingController, MarketingController, FormsController, PublicFormsController, PromoPagesController, PublicPromoPagesController, EmailController, PublicEmailController, FlowsController, OperationsController, ApiController],
+  controllers: [FinanceController, InvoicingController, MarketingController, FormsController, PublicFormsController, PromoPagesController, PublicPromoPagesController, EmailController, PublicEmailController, CampaignsController, PublicCampaignsController, FlowsController, OperationsController, ApiController],
   providers: [
     { provide: APP_GUARD, useClass: SubscriptionGuard },
     TenantStoreService,
@@ -101,6 +105,9 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     PromoPagesService,
     EmailService,
     EmailCampaignsService,
+    SocialService,
+    MessageCampaignsService,
+    CampaignResultsService,
     FlowsService,
     ReservationChatService,
     WhatsappSenderService,

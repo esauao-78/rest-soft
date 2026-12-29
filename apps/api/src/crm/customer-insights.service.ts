@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   EMPTY_INSIGHT,
   formatMxn,
+  inSegment,
   ORDER_CHANNEL_LABELS,
   RESERVATION_STATUS_LABELS,
   TASK_STATUS_LABELS,
@@ -9,6 +10,7 @@ import {
   type CustomerProfile,
   type CustomerRecord,
   type CustomerTimelineEntry,
+  type EmailSegment,
   type PersistedOrder,
 } from '@mesa-norte/contracts';
 import { TenantStoreService } from '../store/tenant-store.service';
@@ -21,6 +23,20 @@ export const phoneKey = (phone: string | undefined): string => {
   const digits = (phone ?? '').replace(/\D/g, '').slice(-10);
   return digits.length === 10 ? digits : '';
 };
+
+/** Etiquetas de esos clientes y cuántos tiene cada una */
+export function tagCounts(customers: readonly CustomerRecord[]): Array<{ tag: string; count: number }> {
+  const tags = new Map<string, { tag: string; count: number }>();
+  for (const tag of customers.flatMap((c) => c.tags ?? [])) {
+    const entry = tags.get(tag.toLowerCase()) ?? { tag, count: 0 };
+    entry.count += 1;
+    tags.set(tag.toLowerCase(), entry);
+  }
+  return [...tags.values()].sort((a, b) => a.tag.localeCompare(b.tag));
+}
+
+export const hasTag = (customer: CustomerRecord, tag: string): boolean =>
+  !tag || (customer.tags ?? []).some((t) => t.toLowerCase() === tag.toLowerCase());
 
 /** Historial del cliente, calculado de sus pedidos, puntos, reservas, mensajes y tareas */
 @Injectable()
@@ -89,6 +105,17 @@ export class CustomerInsightsService {
     return result;
   }
 
+  /** Dice si un cliente es de un grupo de los que se eligen al enviar una campaña */
+  matcher(organizationId: string, today: string) {
+    const branchIds = this.store
+      .getRawDatabase()
+      .branches.filter((b) => b.organizationId === organizationId)
+      .map((b) => b.id);
+    const insights = this.insights(organizationId, branchIds);
+    return (c: CustomerRecord, segment: EmailSegment) =>
+      segment === 'todos' || inSegment(c, insights[c.id], segment, today);
+  }
+
   /** Cuentas ya pagadas de una sucursal desde cierto momento, de la más antigua a la más nueva */
   purchasesSince(organizationId: string, branchId: string, since: string) {
     const db = this.store.getRawDatabase();
@@ -105,7 +132,7 @@ export class CustomerInsightsService {
     if (recent.length === 0) return [];
     const find = this.finder(this.customers(organizationId));
     return recent
-      .map((o) => ({ orderId: o.id, customer: find(o), ...totals.get(o.id)! }))
+      .map((o) => ({ orderId: o.id, order: o, customer: find(o), ...totals.get(o.id)! }))
       .sort((a, b) => a.at.localeCompare(b.at));
   }
 

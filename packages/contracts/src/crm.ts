@@ -128,6 +128,8 @@ export interface ReservationRecord {
   scheduledAt?: string;
   linkedOrderId: string | null;
   source: 'manual' | 'portal_web';
+  /** Código del enlace de campaña con el que llegó el cliente */
+  campaign?: string;
   /** Confirmación automática por WhatsApp */
   whatsapp?: WhatsappDelivery;
   createdAt: string;
