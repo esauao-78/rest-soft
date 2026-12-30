@@ -82,6 +82,20 @@ describe('App de restaurantes de Restia', () => {
     expect(await search('?q=inexistente')).toEqual([]);
   });
 
+  it('entrega en todo el municipio, también en códigos que el mapa no tiene', async () => {
+    const whole = {
+      ...zone,
+      name: 'Mazatlán',
+      state: 'Sinaloa',
+      city: 'Mazatlán',
+      wholeCity: true,
+      zipPrefixes: ['820', '821'],
+    };
+    await save(settings({ deliveryZones: [whole] })).expect(200);
+    expect((await search('?cp=82199'))[0]).toMatchObject({ delivery: { feeCents: 3000 } });
+    expect((await search('?cp=80000'))[0]).toMatchObject({ delivery: null });
+  });
+
   it('sigue apareciendo sin productos disponibles y le dice el motivo al restaurante', async () => {
     const org = db().storefrontByBranch[BRANCH]!.organizationId;
     const products = db().productsByOrg[org]!;

@@ -20,12 +20,14 @@ import {
   metaAppSecretKey,
   metaGraphUrl,
   metaTokenKey,
+  type IncomingMedia,
   whatsappNumber,
   WhatsappSenderService,
 } from '../notifications/whatsapp-sender.service';
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
-import { AiWhatsappService } from './ai-whatsapp.service';
+import { AiWhatsappService, type InboundMedia } from './ai-whatsapp.service';
+import { imageMime, VoiceService } from './voice.service';
 import { AutomationsService } from '../crm/automations.service';
 import { MessageCampaignsService } from '../crm/message-campaigns.service';
 import { ReservationChatService } from '../crm/reservation-chat.service';
@@ -48,6 +50,8 @@ interface IncomingMessage {
   kind: ConversationMessage['kind'];
   content: string;
   sentAtMs: number;
+  /** Nota de voz o imagen que se puede bajar */
+  media?: IncomingMedia & { type: 'voz' | 'imagen' };
 }
 
 type Json = Record<string, unknown>;
@@ -69,7 +73,9 @@ const location = (value: Json) => {
 };
 
 /** Contenido de un mensaje de la API de Meta; null si no pide respuesta */
-function readMetaContent(message: Json): Pick<IncomingMessage, 'kind' | 'content'> | null {
+function readMetaContent(
+  message: Json,
+): Pick<IncomingMessage, 'kind' | 'content' | 'media'> | null {
   const type = str(message.type);
   const part = obj(message[type]);
   switch (type) {
@@ -85,9 +91,13 @@ function readMetaContent(message: Json): Pick<IncomingMessage, 'kind' | 'content
     case 'location':
       return { kind: 'text', content: location(part) };
     case 'audio':
-      return { kind: 'audio', content: '[Nota de voz]' };
+      return { kind: 'audio', content: '[Nota de voz]', media: { type: 'voz', id: str(part.id) } };
     case 'image':
-      return { kind: 'archivo', content: `[Imagen] ${str(part.caption)}`.trim() };
+      return {
+        kind: 'archivo',
+        content: `[Imagen] ${str(part.caption)}`.trim(),
+        media: { type: 'imagen', id: str(part.id) },
+      };
     case 'video':
       return { kind: 'archivo', content: `[Video] ${str(part.caption)}`.trim() };
     case 'document':
@@ -150,6 +160,7 @@ export class WhatsappInboxService {
     @Inject(AiWhatsappService) private readonly assistant: AiWhatsappService,
     @Inject(WhatsappSenderService) private readonly sender: WhatsappSenderService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
+    @Inject(VoiceService) private readonly voice: VoiceService,
     @Inject(OwnerAssistantService) private readonly owner: OwnerAssistantService,
     @Inject(AutomationsService) private readonly automations: AutomationsService,
     @Inject(ReservationChatService) private readonly reservations: ReservationChatService,
@@ -460,8 +471,17 @@ export class WhatsappInboxService {
       const content = readEvolutionContent(obj(data.message));
       const id = str(key.id);
       if (!content || !id) continue;
+      const mediaType =
+        content.kind === 'audio'
+          ? 'voz'
+          : content.content.startsWith('[Imagen]') && content.kind === 'archivo'
+            ? 'imagen'
+            : null;
       const message: IncomingMessage = {
         ...content,
+        ...(mediaType
+          ? { media: { type: mediaType, raw: { key, message: obj(data.message) } } }
+          : {}),
         id,
         address,
         phone: phoneJid ? phoneJid.split('@')[0]!.split(':')[0]! : '',
@@ -518,10 +538,27 @@ export class WhatsappInboxService {
   private accept(cfg: WhatsAppBotConfig, message: IncomingMessage): void {
     if (!message.content.trim()) return;
     cfg.lastInboundAt = new Date().toISOString();
-    if (this.owner.intercept(cfg, { ...message, phone: this.identity(message) })) return;
+    const read = message.media && (() => this.readMedia(cfg, message.media!));
+    if (this.owner.intercept(cfg, { ...message, phone: this.identity(message), read })) return;
     void this.answer(cfg, message).catch((error: unknown) => {
       this.logger.error(`Mensaje de WhatsApp sin atender: ${(error as Error)?.name ?? 'error'}`);
     });
+  }
+
+  /** Lo que dice la nota de voz o la imagen lista para la IA; null si no se pudo */
+  private async readMedia(
+    cfg: WhatsAppBotConfig,
+    media: NonNullable<IncomingMessage['media']>,
+  ): Promise<InboundMedia | null> {
+    if (media.type === 'voz' && !this.voice.available(cfg)) return null;
+    const data = await this.sender.downloadMedia(cfg, media);
+    if (!data) return null;
+    if (media.type === 'voz') {
+      const transcript = await this.voice.listen(cfg, data);
+      return transcript ? { transcript } : null;
+    }
+    const mime = imageMime(data);
+    return mime ? { image: { mime, base64: data.toString('base64') } } : null;
   }
 
   private async answer(cfg: WhatsAppBotConfig, message: IncomingMessage): Promise<void> {
@@ -545,7 +582,8 @@ export class WhatsappInboxService {
         },
         {
           recordOnly: !replies,
-          intercept: (conv) => this.reservations.reply(cfg, conv, message.content, late),
+          intercept: (conv, content) => this.reservations.reply(cfg, conv, content, late),
+          read: message.media && (() => this.readMedia(cfg, message.media!)),
         },
       );
       if (!result.botReplied || !result.replyText) return;
@@ -557,7 +595,10 @@ export class WhatsappInboxService {
       );
       if (reply) {
         await this.inOrder(result.conversation.id, async () => {
-          await this.deliver(cfg, result.conversation, reply, message.id);
+          const byVoice = message.kind === 'audio' && cfg.voiceReplies === true;
+          if (!byVoice || !(await this.deliverVoice(cfg, result.conversation, reply))) {
+            await this.deliver(cfg, result.conversation, reply, message.id);
+          }
           for (const photo of photos) await this.deliver(cfg, result.conversation, photo);
         });
       }
@@ -605,6 +646,24 @@ export class WhatsappInboxService {
     const photo = product && whatsappPhoto(product);
     if (!photo) return { status: 'fallido' as const, detail: 'El platillo ya no tiene foto.' };
     return this.sender.sendPhoto(cfg, address, photo, message.content.replace(/^\[Foto\] /, ''));
+  }
+
+  /** true si bastó la nota de voz; con enlaces o un pedido por confirmar también va escrito */
+  private async deliverVoice(
+    cfg: WhatsAppBotConfig,
+    conv: WhatsAppConversation,
+    message: ConversationMessage,
+  ): Promise<boolean> {
+    const audio = await this.voice.speak(cfg, message.content);
+    if (!audio) return false;
+    const sent = await this.sender.sendVoice(cfg, this.addressOf(conv), audio);
+    if (sent.status !== 'enviado') return false;
+    if (conv.awaitingConfirmation || /https?:\/\//.test(message.content)) return false;
+    message.spoken = true;
+    message.delivery = 'enviado';
+    if (sent.messageId) message.providerMessageId = sent.messageId;
+    this.store.persistAndAudit();
+    return true;
   }
 
   private async deliver(

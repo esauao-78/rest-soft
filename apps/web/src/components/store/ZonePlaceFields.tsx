@@ -6,6 +6,7 @@ import { MEXICO_STATES } from '@mesa-norte/contracts';
 import { BUTTON, Field, INPUT, Notice } from '@/components/suite/kit';
 import {
   loadCities,
+  loadCityZips,
   loadZipAreas,
   searchPlaces,
   splitZips,
@@ -18,14 +19,19 @@ export function ZonePlaceFields({
   state,
   city,
   zips,
+  wholeCity,
   onPlace,
   onAddZip,
+  onWholeCity,
 }: {
   state: string;
   city: string;
   zips: string;
   onPlace: (place: { state: string; city: string }) => void;
   onAddZip: (zip: string) => void;
+  wholeCity: boolean;
+  /** Códigos del municipio completo, o null al volver a elegirlos uno por uno */
+  onWholeCity: (found: { zips: string[]; prefixes: string[] } | null) => void;
 }) {
   const id = useId();
   const [cities, setCities] = useState<string[]>([]);
@@ -34,6 +40,7 @@ export function ZonePlaceFields({
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [places, setPlaces] = useState<Place[]>([]);
+  const [loadingCity, setLoadingCity] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const added = splitZips(zips);
 
@@ -89,6 +96,21 @@ export function ZonePlaceFields({
     }
   };
 
+  const takeWholeCity = async (on: boolean) => {
+    setMessage(null);
+    setPlaces([]);
+    if (!on) return onWholeCity(null);
+    if (!state || !city.trim()) return warn('Elige primero el estado y la ciudad.');
+    setLoadingCity(true);
+    try {
+      onWholeCity(await loadCityZips({ state, city: city.trim() }));
+    } catch {
+      warn(`No se pudo cargar todo ${city}. Intenta de nuevo en un momento.`);
+    } finally {
+      setLoadingCity(false);
+    }
+  };
+
   return (
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -100,6 +122,7 @@ export function ZonePlaceFields({
         <Field label="Estado">
           <select
             value={state}
+            disabled={loadingCity}
             onChange={(e) => {
               setPlaces([]);
               setMessage(null);
@@ -124,7 +147,7 @@ export function ZonePlaceFields({
           ) : (
             <select
               value={city}
-              disabled={!state}
+              disabled={!state || loadingCity}
               onChange={(e) => {
                 setPlaces([]);
                 setMessage(null);
@@ -144,7 +167,28 @@ export function ZonePlaceFields({
           )}
         </Field>
       </div>
-      <div>
+      <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl border border-[#C3CDD2] bg-[#F6F7F9] px-3 py-2">
+        <input
+          type="checkbox"
+          checked={wholeCity}
+          disabled={loadingCity}
+          onChange={(e) => void takeWholeCity(e.target.checked)}
+          className="h-5 w-5 shrink-0 accent-[#103D40]"
+        />
+        <span className="text-sm">
+          <strong>
+            {city ? `Entregar en todo el municipio de ${city}` : 'Entregar en todo el municipio'}
+          </strong>
+          <span className="block text-[#48606A]">
+            {loadingCity
+              ? 'Cargando sus códigos postales…'
+              : wholeCity
+                ? `Incluye sus ${added.length} códigos postales. Si otra zona tiene códigos propios, ahí se cobra el envío de esa zona.`
+                : 'Sin elegir código postal por código postal.'}
+          </span>
+        </span>
+      </label>
+      {!wholeCity && <div>
         <label htmlFor={id} className="mb-1 block text-sm font-semibold">
           Agregar colonia, barrio o código postal
         </label>
@@ -168,7 +212,7 @@ export function ZonePlaceFields({
             {busy ? 'Buscando…' : 'Buscar'}
           </button>
         </div>
-      </div>
+      </div>}
       {places.length > 0 && (
         <ul
           aria-label="Colonias encontradas"

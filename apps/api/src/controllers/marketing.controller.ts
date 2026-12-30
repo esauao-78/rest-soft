@@ -17,6 +17,7 @@ import { AutomationsService } from '../crm/automations.service';
 import { CustomerInsightsService } from '../crm/customer-insights.service';
 import { TasksService } from '../crm/tasks.service';
 import { SaasBillingService } from '../saas/saas-billing.service';
+import { crmManager } from './crm-manager';
 
 /** Ficha del cliente, tareas y automatizaciones de una sucursal */
 @Controller('branches/:branchId')
@@ -38,15 +39,7 @@ export class MarketingController {
   }
 
   private manager(authHeader: string | undefined, branchId: string) {
-    const session = this.session(authHeader, branchId);
-    if (session.role !== 'owner' && session.role !== 'manager') {
-      throw new ForbiddenException('Solo el dueño o gerente puede usar las automatizaciones.');
-    }
-    this.saas.assertModuleEntitled(session.organization.id, branchId, 'crm');
-    return {
-      organizationId: session.organization.id,
-      actor: { userId: session.user.id, fullName: session.user.fullName },
-    };
+    return crmManager(this.auth, this.saas, authHeader, branchId);
   }
 
   // ---------- Clientes ----------

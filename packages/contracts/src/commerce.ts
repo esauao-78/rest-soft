@@ -8,9 +8,29 @@ export interface DeliveryZoneConfig {
   state?: string;
   city?: string;
   zipCodes: string[];
+  /** Entrega en todo el municipio: `zipCodes` son los que tiene el mapa */
+  wholeCity?: boolean;
+  /** Con todo el municipio: tres primeros números cuyos códigos son todos de ahí, aunque no estén en el mapa */
+  zipPrefixes?: string[];
   minOrderCents: number;
   deliveryFeeCents: number;
   etaMinutes: number;
+}
+
+/** Zona que entrega en ese código postal; una zona con códigos propios va antes que la del municipio */
+export function findDeliveryZone(
+  zones: readonly DeliveryZoneConfig[],
+  zip: string,
+): DeliveryZoneConfig | null {
+  if (!/^\d{5}$/.test(zip)) return null;
+  return (
+    zones.find((z) => !z.wholeCity && z.zipCodes.includes(zip)) ??
+    zones.find(
+      (z) =>
+        z.wholeCity && (z.zipCodes.includes(zip) || z.zipPrefixes?.includes(zip.slice(0, 3))),
+    ) ??
+    null
+  );
 }
 
 export type ExternalDeliveryProvider =

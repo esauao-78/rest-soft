@@ -47,6 +47,12 @@ import type {
   AiProviderId,
   SubcategoryInput,
 } from '@mesa-norte/contracts';
+import {
+  ROLE_LABELS,
+  canManageAdministrators,
+  isAdministrator,
+  resolveMemberAllowedViews,
+} from '@mesa-norte/contracts';
 import { AiProviderService, type UpdateAiPlatformInput } from '../ai/ai-provider.service';
 import {
   AiWhatsappService,
@@ -54,6 +60,7 @@ import {
   type RunSpecialistAgentInput,
   type UpdateWhatsAppConfigInput,
 } from '../ai/ai-whatsapp.service';
+import { VoiceService } from '../ai/voice.service';
 import { OwnerAssistantService } from '../ai/owner-assistant.service';
 import {
   MetaSignupService,
@@ -289,6 +296,7 @@ export class ApiController {
     @Inject(MetaSignupService) private readonly metaSignup: MetaSignupService,
     @Inject(OwnerAssistantService) private readonly ownerAssistant: OwnerAssistantService,
     @Inject(AiProviderService) private readonly aiProvider: AiProviderService,
+    @Inject(VoiceService) private readonly voice: VoiceService,
     @Inject(MercadoPagoBillingService) private readonly mpBilling: MercadoPagoBillingService,
     @Inject(PaymentsCfdiService) private readonly paymentsCfdi: PaymentsCfdiService,
     @Inject(SaasBillingService) private readonly saas: SaasBillingService,
@@ -329,6 +337,18 @@ export class ApiController {
       throw new ConflictException(
         'Este restaurante no está recibiendo pedidos ni reservaciones en línea por ahora.',
       );
+    }
+  }
+
+  /** Un gerente no cambia a un administrador */
+  private assertCanChangeMember(session: SessionContext, membershipId: string): void {
+    const target = this.store.findMembershipById(membershipId);
+    if (
+      target?.organizationId === session.organization.id &&
+      isAdministrator(target) &&
+      !canManageAdministrators(session)
+    ) {
+      throw new ForbiddenException('Solo el dueño u otro administrador puede cambiar a un administrador.');
     }
   }
 
@@ -1360,7 +1380,7 @@ export class ApiController {
     body: {
       email?: string;
       fullName?: string;
-      role?: MembershipRole;
+      role?: MembershipRole | 'administrador';
       branchIds?: string[];
       allowedViews?: UserViewKey[];
     },
@@ -1372,7 +1392,20 @@ export class ApiController {
     if (!body?.email || !body.email.includes('@')) {
       throw new BadRequestException('Ingresa un correo electrónico válido para invitar.');
     }
-    const role: MembershipRole = body.role ?? 'waiter';
+    const administrator = body.role === 'administrador';
+    const role: MembershipRole =
+      body.role === 'administrador' ? 'manager' : (body.role ?? 'waiter');
+    if (!Object.hasOwn(ROLE_LABELS, role) || (role === 'owner' && session.role !== 'owner')) {
+      throw new BadRequestException('Elige el rol del colaborador.');
+    }
+    if (administrator && !canManageAdministrators(session)) {
+      throw new ForbiddenException('Solo el dueño o un administrador puede nombrar administradores.');
+    }
+    const email = body.email.trim().toLowerCase();
+    const known = this.store
+      .listOrganizationMembers(session.organization.id)
+      .find((m) => m.email.toLowerCase() === email);
+    if (known) this.assertCanChangeMember(session, known.membershipId);
     const branchIds =
       Array.isArray(body.branchIds) && body.branchIds.length > 0
         ? body.branchIds
@@ -1385,6 +1418,8 @@ export class ApiController {
       role,
       branchIds,
       allowedViews: body.allowedViews,
+      administrator,
+      canGrantCopilot: canManageAdministrators(session),
       actor: this.toActor(session),
     });
 
@@ -1402,6 +1437,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
+    this.assertCanChangeMember(session, membershipId);
 
     const res = this.store.deleteMember({
       organizationId: session.organization.id,
@@ -1428,6 +1464,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
+    this.assertCanChangeMember(session, membershipId);
 
     const res = this.store.setMembershipStatus({
       organizationId: session.organization.id,
@@ -1455,6 +1492,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
+    this.assertCanChangeMember(session, membershipId);
     const closed = this.store.closeSessions({
       organizationId: session.organization.id,
       membershipId,
@@ -1488,6 +1526,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
+    this.assertCanChangeMember(session, membershipId);
 
     const res = this.store.setMembershipStatus({
       organizationId: session.organization.id,
@@ -1516,6 +1555,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
+    this.assertCanChangeMember(session, membershipId);
 
     if (!Array.isArray(body?.branchIds)) {
       throw new BadRequestException('Selecciona al menos una lista válida de sucursales.');
@@ -1547,6 +1587,7 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
+    this.assertCanChangeMember(session, membershipId);
 
     try {
       const member = this.store.updateMemberPin(
@@ -1575,9 +1616,19 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
+    this.assertCanChangeMember(session, membershipId);
 
     if (!Array.isArray(body?.allowedViews)) {
       throw new BadRequestException('Envía la lista de pantallas permitidas.');
+    }
+    const current = this.store.findMembershipById(membershipId);
+    if (
+      current &&
+      !canManageAdministrators(session) &&
+      body.allowedViews.includes('copiloto') !==
+        resolveMemberAllowedViews(current.role, current.allowedViews).includes('copiloto')
+    ) {
+      throw new ForbiddenException('Solo el dueño o un administrador puede activar o quitar el copiloto.');
     }
 
     try {
@@ -1621,9 +1672,13 @@ export class ApiController {
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);
+    this.assertCanChangeMember(session, membershipId);
 
     if (!body?.profileKey) {
       throw new BadRequestException('Selecciona un perfil operativo.');
+    }
+    if (body.profileKey === 'administrador' && !canManageAdministrators(session)) {
+      throw new ForbiddenException('Solo el dueño o un administrador puede nombrar administradores.');
     }
 
     try {
@@ -3459,6 +3514,19 @@ export class ApiController {
   ) {
     this.whatsappInbox.receiveEvolution(branchId, token, body);
     return { received: true };
+  }
+
+  /** Voces de ElevenLabs para las respuestas habladas */
+  @Get('branches/:branchId/ai-whatsapp/voices')
+  async aiVoices(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.requireAdmin(session);
+    this.assertBranchAccess(session, branchId);
+    this.saas.assertModuleEntitled(session.organization.id, branchId, 'whatsapp_ia');
+    return { voices: await this.voice.voices(session.organization.id, branchId) };
   }
 
   @Patch('branches/:branchId/ai-whatsapp/provider-key')

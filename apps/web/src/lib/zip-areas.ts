@@ -189,24 +189,93 @@ export async function findCity(where: {
   return { lat: Number(found.lat), lng: Number(found.lon), prefix: zip?.slice(0, 2) ?? null };
 }
 
-const cities = new Map<string, Promise<string[]>>();
+interface City {
+  name: string;
+  /** Clave del municipio dentro del estado */
+  key: string;
+}
+
+const INEGI = 'https://gaia.inegi.org.mx/wscatgeo/v2';
+const cities = new Map<string, Promise<City[]>>();
 
 /** Municipios (o alcaldías) del estado, del catálogo público del INEGI */
-export function loadCities(stateName: string): Promise<string[]> {
+export const loadCities = async (stateName: string): Promise<string[]> =>
+  (await cityList(stateName)).map((city) => city.name);
+
+function cityList(stateName: string): Promise<City[]> {
   const state = stateByName(stateName);
   if (!state) return Promise.resolve([]);
   const cached = cities.get(state.id);
   if (cached) return cached;
-  const list = fetch(`https://gaia.inegi.org.mx/wscatgeo/v2/mgem/${state.id}`, {
+  const list = fetch(`${INEGI}/mgem/${state.id}`, {
     signal: AbortSignal.timeout(12_000),
   }).then(async (res) => {
     if (!res.ok) throw new Error('No se pudieron cargar las ciudades.');
-    const { datos } = (await res.json()) as { datos?: Array<{ nomgeo?: string }> };
-    const names = (datos ?? []).flatMap((d) => (d.nomgeo ? [d.nomgeo] : []));
+    const { datos } = (await res.json()) as { datos?: Array<{ nomgeo?: string; cve_mun?: string }> };
+    const names = (datos ?? []).flatMap((d) => (d.nomgeo && d.cve_mun ? [{ name: d.nomgeo, key: d.cve_mun }] : []));
     if (names.length === 0) throw new Error('No se pudieron cargar las ciudades.');
-    return names.sort((a, b) => a.localeCompare(b, 'es'));
+    return names.sort((a, b) => a.name.localeCompare(b.name, 'es'));
   });
   cities.set(state.id, list);
   list.catch(() => cities.delete(state.id));
   return list;
+}
+
+type Ring = Array<[number, number]>;
+
+/** Un punto está dentro si cruza un número impar de contornos: así cuentan islas y huecos */
+const insideAny = (rings: Ring[], lat: number, lng: number): boolean =>
+  rings.reduce((within, ring) => (inside(ring, lat, lng) ? !within : within), false);
+
+/** Códigos con al menos la mitad de su contorno dentro del municipio */
+export function zipsInside(
+  file: Record<string, number[][]>,
+  city: Ring[],
+): { zips: string[]; prefixes: string[] } {
+  const byPrefix = new Map<string, { found: number; total: number }>();
+  const zips = Object.entries(file).flatMap(([zip, rings]) => {
+    const points = rings.flatMap(decodeRing);
+    const sample = points.filter((_, i) => i % Math.max(1, Math.floor(points.length / 24)) === 0);
+    const count = sample.filter(([lat, lng]) => insideAny(city, lat, lng)).length;
+    const belongs = sample.length > 0 && count * 2 >= sample.length;
+    const group = byPrefix.get(zip.slice(0, 3)) ?? { found: 0, total: 0 };
+    byPrefix.set(zip.slice(0, 3), {
+      found: group.found + (belongs ? 1 : 0),
+      total: group.total + 1,
+    });
+    return belongs ? [zip] : [];
+  });
+  // Al mapa le faltan algunos códigos: con vecinos suficientes, todos del municipio, también es de ahí
+  const prefixes = [...byPrefix].flatMap(([prefix, { found, total }]) =>
+    found === total && total >= 5 ? [prefix] : [],
+  );
+  return { zips: zips.sort(), prefixes: prefixes.sort() };
+}
+
+/** Todos los códigos postales de un municipio, según su límite oficial del INEGI */
+export async function loadCityZips(where: {
+  state: string;
+  city: string;
+}): Promise<{ zips: string[]; prefixes: string[] }> {
+  const state = stateByName(where.state);
+  const city = state && (await cityList(state.name)).find((c) => plain(c.name) === plain(where.city));
+  if (!state || !city) throw new Error('Elige la ciudad de la lista.');
+  const res = await fetch(`${INEGI}/geo/mgem/${state.id}/${city.key}`, {
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error('No se pudo cargar el límite del municipio.');
+  const { features } = (await res.json()) as {
+    features?: Array<{ geometry: { type: string; coordinates: unknown } }>;
+  };
+  // El INEGI da longitud y latitud, en ese orden
+  const rings = (features ?? []).flatMap(({ geometry }) =>
+    (geometry.type === 'Polygon'
+      ? [geometry.coordinates as number[][][]]
+      : (geometry.coordinates as number[][][][])
+    ).flatMap((polygon) => polygon.map((r) => r.map(([lng, lat]): [number, number] => [lat!, lng!]))),
+  );
+  const list = await Promise.all(prefixesOf(state).map(loadFile));
+  const found = zipsInside(Object.assign({}, ...list) as ZipFile, rings);
+  if (found.zips.length === 0) throw new Error('No encontramos códigos postales de ese municipio.');
+  return found;
 }

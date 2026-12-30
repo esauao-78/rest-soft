@@ -255,7 +255,11 @@ export default function TiendaQrRepartoAdminPage() {
                         key={z.id}
                         className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-2.5"
                       >
-                        <strong>{z.name}</strong> · CPs: {z.zipCodes.join(', ')} · Mínimo{' '}
+                        <strong>{z.name}</strong> ·{' '}
+                        {z.wholeCity
+                          ? `Todo el municipio de ${z.city}`
+                          : `CPs: ${z.zipCodes.join(', ')}`}{' '}
+                        · Mínimo{' '}
                         {formatMxn(z.minOrderCents)} · Envío {formatMxn(z.deliveryFeeCents)}
                       </div>
                     ))}

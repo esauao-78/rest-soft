@@ -279,7 +279,9 @@ export type UserViewKey =
   | 'finanzas'
   | 'pagos_cfdi'
   | 'rh'
-  | 'configuracion';
+  | 'configuracion'
+  | 'marketing'
+  | 'copiloto';
 
 export const ALL_USER_VIEWS: readonly UserViewKey[] = [
   'mesas',
@@ -296,6 +298,8 @@ export const ALL_USER_VIEWS: readonly UserViewKey[] = [
   'pagos_cfdi',
   'rh',
   'configuracion',
+  'marketing',
+  'copiloto',
 ];
 
 export const USER_VIEW_LABELS: Record<UserViewKey, string> = {
@@ -313,6 +317,8 @@ export const USER_VIEW_LABELS: Record<UserViewKey, string> = {
   pagos_cfdi: 'Pagos MP y CFDI 4.0',
   rh: 'Recursos Humanos (RH)',
   configuracion: 'Configuración y equipo',
+  marketing: 'Marketing',
+  copiloto: 'Copiloto con IA',
 };
 
 export const DEFAULT_VIEWS_BY_ROLE: Record<MembershipRole, UserViewKey[]> = {
@@ -338,11 +344,28 @@ export function sessionHasAction(
   );
 }
 
+type RoleHolder = {
+  role: MembershipRole;
+  operationalProfile?: Pick<OperationalProfileConfig, 'profileKey'> | null;
+};
+
+/** Gerente con todas las pantallas, que también puede nombrar administradores y dar el copiloto */
+export const isAdministrator = (member: RoleHolder): boolean =>
+  member.role === 'manager' && member.operationalProfile?.profileKey === 'administrador';
+
+/** Quien puede nombrar administradores y activar el copiloto de otra persona */
+export const canManageAdministrators = (member: RoleHolder): boolean =>
+  member.role === 'owner' || isAdministrator(member);
+
+export const memberRoleLabel = (member: RoleHolder): string =>
+  isAdministrator(member) ? OPERATIONAL_PROFILE_LABELS.administrador : ROLE_LABELS[member.role];
+
 export function resolveMemberAllowedViews(
   role: MembershipRole,
   customViews?: UserViewKey[] | null,
+  profile?: RoleHolder['operationalProfile'],
 ): UserViewKey[] {
-  if (role === 'owner') return [...ALL_USER_VIEWS];
+  if (canManageAdministrators({ role, operationalProfile: profile })) return [...ALL_USER_VIEWS];
   if (Array.isArray(customViews) && customViews.length > 0) {
     return customViews.filter((v): v is UserViewKey =>
       (ALL_USER_VIEWS as readonly string[]).includes(v),
@@ -393,6 +416,8 @@ export interface MemberRecord {
   operationalProfile?: OperationalProfileConfig | null;
   /** Pantallas personalizadas visibles para este colaborador */
   allowedViews?: UserViewKey[] | null;
+  /** 2: su lista ya contempla Marketing y Copiloto */
+  viewsVersion?: number;
   revokedAt: string | null;
   /** Las sesiones iniciadas antes de este momento ya no sirven */
   sessionsValidAfter?: string | null;
@@ -403,6 +428,7 @@ export interface InvitationRecord {
   organizationId: string;
   email: string;
   role: MembershipRole;
+  administrator?: boolean;
   branchIds: string[];
   status: InvitationStatus;
   invitedByName: string;

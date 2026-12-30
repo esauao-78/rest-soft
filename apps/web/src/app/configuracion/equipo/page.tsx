@@ -22,6 +22,9 @@ import {
   OPERATIONAL_PROFILE_LABELS,
   ROLE_LABELS,
   USER_VIEW_LABELS,
+  canManageAdministrators,
+  isAdministrator,
+  memberRoleLabel,
   resolveMemberAllowedViews,
   resolveOperationalProfile,
   type AuditLogEntry,
@@ -40,6 +43,11 @@ import { OperationalProfilePreviewModal } from '@/components/auth/OperationalPro
 import { SwitchEmployeeModal } from '@/components/auth/SwitchEmployeeModal';
 import { ModuleNav } from '@/components/suite/ModuleNav';
 
+type InviteRole = MembershipRole | 'administrador';
+
+const defaultViewsOf = (role: InviteRole): UserViewKey[] =>
+  role === 'administrador' ? [...ALL_USER_VIEWS] : [...DEFAULT_VIEWS_BY_ROLE[role]];
+
 interface OpProfileDraft {
   profileKey: OperationalProfileKey;
   homeRoute: string;
@@ -55,12 +63,21 @@ interface OpProfileDraft {
   operationalPin: string;
 }
 
+const COPILOT_HINT = (
+  <p className="mt-2 text-xs text-[#48606A]">
+    Con «Copiloto con IA», la persona consulta y hace cambios solo en las pantallas que tiene marcadas.
+    Solo el dueño o un administrador puede activarlo.
+  </p>
+);
+
 export default function EquipoAccesosPage() {
   const [organization, setOrganization] = useState<OrganizationSummary | null>(null);
   const [branches, setBranches] = useState<BranchSummary[]>([]);
   const [members, setMembers] = useState<MemberRecord[]>([]);
   const [invitations, setInvitations] = useState<InvitationRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  /** Dueño o administrador: nombra administradores y activa el copiloto */
+  const [canGrant, setCanGrant] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -68,7 +85,7 @@ export default function EquipoAccesosPage() {
   // Formulario de invitación
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<MembershipRole>('waiter');
+  const [inviteRole, setInviteRole] = useState<InviteRole>('waiter');
   const [inviteViews, setInviteViews] = useState<UserViewKey[]>([
     ...DEFAULT_VIEWS_BY_ROLE.waiter,
   ]);
@@ -96,10 +113,12 @@ export default function EquipoAccesosPage() {
     setLoading(true);
     setError(null);
     try {
-      const [teamRes, auditRes] = await Promise.all([
+      const [teamRes, auditRes, me] = await Promise.all([
         apiClient.listTeam(),
         apiClient.listAudit(),
+        apiClient.getMe(),
       ]);
+      setCanGrant(canManageAdministrators(me.session));
       setOrganization(teamRes.organization);
       setBranches(teamRes.branches);
       setMembers(teamRes.members);
@@ -112,7 +131,7 @@ export default function EquipoAccesosPage() {
         Object.fromEntries(
           teamRes.members.map((m) => [
             m.membershipId,
-            resolveMemberAllowedViews(m.role, m.allowedViews),
+            resolveMemberAllowedViews(m.role, m.allowedViews, m.operationalProfile),
           ]),
         ),
       );
@@ -376,7 +395,7 @@ export default function EquipoAccesosPage() {
                             {member.fullName}
                           </span>
                           <span className="rounded-md bg-[#103D40]/10 px-2 py-0.5 text-xs font-bold text-[#103D40]">
-                            {ROLE_LABELS[member.role]}
+                            {memberRoleLabel(member)}
                           </span>
                           <span
                             className={`rounded-md px-2 py-0.5 text-xs font-bold ${
@@ -441,7 +460,7 @@ export default function EquipoAccesosPage() {
                           </button>
                         )}
 
-                        {member.role !== 'owner' && (
+                        {member.role !== 'owner' && !isAdministrator(member) && (
                           <button
                             type="button"
                             onClick={() =>
@@ -631,6 +650,10 @@ export default function EquipoAccesosPage() {
                                       Object.keys(
                                         OPERATIONAL_PROFILE_LABELS,
                                       ) as OperationalProfileKey[]
+                                    ).filter(
+                                      (k) =>
+                                        k === d.profileKey ||
+                                        (k !== 'propietario' && (k !== 'administrador' || canGrant)),
                                     ).map((k) => (
                                       <option key={k} value={k}>
                                         {OPERATIONAL_PROFILE_LABELS[k]}
@@ -849,7 +872,15 @@ export default function EquipoAccesosPage() {
                                   onClick={() =>
                                     setViewsDrafts((prev) => ({
                                       ...prev,
-                                      [member.membershipId]: [...preset.views],
+                                      // Sin permiso para darlo, el copiloto se queda como estaba
+                                      [member.membershipId]: canGrant
+                                        ? [...preset.views]
+                                        : [
+                                            ...preset.views.filter((v) => v !== 'copiloto'),
+                                            ...(prev[member.membershipId] ?? []).filter(
+                                              (v) => v === 'copiloto',
+                                            ),
+                                          ],
                                     }))
                                   }
                                   className="rounded-md border border-[#DFE5E8] bg-[#F6F7F9] px-2 py-1 text-[10px] font-bold text-[#103D40] hover:bg-[#EBF4F4]"
@@ -876,6 +907,7 @@ export default function EquipoAccesosPage() {
                                   <input
                                     type="checkbox"
                                     checked={checked}
+                                    disabled={viewKey === 'copiloto' && !canGrant}
                                     onChange={() =>
                                       setViewsDrafts((prev) => {
                                         const cur = prev[member.membershipId] ?? [];
@@ -892,6 +924,7 @@ export default function EquipoAccesosPage() {
                               );
                             })}
                           </div>
+                          {COPILOT_HINT}
 
                           <div className="flex justify-end gap-2">
                             <button
@@ -955,9 +988,9 @@ export default function EquipoAccesosPage() {
                   <select
                     value={inviteRole}
                     onChange={(e) => {
-                      const nextRole = e.target.value as MembershipRole;
+                      const nextRole = e.target.value as InviteRole;
                       setInviteRole(nextRole);
-                      setInviteViews([...DEFAULT_VIEWS_BY_ROLE[nextRole]]);
+                      setInviteViews(defaultViewsOf(nextRole));
                     }}
                     aria-label="Rol del colaborador"
                     className="h-11 rounded-xl border border-[#DFE5E8] px-3 text-sm"
@@ -969,6 +1002,7 @@ export default function EquipoAccesosPage() {
                     <option value="accounting">Contabilidad</option>
                     <option value="delivery">Repartidor</option>
                     <option value="manager">Gerente</option>
+                    {canGrant && <option value="administrador">Administrador</option>}
                   </select>
                   <button
                     type="submit"
@@ -979,6 +1013,13 @@ export default function EquipoAccesosPage() {
                 </div>
 
                 {/* Permisos de pantallas visibles configurables por rol antes de guardar */}
+                {inviteRole === 'administrador' ? (
+                  <p className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5 text-sm text-[#48606A]">
+                    El administrador ve todas las pantallas, usa el copiloto y puede nombrar a otros
+                    administradores. Las claves de tus servicios y el borrado de datos siguen siendo solo
+                    del dueño.
+                  </p>
+                ) : (
                 <div className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3.5">
                   <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-[#162A32]">
@@ -988,7 +1029,7 @@ export default function EquipoAccesosPage() {
                       <button
                         type="button"
                         onClick={() =>
-                          setInviteViews([...DEFAULT_VIEWS_BY_ROLE[inviteRole]])
+                          setInviteViews(defaultViewsOf(inviteRole))
                         }
                         className="rounded-md border border-[#DFE5E8] bg-white px-2 py-1 text-[11px] font-bold text-[#103D40] hover:bg-[#EBF4F4]"
                       >
@@ -996,7 +1037,11 @@ export default function EquipoAccesosPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setInviteViews([...ALL_USER_VIEWS])}
+                        onClick={() =>
+                          setInviteViews(
+                            ALL_USER_VIEWS.filter((v) => canGrant || v !== 'copiloto'),
+                          )
+                        }
                         className="rounded-md border border-[#DFE5E8] bg-white px-2 py-1 text-[11px] font-bold text-[#103D40] hover:bg-[#EBF4F4]"
                       >
                         Marcar todas
@@ -1025,6 +1070,7 @@ export default function EquipoAccesosPage() {
                           <input
                             type="checkbox"
                             checked={checked}
+                            disabled={viewKey === 'copiloto' && !canGrant}
                             onChange={() =>
                               setInviteViews((prev) =>
                                 prev.includes(viewKey)
@@ -1039,7 +1085,9 @@ export default function EquipoAccesosPage() {
                       );
                     })}
                   </div>
+                  {COPILOT_HINT}
                 </div>
+                )}
               </form>
 
               {invitations.length > 0 && (
@@ -1050,7 +1098,8 @@ export default function EquipoAccesosPage() {
                       className="flex items-center justify-between rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] px-3.5 py-2.5 text-xs"
                     >
                       <span>
-                        <strong>{inv.email}</strong> · {ROLE_LABELS[inv.role]}
+                        <strong>{inv.email}</strong> ·{' '}
+                        {inv.administrator ? 'Administrador' : ROLE_LABELS[inv.role]}
                       </span>
                       <span className="rounded-md bg-[#FFF5E0] px-2 py-0.5 font-bold text-[#8C4300]">
                         Pendiente

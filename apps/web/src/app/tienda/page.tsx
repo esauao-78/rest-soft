@@ -23,6 +23,7 @@ import {
   type StorefrontConfig,
   type StorefrontPaymentMethod,
   type StorefrontPaymentMethodsInfo,
+  findDeliveryZone,
   type StorefrontQuoteResponse,
 } from '@mesa-norte/contracts';
 import {
@@ -220,7 +221,7 @@ export default function TiendaPublicaPage() {
         if (!(urlMesa > 0)) {
           const { deliveryZones, pickupEnabled } = res.config;
           const zip = inApp ? readProfile().zip : '';
-          const covered = deliveryZones.some((z) => z.zipCodes.includes(zip));
+          const covered = findDeliveryZone(deliveryZones, zip) !== null;
           setFulfillment(
             deliveryZones.length && (covered || !pickupEnabled) ? 'domicilio' : 'recoleccion',
           );

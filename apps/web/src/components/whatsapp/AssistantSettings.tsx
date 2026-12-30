@@ -1,26 +1,30 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   AI_AGENT_ROLE_LABELS,
   formatMxn,
   type AiUsageMetric,
+  type AiVoiceOption,
   type WhatsAppBotConfig,
 } from '@mesa-norte/contracts';
-import { BUTTON, Field, INPUT } from '@/components/suite/kit';
+import { BUTTON, Field, INPUT, Toggle } from '@/components/suite/kit';
 import { apiClient } from '@/lib/api-client';
 
 export function AssistantSettings({
   branchId,
   config,
   metrics,
+  hasVoiceKey,
   busy,
   run,
 }: {
   branchId: string;
   config: WhatsAppBotConfig;
   metrics: AiUsageMetric[];
+  /** El negocio guardó su clave de ElevenLabs */
+  hasVoiceKey: boolean;
   busy: boolean;
   run: (action: () => Promise<unknown>, done?: string) => Promise<boolean>;
 }) {
@@ -118,6 +122,14 @@ export function AssistantSettings({
         </button>
       </form>
 
+      <div className="space-y-4">
+      <VoiceSettings
+        branchId={branchId}
+        config={config}
+        hasVoiceKey={hasVoiceKey}
+        busy={busy}
+        run={run}
+      />
       <section className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-5">
         <h2 className="text-base font-bold">Uso de IA</h2>
         <p className="text-sm text-[#48606A]">
@@ -143,6 +155,87 @@ export function AssistantSettings({
           ))}
         </ul>
       </section>
+      </div>
     </div>
+  );
+}
+
+function VoiceSettings({
+  branchId,
+  config,
+  hasVoiceKey,
+  busy,
+  run,
+}: {
+  branchId: string;
+  config: WhatsAppBotConfig;
+  hasVoiceKey: boolean;
+  busy: boolean;
+  run: (action: () => Promise<unknown>, done?: string) => Promise<boolean>;
+}) {
+  const [voices, setVoices] = useState<AiVoiceOption[] | null>(null);
+  const [problem, setProblem] = useState('');
+  const on = config.voiceReplies === true;
+  useEffect(() => {
+    let active = true;
+    apiClient.getAiVoices(branchId).then(
+      (res) => {
+        if (!active) return;
+        setVoices(res.voices);
+        setProblem('');
+      },
+      (err: unknown) => {
+        if (!active) return;
+        setVoices(null);
+        setProblem(err instanceof Error ? err.message : 'No se pudieron cargar las voces.');
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [branchId, hasVoiceKey]);
+
+  return (
+    <section className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-5">
+      <h2 className="text-base font-bold">Notas de voz</h2>
+      <p className="text-sm text-[#48606A]">
+        El asistente escucha las notas de voz de tus clientes con ElevenLabs. Si trae un enlace o un
+        pedido por confirmar, también lo manda escrito.
+      </p>
+      <Toggle
+        label="Contestar con nota de voz a quien mande una"
+        checked={on}
+        onChange={(voiceReplies) => {
+          if (!busy) {
+            void run(
+              () => apiClient.updateWhatsAppConfig(branchId, { voiceReplies }),
+              voiceReplies ? 'Contestará con voz.' : 'Contestará por escrito.',
+            );
+          }
+        }}
+      />
+      {voices && (
+        <Field label="Voz" hint="Son las voces de la cuenta de ElevenLabs.">
+          <select
+            className={INPUT}
+            disabled={busy || !on}
+            value={config.voiceId ?? ''}
+            onChange={(e) => {
+              const voiceId = e.target.value;
+              void run(() => apiClient.updateWhatsAppConfig(branchId, { voiceId }), 'Voz guardada.');
+            }}
+          >
+            <option value="">Automática</option>
+            {voices.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+                {v.spanish ? ' (español)' : ''}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {problem && <p className="text-sm text-[#8C4300]">{problem}</p>}
+    </section>
   );
 }

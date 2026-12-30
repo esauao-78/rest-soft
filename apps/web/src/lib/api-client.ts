@@ -1,4 +1,6 @@
 import type {
+  AiVoiceOption,
+  CopilotState,
   CouponCheck,
   CouponInput,
   DemoCoupon,
@@ -511,7 +513,7 @@ export const apiClient = {
   createInvitation(payload: {
     email: string;
     fullName?: string;
-    role: MembershipRole;
+    role: MembershipRole | 'administrador';
     branchIds: string[];
     allowedViews?: UserViewKey[];
   }) {
@@ -2135,6 +2137,36 @@ export const apiClient = {
     }>(`/branches/${encodeURIComponent(branchId)}/ai-whatsapp`);
   },
 
+  getAiVoices(branchId: string) {
+    return apiFetch<{ voices: AiVoiceOption[] }>(
+      `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/voices`,
+    );
+  },
+
+  getCopilot(branchId: string) {
+    return apiFetch<CopilotState>(`/branches/${encodeURIComponent(branchId)}/copilot`);
+  },
+
+  askCopilot(branchId: string, text: string) {
+    return apiFetch<CopilotState>(`/branches/${encodeURIComponent(branchId)}/copilot/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+  },
+
+  decideCopilot(branchId: string, proposalId: string, accept: boolean) {
+    return apiFetch<CopilotState>(
+      `/branches/${encodeURIComponent(branchId)}/copilot/proposals/${encodeURIComponent(proposalId)}`,
+      { method: 'POST', body: JSON.stringify({ accept }) },
+    );
+  },
+
+  clearCopilot(branchId: string) {
+    return apiFetch<CopilotState>(`/branches/${encodeURIComponent(branchId)}/copilot`, {
+      method: 'DELETE',
+    });
+  },
+
   updateAiProviderKey(branchId: string, provider: AiProviderId, key: string | null) {
     return apiFetch<{ requestId: string; account: AiAccountState }>(
       `/branches/${encodeURIComponent(branchId)}/ai-whatsapp/provider-key`,
@@ -2160,6 +2192,8 @@ export const apiClient = {
       metaBusinessId?: string;
       autoReply?: boolean;
       knowledge?: string;
+      voiceReplies?: boolean;
+      voiceId?: string;
     },
   ) {
     return apiFetch<{ requestId: string; config: WhatsAppBotConfig }>(

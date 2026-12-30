@@ -35,6 +35,9 @@ export interface ReceptionAnswer {
   customerName: string;
   /** Platillos cuya foto se manda después de la respuesta */
   photoProductIds: string[];
+  /** Lo que se ve en la imagen que mandó el cliente */
+  imageSeen: string;
+  paymentProof: boolean;
 }
 
 /** Más fotos por respuesta llenarían el chat */
@@ -68,6 +71,8 @@ export const RECEPTION_SCHEMA = {
     esQueja: { type: 'boolean' },
     resumenParaEquipo: text,
     fotos: { type: 'array', items: text },
+    imagen: { type: 'string', enum: ['sin_imagen', 'platillo', 'comprobante', 'otra'] },
+    descripcionImagen: text,
   },
   required: [
     'items',
@@ -80,6 +85,8 @@ export const RECEPTION_SCHEMA = {
     'esQueja',
     'resumenParaEquipo',
     'fotos',
+    'imagen',
+    'descripcionImagen',
   ],
   additionalProperties: false,
 };
@@ -129,6 +136,8 @@ export function readReceptionAnswer(data: unknown): ReceptionAnswer {
         ),
       ),
     ].slice(0, MAX_PHOTOS),
+    imageSeen: clean(raw.descripcionImagen, 200),
+    paymentProof: raw.imagen === 'comprobante',
   };
 }
 

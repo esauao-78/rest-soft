@@ -116,6 +116,65 @@ export class CostingService {
     });
   }
 
+  /** Lo que deja cada producto: precio menos ingredientes, y lo que dejó en total con sus ventas */
+  profitability(organizationId: string, branchId: string, days = 30, now = Date.now()) {
+    const db = this.store.getRawDatabase();
+    const products = db.productsByOrg[organizationId] ?? [];
+    const categories = db.categoriesByOrg[organizationId] ?? [];
+    const recipes = this.liveRecipeCosts(organizationId, branchId);
+    const since = now - days * 86_400_000;
+    const paid = new Set(
+      (db.paymentsByBranch[branchId] ?? [])
+        .filter((p) => Date.parse(p.createdAt) >= since)
+        .map((p) => p.orderId),
+    );
+    const sold = new Map<string, { units: number; salesCents: number }>();
+    for (const order of db.ordersByBranch[branchId] ?? []) {
+      if (!paid.has(order.id) || order.paymentStatus === 'reembolsado') continue;
+      for (const item of order.items) {
+        if (item.elaborationStatus === 'cancelado') continue;
+        const entry = sold.get(item.productId) ?? { units: 0, salesCents: 0 };
+        entry.units += item.quantity;
+        entry.salesCents += item.quantity * item.unitPriceCents;
+        sold.set(item.productId, entry);
+      }
+    }
+    const rows: Array<{
+      productId: string;
+      name: string;
+      category: string;
+      priceCents: number;
+      costCents: number;
+      profitCents: number;
+      marginPercent: number;
+      units: number;
+      totalProfitCents: number;
+    }> = [];
+    const withoutCost: string[] = [];
+    for (const p of products) {
+      const costCents = unitCostCents(p, products, recipes);
+      // Un costo en cero casi siempre es un costo sin capturar: daría 100 % de ganancia
+      if (!costCents || p.basePriceCents <= 0) {
+        if (p.available && p.basePriceCents > 0) withoutCost.push(p.name);
+        continue;
+      }
+      const { units, salesCents } = sold.get(p.id) ?? { units: 0, salesCents: 0 };
+      const profitCents = p.basePriceCents - costCents;
+      rows.push({
+        productId: p.id,
+        name: p.name,
+        category: categories.find((c) => c.id === p.categoryId)?.name ?? 'General',
+        priceCents: p.basePriceCents,
+        costCents,
+        profitCents,
+        marginPercent: Math.round((profitCents / p.basePriceCents) * 1000) / 10,
+        units,
+        totalProfitCents: salesCents - units * costCents,
+      });
+    }
+    return { days, rows, withoutCost };
+  }
+
   private buildDefaultBudget(
     organizationId: string,
     branchId: string,

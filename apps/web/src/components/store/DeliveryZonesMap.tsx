@@ -22,6 +22,7 @@ interface MapZone {
   id: string;
   name: string;
   zips: string;
+  wholeCity?: boolean;
 }
 
 /** El nombre de la zona siempre acompaña al color */
@@ -56,7 +57,10 @@ export function DeliveryZonesMap({
   const [message, setMessage] = useState<string | null>(null);
 
   const drawn = JSON.stringify(
-    zones.map((zone) => ({ name: zone.name.trim() || 'Zona nueva', zips: validZips(zone.zips) })),
+    zones.map((zone) => ({
+      name: zone.name.trim() || 'Zona nueva', zips: validZips(zone.zips),
+      wholeCity: zone.wholeCity,
+    })),
   );
   const prefixes = [
     ...new Set([
@@ -102,15 +106,21 @@ export function DeliveryZonesMap({
     let active = true;
     let group: FeatureGroup | null = null;
     (async () => {
-      const list = JSON.parse(drawn) as Array<{ name: string; zips: string[] }>;
+      const list = JSON.parse(drawn) as Array<{
+        name: string;
+        zips: string[];
+        wholeCity: boolean;
+      }>;
       const zips = list.flatMap((zone) => zone.zips);
       const areas = await loadZipAreas(zips);
       if (!active || !map.current) return;
       group = leaflet.featureGroup();
+      const own = new Set(list.flatMap((zone) => (zone.wholeCity ? [] : zone.zips)));
       for (const [index, zone] of list.entries()) {
         for (const zip of new Set(zone.zips)) {
           const area = areas.get(zip);
-          if (!area) continue;
+          // Ese código lo atiende otra zona, con su propio envío
+          if (!area || (zone.wholeCity && own.has(zip))) continue;
           // Como nodo de texto: Leaflet interpreta las cadenas como HTML
           const label = document.createElement('span');
           label.textContent = `${zone.name} · ${zip}`;
@@ -233,8 +243,14 @@ export function DeliveryZonesMap({
     };
   }, [leaflet, pickedZip]);
 
-  const owners = picked ? zones.flatMap((z, i) => (validZips(z.zips).includes(picked.zip) ? [i] : [])) : [];
-  const choices = owners.length > 0 ? owners : zones.map((_, index) => index);
+  const owners = picked ? zones.flatMap((z, i) => 
+        !z.wholeCity && validZips(z.zips).includes(picked.zip) ? [i] : [],
+      ) : [];
+  const choices =
+    owners.length > 0 ? owners : zones.flatMap((z, index) => (z.wholeCity ? [] : [index]));
+  const cityZone = picked
+    ? zones.find((z) => z.wholeCity && validZips(z.zips).includes(picked.zip))
+    : undefined;
 
   return (
     <section aria-labelledby="mapa-zonas" className="space-y-3">
@@ -251,6 +267,9 @@ export function DeliveryZonesMap({
         <div className="space-y-2 rounded-xl border border-[#103D40] bg-[#E9F1F1] p-3" role="status">
           <p className="break-words text-sm">
             <strong>C.P. {picked.zip}</strong>
+            {cityZone && owners.length === 0
+              ? ` · Ya se entrega ahí con «${cityZone.name.trim() || 'Zona nueva'}».`
+              : ''}
           </p>
           <div className="flex flex-wrap gap-2">
             {choices.map((index) => {

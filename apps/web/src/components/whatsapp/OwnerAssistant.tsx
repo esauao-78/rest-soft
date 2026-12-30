@@ -77,9 +77,10 @@ export function OwnerAssistant({
           </Badge>
         </div>
         <p className="text-sm text-[#48606A]">
-          Desde tu WhatsApp puedes preguntar cuánto vendiste, qué falta comprar o qué debes. Solo
-          contesta con esos datos al número que registres aquí, y no puede cobrar, pagar ni borrar
-          nada.
+          Desde tu WhatsApp hablas con el copiloto: pregúntale cuál es tu platillo más rentable o
+          pídele crear un producto o programar una campaña, por texto, nota de voz o foto. Siempre te
+          pide confirmar antes de cambiar algo. Solo contesta al número que registres aquí, y no puede
+          cobrar, pagar ni borrar nada.
         </p>
 
         {state.phone && (
@@ -137,7 +138,7 @@ export function OwnerAssistant({
               </div>
             )}
             <p className="text-xs text-[#48606A]">
-              No compartas este código: quien lo envíe verá las finanzas. Esta pantalla cambia sola
+              No compartas este código: quien lo envíe verá las finanzas y podrá hacer cambios. Esta pantalla cambia sola
               al recibirlo.
             </p>
           </div>

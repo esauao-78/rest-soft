@@ -393,5 +393,6 @@ export * from './promo-pages';
 export * from './email-campaigns';
 export * from './flows';
 export * from './campaigns';
+export * from './copilot';
 export * from './store-offers';
 export * from './mexico-states';

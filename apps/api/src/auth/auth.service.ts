@@ -270,6 +270,18 @@ export class AuthService {
     return this.buildLiveSession(payload.membershipId);
   }
 
+  /** Sesión del dueño para lo que pide desde su WhatsApp comprobado; null si no tiene acceso */
+  ownerSession(organizationId: string, branchId: string): SessionContext | null {
+    const owner = this.store
+      .getRawDatabase()
+      .memberships.find(
+        (m) => m.organizationId === organizationId && m.role === 'owner' && m.status === 'active',
+      );
+    if (!owner) return null;
+    const session = this.buildLiveSession(owner.membershipId);
+    return session.allowedBranches.some((b) => b.id === branchId) ? session : null;
+  }
+
   private buildLiveSession(membershipId: string): SessionContext {
     const membership = this.store.findMembershipById(membershipId);
     if (!membership) {
@@ -319,7 +331,11 @@ export class AuthService {
       organization: org,
       role: membership.role,
       allowedBranches,
-      allowedViews: resolveMemberAllowedViews(membership.role, membership.allowedViews),
+      allowedViews: resolveMemberAllowedViews(
+        membership.role,
+        membership.allowedViews,
+        operationalProfile,
+      ),
       operationalProfile,
       deviceCode: membership.deviceCode ?? null,
       onboardingCompleted: Boolean(onboarding.completedAt),

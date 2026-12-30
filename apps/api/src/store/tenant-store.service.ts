@@ -69,6 +69,9 @@ function sameBenefit(
   );
 }
 
+/** Cambia cuando se agregan pantallas que los gerentes ya usaban */
+const VIEWS_VERSION = 2;
+
 /** Líneas creadas al aumentar la cantidad de un platillo ya enviado */
 const EXTRA_LINE_SUFFIX = /:mas\d+$/;
 
@@ -84,6 +87,7 @@ export class TenantStoreService {
     this.db = this.loadFromDiskOrSeed();
     this.normalizeStoredOrders(this.db);
     this.separateRepeatedCustomers(this.db);
+    this.grantNewViews(this.db);
     this.protectStoredSecrets();
   }
 
@@ -101,6 +105,16 @@ export class TenantStoreService {
     const seed = createSeedDatabase();
     this.saveToDisk(seed);
     return seed;
+  }
+
+  /** Los gerentes con pantallas elegidas antes de que existieran Marketing y Copiloto no los pierden */
+  private grantNewViews(db: PersistedTenantDatabase): void {
+    for (const member of db.memberships) {
+      if ((member.viewsVersion ?? 1) >= VIEWS_VERSION) continue;
+      member.viewsVersion = VIEWS_VERSION;
+      if (member.role !== 'manager' || !member.allowedViews?.length) continue;
+      member.allowedViews = [...new Set([...member.allowedViews, 'marketing', 'copiloto'] as const)];
+    }
   }
 
   /** Una importación podía dar la misma clave a varios clientes; editar uno cambiaba a todos */
@@ -1631,6 +1645,10 @@ export class TenantStoreService {
     role: MembershipRole;
     branchIds: string[];
     allowedViews?: UserViewKey[];
+    /** Gerente con todas las pantallas */
+    administrator?: boolean;
+    /** Falso: quien invita no puede dar ni quitar el copiloto */
+    canGrantCopilot?: boolean;
     actor: { userId: string; fullName: string };
   }): InvitationRecord {
     const validBranchIds = this.db.branches
@@ -1650,7 +1668,7 @@ export class TenantStoreService {
           ),
         )
       : [];
-    const resolvedViews =
+    let resolvedViews =
       sanitizedViews.length > 0
         ? sanitizedViews
         : resolveMemberAllowedViews(params.role);
@@ -1660,6 +1678,7 @@ export class TenantStoreService {
       organizationId: params.organizationId,
       email: params.email.trim().toLowerCase(),
       role: params.role,
+      ...(params.administrator ? { administrator: true } : {}),
       branchIds: validBranchIds,
       status: 'pending',
       invitedByName: params.actor.fullName,
@@ -1676,6 +1695,16 @@ export class TenantStoreService {
         m.organizationId === params.organizationId &&
         m.email.toLowerCase() === invitation.email,
     );
+    if (params.canGrantCopilot === false) {
+      const had = existingMember
+        ? resolveMemberAllowedViews(existingMember.role, existingMember.allowedViews).includes('copiloto')
+        : params.role === 'manager';
+      resolvedViews = resolvedViews.filter((v) => v !== 'copiloto');
+      if (had) resolvedViews.push('copiloto');
+    }
+    const administratorProfile = params.administrator
+      ? resolveOperationalProfile('manager', { profileKey: 'administrador' })
+      : null;
     if (!existingMember) {
       const stamp = Date.now().toString(36);
       const userId = `usr-inv-${stamp}`;
@@ -1697,12 +1726,19 @@ export class TenantStoreService {
         status: 'active',
         pinCode: null,
         allowedViews: resolvedViews,
+        viewsVersion: VIEWS_VERSION,
+        ...(administratorProfile ? { operationalProfile: administratorProfile } : {}),
         revokedAt: null,
       });
     } else if (existingMember.role !== 'owner') {
       existingMember.role = params.role;
       existingMember.branchIds = validBranchIds;
       existingMember.allowedViews = resolvedViews;
+      existingMember.viewsVersion = VIEWS_VERSION;
+      if (administratorProfile) existingMember.operationalProfile = administratorProfile;
+      else if (existingMember.operationalProfile?.profileKey === 'administrador') {
+        existingMember.operationalProfile = null;
+      }
       existingMember.status = 'active';
       existingMember.revokedAt = null;
       if (params.fullName?.trim()) {
@@ -2120,6 +2156,7 @@ export class TenantStoreService {
       throw new Error('Selecciona al menos una pantalla visible para el colaborador.');
     }
     target.allowedViews = valid;
+    target.viewsVersion = VIEWS_VERSION;
     this.appendAudit({
       organizationId,
       branchId: null,
@@ -2208,6 +2245,8 @@ export class TenantStoreService {
       }
     }
 
+    // «Administrador» es un gerente con todo: elegirlo también cambia el rol
+    if (input.profileKey === 'administrador') target.role = 'manager';
     const resolved: OperationalProfileConfig = resolveOperationalProfile(target.role, {
       profileKey: input.profileKey,
       homeRoute: input.homeRoute,

@@ -7,6 +7,8 @@ import { splitReply } from './split-reply';
 
 const TIMEOUT_MS = 8_000;
 const DAY_MS = 86_400_000;
+const MEDIA_TIMEOUT_MS = 20_000;
+const MAX_MEDIA_BYTES = 3.5 * 1024 * 1024;
 /** Un mismo teléfono no recibe más avisos que estos al día */
 const MAX_PER_PHONE = 3;
 
@@ -24,7 +26,13 @@ export const metaGraphVersion = () => process.env.META_GRAPH_VERSION?.trim() || 
 export const metaGraphUrl = (path: string) =>
   `https://graph.facebook.com/${metaGraphVersion()}/${path}`;
 
-type SendResult = Omit<WhatsappDelivery, 'at'> & {
+/** Dónde está el archivo: identificador de Meta o mensaje completo de Evolution */
+export interface IncomingMedia {
+  id?: string;
+  raw?: { key: object; message: object };
+}
+
+export type SendResult = Omit<WhatsappDelivery, 'at'> & {
   messageId?: string;
   /** No contestó: puede que sí haya llegado */
   unsure?: boolean;
@@ -154,9 +162,72 @@ export class WhatsappSenderService {
     }
   }
 
+  /** Nota de voz en Ogg Opus. Nunca lanza */
+  async sendVoice(cfg: WhatsAppBotConfig, address: string, audio: Buffer): Promise<SendResult> {
+    try {
+      if (cfg.whatsappProvider === 'evolution_api') {
+        this.remember(cfg.branchId, '[Nota de voz]');
+        return await this.postEvolution(cfg, 'message/sendWhatsAppAudio', {
+          number: address,
+          audio: audio.toString('base64'),
+        });
+      }
+      const media = await this.uploadToMeta(cfg, { mime: 'audio/ogg', data: audio }, 'voz.ogg');
+      if (!media) return { status: 'fallido', detail: 'WhatsApp no aceptó la nota de voz.' };
+      return await this.postMeta(cfg, address, {
+        type: 'audio',
+        audio: { id: media.id, voice: true },
+      });
+    } catch (error) {
+      this.logger.warn(`Nota de voz sin enviar: ${(error as Error).name}`);
+      return { status: 'fallido', detail: 'WhatsApp no respondió.', unsure: true };
+    }
+  }
+
+  /** Baja la nota de voz o imagen que mandó un cliente; null si no se pudo. Nunca lanza */
+  async downloadMedia(cfg: WhatsAppBotConfig, media: IncomingMedia): Promise<Buffer | null> {
+    try {
+      const data =
+        cfg.whatsappProvider === 'evolution_api'
+          ? await this.mediaFromEvolution(cfg, media)
+          : await this.mediaFromMeta(cfg, media);
+      return data && data.length > 0 && data.length <= MAX_MEDIA_BYTES ? data : null;
+    } catch (error) {
+      this.logger.warn(`Archivo de WhatsApp sin bajar: ${(error as Error).name}`);
+      return null;
+    }
+  }
+
+  private async mediaFromMeta(cfg: WhatsAppBotConfig, media: IncomingMedia) {
+    const access = this.metaAccess(cfg);
+    if (!access || !media.id || !/^\d+$/.test(media.id)) return null;
+    const signal = AbortSignal.timeout(MEDIA_TIMEOUT_MS);
+    const info = await fetch(metaGraphUrl(media.id), { headers: access.headers, signal });
+    if (!info.ok) return null;
+    const { url, file_size: size } = (await info.json()) as { url?: string; file_size?: number };
+    if (!url?.startsWith('https://') || Number(size) > MAX_MEDIA_BYTES) return null;
+    const file = await fetch(url, { headers: access.headers, signal });
+    return file.ok ? Buffer.from(await file.arrayBuffer()) : null;
+  }
+
+  private async mediaFromEvolution(cfg: WhatsAppBotConfig, media: IncomingMedia) {
+    const access = this.evolutionAccess(cfg);
+    if (!access || !media.raw) return null;
+    const res = await fetch(access.url('chat/getBase64FromMediaMessage'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...access.headers },
+      body: JSON.stringify({ message: media.raw, convertToMp4: false }),
+      signal: AbortSignal.timeout(MEDIA_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const { base64 } = (await res.json()) as { base64?: string };
+    return base64 && base64.length < MAX_MEDIA_BYTES * 1.4 ? Buffer.from(base64, 'base64') : null;
+  }
+
   private async uploadToMeta(
     cfg: WhatsAppBotConfig,
     photo: { mime: string; data: Buffer },
+    name = photo.mime === 'image/png' ? 'platillo.png' : 'platillo.jpg',
   ): Promise<{ id: string } | null> {
     const access = this.metaAccess(cfg);
     if (!access) return null;
@@ -166,7 +237,7 @@ export class WhatsappSenderService {
     form.set(
       'file',
       new Blob([new Uint8Array(photo.data)], { type: photo.mime }),
-      photo.mime === 'image/png' ? 'platillo.png' : 'platillo.jpg',
+      name,
     );
     const res = await fetch(access.url('media'), {
       method: 'POST',
@@ -175,7 +246,7 @@ export class WhatsappSenderService {
       signal: AbortSignal.timeout(TIMEOUT_MS * 2),
     });
     if (!res.ok) {
-      this.logger.warn(`WhatsApp rechazó una foto (${res.status})`);
+      this.logger.warn(`WhatsApp rechazó un archivo (${res.status})`);
       return null;
     }
     const { id } = (await res.json()) as { id?: string };
@@ -291,14 +362,23 @@ export class WhatsappSenderService {
     return this.postEvolution(cfg, 'message/sendText', { number, text });
   }
 
-  private async postEvolution(cfg: WhatsAppBotConfig, path: string, body: object) {
+  private evolutionAccess(cfg: WhatsAppBotConfig) {
     const baseUrl = (process.env.EVOLUTION_API_URL ?? '').trim().replace(/\/+$/, '');
     const apikey = (process.env.EVOLUTION_API_KEY ?? '').trim();
     const qr = cfg.qrSession;
     if (!baseUrl || !apikey || qr?.mode !== 'evolution_live' || qr.status !== 'connected') {
-      return { status: 'sin_conexion' as const };
+      return null;
     }
-    return this.post(`${baseUrl}/${path}/${encodeURIComponent(qr.instanceName)}`, { apikey }, body);
+    return {
+      url: (path: string) => `${baseUrl}/${path}/${encodeURIComponent(qr.instanceName)}`,
+      headers: { apikey },
+    };
+  }
+
+  private async postEvolution(cfg: WhatsAppBotConfig, path: string, body: object) {
+    const access = this.evolutionAccess(cfg);
+    if (!access) return { status: 'sin_conexion' as const };
+    return this.post(access.url(path), access.headers, body);
   }
 
   private metaAccess(cfg: WhatsAppBotConfig) {

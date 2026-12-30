@@ -6,6 +6,7 @@ import {
   MEXICO_STATES,
   STORE_CUISINES,
   STORE_DAY_LABELS,
+  findDeliveryZone,
   storeOpenState,
   type CatalogProduct,
   type DeliveryZoneConfig,
@@ -22,6 +23,8 @@ import { onlineProducts, storeCatalogStatus } from './online-products';
 
 const MAX_ZONES = 30;
 const MAX_ZIPS = 200;
+/** El municipio con más códigos postales del país no llega a esta cantidad */
+const MAX_CITY_ZIPS = 2000;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Sin acentos ni mayúsculas, para buscar como escribe la gente */
@@ -130,14 +133,17 @@ export class StoreDirectoryService {
     if (!Array.isArray(value) || value.length > MAX_ZONES) {
       throw new BadRequestException(`Puedes tener hasta ${MAX_ZONES} zonas de entrega.`);
     }
-    const used = new Set<string>();
+    // Una zona con códigos propios puede estar dentro de la del municipio, con otro envío
+    const taken = { city: new Set<string>(), own: new Set<string>() };
     return value.map((raw: Partial<DeliveryZoneConfig> | null) => {
       const name = text(raw?.name, 60);
       if (!name) throw new BadRequestException('Escribe el nombre de cada zona de entrega.');
+      const wholeCity = raw?.wholeCity === true;
+      const used = wholeCity ? taken.city : taken.own;
       const zipCodes = [
         ...new Set((Array.isArray(raw?.zipCodes) ? raw.zipCodes : []).map((z) => String(z).trim())),
       ];
-      if (zipCodes.length === 0 || zipCodes.length > MAX_ZIPS) {
+      if (zipCodes.length === 0 || zipCodes.length > (wholeCity ? MAX_CITY_ZIPS : MAX_ZIPS)) {
         throw new BadRequestException(`Escribe los códigos postales de «${name}».`);
       }
       for (const zip of zipCodes) {
@@ -151,6 +157,12 @@ export class StoreDirectoryService {
       }
       const state = MEXICO_STATES.find((s) => s.name === raw?.state)?.name;
       const city = text(raw?.city, 80);
+      if (wholeCity && !(state && city)) {
+        throw new BadRequestException(`Elige el estado y la ciudad de «${name}».`);
+      }
+      const zipPrefixes = [
+        ...new Set(Array.isArray(raw?.zipPrefixes) ? raw.zipPrefixes.map(String) : []),
+      ].filter((prefix) => /^\d{3}$/.test(prefix));
       const minOrderCents = raw?.minOrderCents;
       const deliveryFeeCents = raw?.deliveryFeeCents;
       const etaMinutes = raw?.etaMinutes;
@@ -168,6 +180,7 @@ export class StoreDirectoryService {
         ...(state ? { state } : {}),
         ...(state && city ? { city } : {}),
         zipCodes,
+        ...(wholeCity ? { wholeCity, zipPrefixes: zipPrefixes.slice(0, 200) } : {}),
         minOrderCents,
         deliveryFeeCents,
         etaMinutes: etaMinutes!,
@@ -195,7 +208,7 @@ export class StoreDirectoryService {
       const matches = words.length ? products.filter((p) => has(p.name)).map((p) => p.name) : [];
       if (words.length && !matches.length && !has(`${config.brandTitle} ${listing.cuisine}`)) continue;
 
-      const zone = config.deliveryZones.find((z) => z.zipCodes.includes(zip));
+      const zone = findDeliveryZone(config.deliveryZones, zip);
       const { design } = config;
       cards.push({
         slug: config.slug,

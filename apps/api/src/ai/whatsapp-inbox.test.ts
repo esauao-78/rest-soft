@@ -347,6 +347,98 @@ describe('WhatsApp: recibe a los clientes y les contesta', () => {
     expect(conversations()[0]!.botPaused).toBe(false);
   });
 
+  describe('notas de voz e imágenes', () => {
+    const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    let heard: string;
+    let spoken: Buffer;
+    let request: string;
+
+    beforeEach(async () => {
+      heard = '¿Tienen California?';
+      spoken = Buffer.from('OggS-audio');
+      request = '';
+      const real = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith('https://api.elevenlabs.io/')) {
+          if (url.includes('/speech-to-text')) {
+            return new Response(JSON.stringify({ text: heard, words: [{ end: 4 }] }));
+          }
+          if (url.includes('/text-to-speech/voz12345')) return new Response(new Uint8Array(spoken));
+          return new Response(JSON.stringify({ voices: [{ voice_id: 'voz12345', name: 'Lucía' }] }));
+        }
+        if (/graph\.facebook\.com\/[^/]+\/77$/.test(url)) {
+          return new Response(JSON.stringify({ url: 'https://archivos.test/77', file_size: 7 }));
+        }
+        if (url === 'https://archivos.test/77') return new Response(new Uint8Array(JPG));
+        if (url.startsWith('https://openrouter.ai/')) request = String(init?.body ?? '');
+        return real(input, init);
+      });
+      await as(owner, 'patch', '/ai-whatsapp/provider-key', {
+        provider: 'elevenlabs',
+        key: 'sk_voz_000000000000000001111',
+      }).expect(200);
+      await as(owner, 'patch', '/ai-whatsapp/config', { voiceReplies: true }).expect(200);
+    });
+    const send = async (message: object, count = 1) => {
+      const before = sent.length;
+      await postMeta(metaPayload(message)).expect(200);
+      await settled(() => {
+        expect(sent).toHaveLength(before + count);
+        expect(conversations()[0]!.messages.at(-1)!.delivery).toBeDefined();
+      });
+    };
+    const voice = { type: 'audio', audio: { id: '77' } };
+
+    it('escucha la nota y contesta con voz', async () => {
+      await send(voice);
+      expect(sent[0]!.body).toMatchObject({ type: 'audio', audio: { id: 'foto-meta', voice: true } });
+      const [asked, answered] = conversations()[0]!.messages.slice(-2);
+      expect(asked).toMatchObject({ kind: 'audio_transcript', content: heard });
+      expect(answered).toMatchObject({ spoken: true, content: 'Hola, ¿qué te preparo?' });
+      const { voices } = (await as(owner, 'get', '/ai-whatsapp/voices').expect(200)).body;
+      expect(voices).toEqual([{ id: 'voz12345', name: 'Lucía', spanish: false }]);
+      await as(waiter, 'get', '/ai-whatsapp/voices').expect(403);
+    });
+
+    it('manda por escrito el pedido por confirmar, y lo confirma de voz', async () => {
+      model = () => answer('Va.', { items: [item('prod-tacos-gobernador')], entrega: 'recoger' });
+      await send(voice, 2);
+      expect(sent[1]!.body.type).toBe('text');
+      heard = 'Confirmo.';
+      await send(voice, 2);
+      expect(conversations()[0]!.confirmedOrderId).toBeTruthy();
+    });
+
+    it('si el audio no sirve como nota de voz contesta por escrito', async () => {
+      spoken = Buffer.from('otro formato');
+      await send(voice);
+      expect(sent[0]!.body.type).toBe('text');
+    });
+
+    it('reconoce el platillo de una foto y sigue con el pedido', async () => {
+      model = () =>
+        answer('Se parece a nuestro California. ¿Te lo agrego?', {
+          imagen: 'platillo',
+          descripcionImagen: 'rollo de sushi con pepino',
+        });
+      await send({ type: 'image', image: { id: '77', caption: '¿Tienen este?' } });
+      expect(request).toContain(`data:image/jpeg;base64,${JPG.toString('base64')}`);
+      expect(texts()[0]).toContain('California');
+      const conv = conversations()[0]!;
+      expect(conv.botPaused).toBe(false);
+      expect(conv.messages[0]!.content).toContain('se ve: rollo de sushi');
+      expect(JSON.stringify(conv)).not.toContain(JPG.toString('base64'));
+    });
+
+    it('un comprobante lo revisa una persona', async () => {
+      model = () => answer('Gracias', { imagen: 'comprobante' });
+      await send({ type: 'image', image: { id: '77' } });
+      expect(conversations()[0]!.botPaused).toBe(true);
+      expect(texts()[0]).toContain('Lo revisa una persona');
+    });
+  });
+
   describe('asistente del propietario', () => {
     const BOSS = '5216699998877';
     const from = (phone: string, body: string, id = `wamid.o${++counter}`) => {
@@ -427,6 +519,34 @@ describe('WhatsApp: recibe a los clientes y les contesta', () => {
       await from(CLIENT, '¿Cuánto vendieron ayer?');
       await settled(() => expect(sentTo('526691234567')).toHaveLength(1));
       expect(JSON.stringify(sentTo('526691234567'))).toContain('no puedo compartir ventas');
+    });
+
+    it('el dueño crea un producto desde WhatsApp cuando confirma', async () => {
+      await register();
+      const { categories } = app
+        .get(TenantStoreService)
+        .getBranchCatalog(cfg().organizationId, BRANCH_ID);
+      model = () => ({
+        respuesta: 'Esto haré:',
+        acciones: [
+          {
+            tipo: 'producto_crear',
+            datos: JSON.stringify({ nombre: 'Aguachile', precio: 185, categoria: categories[0]!.name }),
+          },
+        ],
+      });
+      const created = () =>
+        db().productsByOrg[cfg().organizationId]!.filter((p) => p.name === 'Aguachile');
+      await from(BOSS, 'Crea el aguachile en 185');
+      await settled(() => expect(bossText()).toContain('Responde *confirmo*'));
+      expect(created()).toHaveLength(0);
+      // Un cliente no puede confirmar por el dueño
+      model = () => answer('¿Qué te preparo?');
+      await from(CLIENT, 'confirmo');
+      await settled(() => expect(sentTo('526691234567')).toHaveLength(1));
+      expect(created()).toHaveLength(0);
+      await from(BOSS, 'Confirmo');
+      await settled(() => expect(created()).toHaveLength(1));
     });
 
     it('manda un resumen al día, a su hora, y nunca dos', async () => {

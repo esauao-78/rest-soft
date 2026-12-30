@@ -24,6 +24,7 @@ import {
   type StorefrontConfig,
   type StorefrontPaymentMethod,
   type StorefrontPaymentMethodsInfo,
+  findDeliveryZone,
   type StorefrontQuoteResponse,
   type TableQrSession,
 } from '@mesa-norte/contracts';
@@ -364,7 +365,7 @@ export class CommerceService {
     }
 
     const zip = (input.zipCode ?? '').trim();
-    const zone = config.deliveryZones.find((z) => z.zipCodes.includes(zip)) ?? null;
+    const zone = findDeliveryZone(config.deliveryZones, zip);
     if (!zone) {
       return {
         inCoverage: false,

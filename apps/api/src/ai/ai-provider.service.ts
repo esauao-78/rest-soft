@@ -30,6 +30,11 @@ const DEFAULT_MODEL: AiModelId = 'claude-opus-5-6';
 const TEXT_PROVIDERS = ['openrouter', 'anthropic'] as const;
 type TextProvider = (typeof TEXT_PROVIDERS)[number];
 
+export interface AiImage {
+  mime: 'image/jpeg' | 'image/png' | 'image/webp';
+  base64: string;
+}
+
 export interface AiRequest {
   organizationId: string;
   branchId: string;
@@ -37,7 +42,7 @@ export interface AiRequest {
   prompt: string;
   /** Esquema JSON que debe cumplir la respuesta */
   schema: Record<string, unknown>;
-  images?: Array<{ mime: 'image/jpeg' | 'image/png' | 'image/webp'; base64: string }>;
+  images?: AiImage[];
   timeoutMs?: number;
   maxOutputTokens?: number;
 }
@@ -77,7 +82,7 @@ export function isSameMonth(iso: string, now = new Date()): boolean {
 }
 
 /** Centavos MXN; siempre al menos 1 para que ningún uso aparezca como gratuito */
-function toMxnCents(usd: number): number {
+export function toMxnCents(usd: number): number {
   const configured = Number(process.env.AI_USD_MXN);
   const rate = Number.isFinite(configured) && configured > 0 ? configured : 20;
   return Math.max(1, Math.ceil(usd * rate * 100));
@@ -296,6 +301,18 @@ export class AiProviderService {
     return this.monthMetrics(branchId)
       .filter((m) => m.keySource === 'propia')
       .reduce((sum, m) => sum + m.estimatedCostCents, 0);
+  }
+
+  // ---------- Voz ----------
+
+  /** Clave de ElevenLabs que toca usar: la de Restia con créditos del plan, si no la del negocio */
+  voiceKey(organizationId: string, branchId: string): { key: string; source: AiKeySource } | null {
+    const shared = this.readKey(null, 'elevenlabs');
+    if (shared && this.credits(organizationId).available) return { key: shared, source: 'restia' };
+    const own = this.readKey(organizationId, 'elevenlabs');
+    const budget =
+      this.store.getRawDatabase().whatsappConfigByBranch[branchId]?.monthlyBudgetCents ?? 0;
+    return own && this.ownSpendCents(branchId) < budget ? { key: own, source: 'propia' } : null;
   }
 
   // ---------- Llamadas ----------

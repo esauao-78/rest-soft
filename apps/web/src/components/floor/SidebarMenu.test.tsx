@@ -55,6 +55,7 @@ describe('SidebarMenu', () => {
     render(<SidebarMenu currentHref="/operacion/mesas" views={[...ALL_USER_VIEWS]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Marketing' }));
     expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Copiloto',
       'Campañas y ventas',
       'Páginas de promociones',
       'Formularios y encuestas',
@@ -73,12 +74,12 @@ describe('SidebarMenu', () => {
     );
   });
 
-  it('muestra las tareas a todos y las automatizaciones solo con WhatsApp', () => {
+  it('muestra las tareas a todos y las automatizaciones solo con Marketing', () => {
     const { unmount } = render(<SidebarMenu currentHref="/operacion/tareas" views={['caja']} />);
     expect(screen.getByRole('link', { name: 'Tareas' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Clientes y tienda' })).toBeNull();
     unmount();
-    render(<SidebarMenu currentHref="/operacion/automatizaciones" views={['whatsapp']} />);
+    render(<SidebarMenu currentHref="/operacion/automatizaciones" views={['marketing']} />);
     expect(screen.getByRole('link', { name: 'Automatizaciones' })).toBeTruthy();
   });
 

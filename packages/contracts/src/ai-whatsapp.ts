@@ -5,6 +5,7 @@ export type LlmProviderKind =
   | 'openai'
   | 'anthropic'
   | 'openrouter'
+  | 'elevenlabs'
   | 'local_sandbox';
 
 /** Servicios de IA cuya clave se puede guardar */
@@ -148,11 +149,22 @@ export interface WhatsAppBotConfig {
   autoReply?: boolean;
   /** Lo que el negocio quiere que el asistente sepa: ubicación, promociones, formas de pago… */
   knowledge?: string;
+  /** Contesta con nota de voz a quien manda una nota de voz */
+  voiceReplies?: boolean;
+  /** Voz de ElevenLabs elegida; vacío = la primera en español de la cuenta */
+  voiceId?: string;
   /** Dirección de la web para los enlaces que se envían al cliente */
   webOrigin?: string;
   /** Último mensaje de un cliente recibido desde WhatsApp */
   lastInboundAt?: string;
   updatedAt: string;
+}
+
+/** Voz disponible en la cuenta de ElevenLabs */
+export interface AiVoiceOption {
+  id: string;
+  name: string;
+  spanish: boolean;
 }
 
 /** Datos para que Meta entregue los mensajes a Restia; solo para dueño y gerente */
@@ -274,6 +286,8 @@ export interface ConversationMessage {
   morePartIds?: string[];
   /** Platillo cuya foto se envía en este mensaje */
   photoProductId?: string;
+  /** Salió como nota de voz; `content` es lo que dice */
+  spoken?: boolean;
   /** Ausente mientras se envía y en mensajes que no salieron de Restia */
   delivery?: 'enviado' | 'fallido';
   deliveryDetail?: string;

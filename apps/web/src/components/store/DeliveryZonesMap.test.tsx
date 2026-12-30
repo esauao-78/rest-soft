@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadZipAreas, toggleZip, zipAt } from '@/lib/zip-areas';
+import { loadCityZips, loadZipAreas, toggleZip, zipAt } from '@/lib/zip-areas';
 import { DeliveryZonesMap } from './DeliveryZonesMap';
 import { ZonePlaceFields } from './ZonePlaceFields';
 
@@ -14,6 +14,8 @@ const place = (props: Partial<Parameters<typeof ZonePlaceFields>[0]> = {}) => (
     zips=""
     onPlace={() => undefined}
     onAddZip={() => undefined}
+    wholeCity={false}
+    onWholeCity={() => undefined}
     {...props}
   />
 );
@@ -29,9 +31,19 @@ describe('Mapa de zonas de entrega', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
+        if (url.includes('/geo/mgem/25/012')) {
+          // Un recuadro alrededor de la ciudad de Mazatlán
+          const box = [[-106.5, 23.17], [-106.35, 23.17], [-106.35, 23.33], [-106.5, 23.33], [-106.5, 23.17]];
+          return Response.json({ features: [{ geometry: { type: 'Polygon', coordinates: [box] } }] });
+        }
         if (url.startsWith('https://gaia.inegi')) {
           return url.endsWith('/25')
-            ? Response.json({ datos: [{ nomgeo: 'Mazatlán' }, { nomgeo: 'Ahome' }] })
+            ? Response.json({
+                datos: [
+                  { nomgeo: 'Mazatlán', cve_mun: '012' },
+                  { nomgeo: 'Ahome', cve_mun: '001' },
+                ],
+              })
             : new Response('', { status: 500 });
         }
         if (url.startsWith('https://nominatim')) {
@@ -106,6 +118,24 @@ describe('Mapa de zonas de entrega', () => {
     await screen.findByRole('option', { name: 'Mazatlán' });
     fireEvent.change(screen.getByLabelText('Ciudad o municipio'), { target: { value: 'Mazatlán' } });
     expect(onPlace).toHaveBeenLastCalledWith({ state: 'Sinaloa', city: 'Mazatlán' });
+  });
+
+  it('reúne los códigos de todo el municipio y deja fuera los de otros', async () => {
+    const { zips } = await loadCityZips({ state: 'Sinaloa', city: 'mazatlan' });
+    expect(zips).toEqual(expect.arrayContaining(['82120', '82190']));
+    expect(zips.every((zip) => zip.startsWith('82'))).toBe(true);
+    await expect(loadCityZips({ state: 'Sinaloa', city: 'Otra' })).rejects.toThrow('Elige la ciudad');
+  });
+
+  it('marca la entrega en todo el municipio sin pedir códigos', async () => {
+    const onWholeCity = vi.fn();
+    const { rerender } = render(place({ state: 'Sinaloa', city: 'Mazatlán', onWholeCity }));
+    await screen.findByRole('option', { name: 'Mazatlán' });
+    fireEvent.click(screen.getByRole('checkbox', { name: /todo el municipio de Mazatlán/ }));
+    await waitFor(() => expect(onWholeCity).toHaveBeenCalled());
+    expect(onWholeCity.mock.lastCall?.[0].zips).toContain('82120');
+    rerender(place({ state: 'Sinaloa', city: 'Mazatlán', wholeCity: true }));
+    expect(screen.queryByLabelText('Agregar colonia, barrio o código postal')).toBeNull();
   });
 
   it('deja escribir la ciudad si la lista no carga', async () => {

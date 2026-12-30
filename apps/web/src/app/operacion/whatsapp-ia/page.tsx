@@ -222,6 +222,9 @@ export default function WhatsappIaPage() {
                   branchId={branchId}
                   config={state.config}
                   metrics={state.metrics}
+                  hasVoiceKey={state.account.keys.some(
+                    (k) => k.provider === 'elevenlabs' && k.configured,
+                  )}
                   busy={busy}
                   run={run}
                 />

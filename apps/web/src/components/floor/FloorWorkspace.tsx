@@ -27,7 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ROLE_LABELS,
+  memberRoleLabel,
   calculateOrderTotalCents,
   formatMxn,
   resolveMemberAllowedViews,
@@ -764,7 +764,7 @@ export function FloorWorkspace({
                 {authSession ? authSession.user.fullName : 'Carlos Vega'}
               </div>
               <div className="text-[11px] text-white/75">
-                {authSession ? ROLE_LABELS[authSession.role] : 'Mesero'}
+                {authSession ? memberRoleLabel(authSession) : 'Mesero'}
               </div>
             </div>
           </div>

@@ -36,6 +36,8 @@ interface ZoneForm {
   state: string;
   city: string;
   zips: string;
+  wholeCity: boolean;
+  prefixes: string[];
   fee: string;
   min: string;
   eta: string;
@@ -52,6 +54,8 @@ const toForm = (zone: DeliveryZoneConfig): ZoneForm => ({
   state: zone.state ?? '',
   city: zone.city ?? '',
   zips: zone.zipCodes.join(', '),
+  wholeCity: zone.wholeCity === true,
+  prefixes: zone.zipPrefixes ?? [],
   fee: String(zone.deliveryFeeCents / 100),
   min: String(zone.minOrderCents / 100),
   eta: String(zone.etaMinutes),
@@ -63,6 +67,7 @@ const fromForm = (zone: ZoneForm): DeliveryZoneConfig => ({
   state: zone.state || undefined,
   city: zone.city.trim() || undefined,
   zipCodes: splitZips(zone.zips),
+  ...(zone.wholeCity ? { wholeCity: true, zipPrefixes: zone.prefixes } : {}),
   deliveryFeeCents: requireMoney(parseMoney(zone.fee), `el envío de «${zone.name}»`, true),
   minOrderCents: requireMoney(parseMoney(zone.min), `el pedido mínimo de «${zone.name}»`, true),
   etaMinutes: Number(zone.eta),
@@ -310,7 +315,7 @@ export default function AppRestiaPage() {
               <h2 className="text-base font-extrabold">Entregas</h2>
               <p className="text-sm text-[#48606A]">
                 Las entregas las hacen tus propios repartidores. Solo se aceptan pedidos a domicilio de
-                los códigos postales que agregues.
+                los lugares que agregues: códigos postales o todo un municipio.
               </p>
             </div>
             <Toggle label="Recoger en el local" checked={pickup} onChange={setPickup} />
@@ -330,8 +335,26 @@ export default function AppRestiaPage() {
                   state={zone.state}
                   city={zone.city}
                   zips={zone.zips}
+                  wholeCity={zone.wholeCity}
+                  onWholeCity={(found) =>
+                    setZone(
+                      index,
+                      found
+                        ? {
+                            wholeCity: true,
+                            zips: found.zips.join(', '),
+                            prefixes: found.prefixes,
+                            ...(zone.name.trim() ? {} : { name: `Todo ${zone.city}`.slice(0, 60) }),
+                          }
+                        : { wholeCity: false, prefixes: [] },
+                    )
+                  }
                   onPlace={(next) => {
-                    setZone(index, next);
+                    // Los códigos de todo un municipio no sirven para otro
+                    setZone(index, {
+                      ...next,
+                      ...(zone.wholeCity ? { wholeCity: false, zips: '', prefixes: [] } : {}),
+                    });
                     if (next.city) setPlace(next);
                   }}
                   onAddZip={(zip) =>
@@ -344,7 +367,7 @@ export default function AppRestiaPage() {
                     )
                   }
                 />
-                <Field label="Códigos postales de la zona" hint="Aquí se entrega. Puedes corregirlos a mano, separados con comas.">
+                {!zone.wholeCity && <Field label="Códigos postales de la zona" hint="Aquí se entrega. Puedes corregirlos a mano, separados con comas.">
                   <input
                     required
                     inputMode="text"
@@ -352,7 +375,7 @@ export default function AppRestiaPage() {
                     onChange={(e) => setZone(index, { zips: e.target.value })}
                     className={INPUT}
                   />
-                </Field>
+                </Field>}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Field label="Envío">
                     <MoneyInput value={zone.fee} onChange={(fee) => setZone(index, { fee })} />
@@ -394,6 +417,8 @@ export default function AppRestiaPage() {
                     name: '',
                     ...near,
                     zips: '',
+                    wholeCity: false,
+                    prefixes: [],
                     fee: '',
                     min: '0',
                     eta: '40',

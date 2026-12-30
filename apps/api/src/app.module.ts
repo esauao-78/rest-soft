@@ -12,7 +12,12 @@ import { MetaSignupService } from './ai/meta-signup.service';
 import { OwnerAssistantService } from './ai/owner-assistant.service';
 import { OwnerReportService } from './ai/owner-report.service';
 import { WhatsappInboxService } from './ai/whatsapp-inbox.service';
+import { VoiceService } from './ai/voice.service';
 import { AuthService } from './auth/auth.service';
+import { CopilotActionsService } from './copilot/copilot-actions.service';
+import { CopilotFactsService } from './copilot/copilot-facts.service';
+import { CopilotController } from './copilot/copilot.controller';
+import { CopilotService } from './copilot/copilot.service';
 import { CashService } from './cash/cash.service';
 import { SalesHistoryService } from './cash/sales-history.service';
 import { DeliveryLogisticsService } from './delivery/delivery-logistics.service';
@@ -78,7 +83,7 @@ import { TenantStoreService } from './store/tenant-store.service';
 import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
-  controllers: [FinanceController, InvoicingController, MarketingController, FormsController, PublicFormsController, PromoPagesController, PublicPromoPagesController, EmailController, PublicEmailController, CampaignsController, PublicCampaignsController, FlowsController, OperationsController, ApiController],
+  controllers: [FinanceController, InvoicingController, MarketingController, FormsController, PublicFormsController, PromoPagesController, PublicPromoPagesController, EmailController, PublicEmailController, CampaignsController, PublicCampaignsController, FlowsController, CopilotController, OperationsController, ApiController],
   providers: [
     { provide: APP_GUARD, useClass: SubscriptionGuard },
     TenantStoreService,
@@ -118,9 +123,13 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     AiProviderService,
     AiWhatsappService,
     OwnerReportService,
+    VoiceService,
     OwnerAssistantService,
     WhatsappInboxService,
     MetaSignupService,
+    CopilotFactsService,
+    CopilotActionsService,
+    CopilotService,
     PaymentsCfdiService,
     InvoicingService,
     SaasBillingService,

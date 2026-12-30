@@ -10,7 +10,7 @@ import {
 const PROVIDER_HELP: Record<AiProviderId, string> = {
   openrouter: 'Se usa primero.',
   anthropic: 'Respaldo si OpenRouter falla o no está configurado.',
-  elevenlabs: 'Para voz. Se guarda, pero todavía ninguna función la usa.',
+  elevenlabs: 'Para escuchar notas de voz y contestar con voz en WhatsApp.',
 };
 
 /** Claves de IA: solo se muestran los últimos 4 caracteres; nunca se devuelve la clave */

@@ -12,6 +12,7 @@ import {
   Package,
   ReceiptText,
   Settings2,
+  Sparkles,
   ShoppingBag,
   Truck,
   Users,
@@ -86,11 +87,11 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     label: 'Marketing',
     icon: Megaphone,
     items: [
-      { href: '/operacion/campanas', label: 'Campañas y ventas', views: ['clientes'] },
-      { href: '/operacion/promociones-web', label: 'Páginas de promociones', views: ['clientes'] },
-      { href: '/operacion/formularios', label: 'Formularios y encuestas', views: ['clientes'] },
-      { href: '/operacion/correos', label: 'Correos masivos', views: ['clientes'] },
-      { href: '/operacion/automatizaciones', label: 'Automatizaciones', views: ['whatsapp'] },
+      { href: '/operacion/campanas', label: 'Campañas y ventas', views: ['marketing'] },
+      { href: '/operacion/promociones-web', label: 'Páginas de promociones', views: ['marketing'] },
+      { href: '/operacion/formularios', label: 'Formularios y encuestas', views: ['marketing'] },
+      { href: '/operacion/correos', label: 'Correos masivos', views: ['marketing'] },
+      { href: '/operacion/automatizaciones', label: 'Automatizaciones', views: ['marketing'] },
     ],
   },
   {
@@ -189,6 +190,8 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
   },
 ];
 
+const COPILOT: MenuItem = { href: '/copiloto', label: 'Copiloto', views: ['copiloto'] };
+
 /** Lista del menú abierta la última vez, para encontrarla igual al regresar a Mesas */
 const OPEN_KEY = 'mesa-norte:menu:abierto:v1';
 
@@ -196,7 +199,7 @@ const pathOf = (href: string) => href.split('?')[0]!;
 
 /** Opción del menú que corresponde a una dirección; sin coincidencia exacta, la de su módulo */
 export function menuItemOf(href: string): { href: string; label: string } | null {
-  const items = MENU.flatMap((group) => group.items);
+  const items = [COPILOT, ...MENU.flatMap((group) => group.items)];
   return (
     items.find((item) => item.href === href) ??
     items.find((item) => pathOf(item.href) === pathOf(href)) ??
@@ -244,6 +247,23 @@ export function SidebarMenu({
 
   return (
     <nav aria-label="Módulos" className="space-y-0.5">
+      {COPILOT.views.some((view) => views.includes(view)) && (
+        <Link
+          href={COPILOT.href}
+          onClick={onNavigate}
+          title={COPILOT.label}
+          aria-label={COPILOT.label}
+          aria-current={currentHref === COPILOT.href ? 'page' : undefined}
+          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold md:min-h-[40px] ${
+            currentHref === COPILOT.href
+              ? 'bg-[#103D40] text-white'
+              : 'text-[#162A32] hover:bg-[#F6F7F9]'
+          } ${collapsed ? 'justify-center px-0' : ''}`}
+        >
+          <Sparkles className="h-5 w-5 shrink-0" aria-hidden="true" />
+          {!collapsed && COPILOT.label}
+        </Link>
+      )}
       {groups.map((group) => {
         const Icon = group.icon;
         const open = !collapsed && openKey === group.key;
