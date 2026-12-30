@@ -1350,6 +1350,16 @@ export class TenantStoreService {
     this.db.productsByOrg[organizationId] = existing
       ? list.map((p) => (p.id === existing.id ? nextProduct : p))
       : [...list, nextProduct];
+    // Su existencia por pieza lleva el mismo nombre y costo que el producto
+    if (existing) {
+      const costCents = nextProduct.costMode === 'manual' ? nextProduct.costCents : null;
+      for (const piece of this.piecesOfProduct(organizationId, existing.id)) {
+        if (piece.name === existing.name) piece.name = name;
+        if (costCents !== null && costCents !== existing.costCents) {
+          piece.avgCostPerMajorUnitCents = costCents;
+        }
+      }
+    }
     if (existing && existing.name !== name) {
       const renamedList = this.db.productsByOrg[organizationId]!;
       for (const combo of renamedList) {
@@ -1372,6 +1382,37 @@ export class TenantStoreService {
     });
     this.saveToDisk(this.db);
     return { ok: true, product: nextProduct };
+  }
+
+  private piecesOfProduct(organizationId: string, productId: string) {
+    return this.db.branches
+      .filter((b) => b.organizationId === organizationId)
+      .flatMap((b) => this.db.ingredientsByBranch[b.id] ?? [])
+      .filter((i) => i.productId === productId);
+  }
+
+  /** Al borrar el producto se va su existencia; si otra receta la usa, queda como ingrediente */
+  private removePiecesOfProduct(organizationId: string, productId: string): void {
+    const recipes = this.db.productRecipesByOrg[organizationId] ?? [];
+    const others = [
+      ...recipes.filter((r) => r.productId !== productId),
+      ...(this.db.subRecipesByOrg[organizationId] ?? []),
+    ];
+    const pieces = this.piecesOfProduct(organizationId, productId);
+    if (pieces.length === 0) return;
+    const ids = new Set(pieces.map((i) => i.id));
+    const used = others.some((r) => r.lines.some((l) => ids.has(l.refId)));
+    for (const piece of pieces) {
+      if (used) delete piece.productId;
+      else {
+        this.db.ingredientsByBranch[piece.branchId] = this.db.ingredientsByBranch[
+          piece.branchId
+        ]!.filter((i) => i.id !== piece.id);
+      }
+    }
+    this.db.productRecipesByOrg[organizationId] = recipes.filter(
+      (r) => r.productId !== productId || r.lines.some((l) => !ids.has(l.refId)),
+    );
   }
 
   deleteProduct(
@@ -1402,6 +1443,7 @@ export class TenantStoreService {
       };
     }
     this.db.productsByOrg[organizationId] = list.filter((p) => p.id !== productId);
+    this.removePiecesOfProduct(organizationId, productId);
     this.appendAudit({
       organizationId,
       branchId: null,

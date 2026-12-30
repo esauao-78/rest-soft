@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
   formatBaseQuantity,
+  formatMxn,
   getIngredientAvailableBaseQty,
   type CatalogProduct,
   type InventoryIngredient,
@@ -13,7 +14,8 @@ import {
   type SupplierRecord,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
-import { BUTTON, Field, INPUT, Notice, Toggle } from '@/components/suite/kit';
+import { parseMoney, todayIso } from '@/lib/suite';
+import { BUTTON, DateField, Field, INPUT, MoneyInput, Notice, Toggle } from '@/components/suite/kit';
 
 export interface SaleValues {
   available: boolean;
@@ -25,6 +27,12 @@ export interface SaleValues {
   sellWithoutStock: boolean;
   onHand: string;
   min: string;
+  /** De dónde salen las piezas que se agregan: ya estaban, o se compraron y son un gasto */
+  origin: 'conteo' | 'compra';
+  unitCost: string;
+  payment: 'contado' | 'credito';
+  dueDate: string;
+  purchaseKey: string;
 }
 
 export function saleValuesOf(
@@ -41,6 +49,11 @@ export function saleValuesOf(
     sellWithoutStock: product?.sellWithoutStock ?? false,
     onHand: own ? String(own.onHandBaseQty) : '',
     min: own ? String(own.minStockBaseQty) : '',
+    origin: 'conteo',
+    unitCost: '',
+    payment: 'contado',
+    dueDate: '',
+    purchaseKey: '',
   };
 }
 
@@ -54,15 +67,35 @@ export const salePayload = (v: SaleValues): Partial<CatalogProduct> => ({
   sellWithoutStock: v.sellWithoutStock,
 });
 
-export type StockInput = { onHand?: number; min?: number };
+export type StockInput = Parameters<typeof apiClient.setProductStock>[2];
+
+/** Piezas que se suman a las que ya había */
+export const addedPieces = (values: SaleValues, before: number) =>
+  Math.max(0, (Number(values.onHand) || 0) - before);
 
 /** Lo que cambió de la existencia; una cifra sin tocar no pisa lo vendido mientras se editaba */
 export function stockInput(values: SaleValues, before: SaleValues | null): StockInput | null {
   if (!values.trackStock) return null;
   const changed = (key: 'onHand' | 'min') =>
     values[key].trim() !== '' && values[key] !== before?.[key] ? Number(values[key]) : undefined;
-  const onHand = changed('onHand');
+  // Sin existencia registrada empieza en cero: vacía dejaría vender sin límite
+  const empty = !before?.onHand && values.onHand.trim() === '';
+  const onHand = empty ? 0 : changed('onHand');
   const min = changed('min');
+  const quantity = addedPieces(values, Number(before?.onHand) || 0);
+  if (values.origin === 'compra' && quantity > 0) {
+    return {
+      min,
+      purchase: {
+        quantity,
+        unitCostCents: parseMoney(values.unitCost) ?? 0,
+        supplierId: values.supplierId,
+        paymentMode: values.payment,
+        ...(values.payment === 'credito' ? { dueDate: values.dueDate } : {}),
+        idempotencyKey: values.purchaseKey,
+      },
+    };
+  }
   return onHand === undefined && min === undefined ? null : { onHand, min };
 }
 
@@ -242,16 +275,26 @@ export function StockFields({
   suppliers,
   recipe,
   own = null,
+  branchId,
+  cost,
+  onSupplierCreated,
 }: FieldsProps & {
   suppliers: readonly SupplierRecord[];
+  branchId: string;
+  /** Costo capturado en el producto, para proponerlo como precio de compra */
+  cost: string;
+  onSupplierCreated: (supplier: SupplierRecord) => void;
   /** Existencias que descuenta: insumos de la receta, o piezas del propio producto */
   recipe: boolean;
   own?: InventoryIngredient | null;
 }) {
+  const added = recipe || !values.trackStock ? 0 : addedPieces(values, own?.onHandBaseQty ?? 0);
+  const buying = added > 0 && values.origin === 'compra';
   return (
     <div className="space-y-3">
       <Field label="Proveedor">
         <select
+          required={buying}
           value={values.supplierId}
           onChange={(e) => onChange({ supplierId: e.target.value })}
           className={INPUT}
@@ -266,6 +309,13 @@ export function StockFields({
             ))}
         </select>
       </Field>
+      <NewSupplier
+        branchId={branchId}
+        onCreated={(supplier) => {
+          onSupplierCreated(supplier);
+          onChange({ supplierId: supplier.id });
+        }}
+      />
       <div>
         <Toggle
           label="Controlar stock"
@@ -293,18 +343,20 @@ export function StockFields({
           {!recipe && (
             <div className="grid grid-cols-2 gap-3">
               <Field
-                label="Existencia actual"
+                label={own ? 'Existencia actual' : 'Existencia actual (opcional)'}
                 hint={
                   own && own.reservedBaseQty > 0
                     ? `Libres: ${formatBaseQuantity(getIngredientAvailableBaseQty(own), 'pza')}`
-                    : 'Piezas'
+                    : own
+                      ? 'Piezas'
+                      : 'Piezas. Vacío empieza en 0.'
                 }
               >
                 <input
                   type="number"
                   min={0}
                   step={1}
-                  required
+                  required={own !== null}
                   value={values.onHand}
                   onChange={(e) => onChange({ onHand: e.target.value })}
                   className={INPUT}
@@ -322,8 +374,158 @@ export function StockFields({
               </Field>
             </div>
           )}
+          {added > 0 && (
+            <fieldset className="space-y-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3">
+              <legend className="px-1 text-sm font-semibold">
+                {added === 1 ? '¿De dónde sale esa pieza?' : `¿De dónde salen esas ${added} piezas?`}
+              </legend>
+              {(
+                [
+                  ['conteo', 'Ya las tenía', 'Solo suma existencia. No es un gasto nuevo.'],
+                  ['compra', 'Las compré', 'Se registra como compra y aparece en Gastos.'],
+                ] as const
+              ).map(([origin, title, hint]) => (
+                <label key={origin} className="flex min-h-[44px] cursor-pointer items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="stock-origin"
+                    checked={values.origin === origin}
+                    onChange={() =>
+                      onChange({
+                        origin,
+                        ...(origin === 'compra'
+                          ? {
+                              unitCost: values.unitCost || cost,
+                              dueDate:
+                                values.dueDate || todayIso(new Date(Date.now() + 15 * 86_400_000)),
+                              purchaseKey: `pur-${crypto.randomUUID()}`,
+                            }
+                          : {}),
+                      })
+                    }
+                    className="mt-0.5 h-5 w-5 shrink-0 accent-[#103D40]"
+                  />
+                  <span>
+                    <span className="font-semibold">{title}</span>
+                    <span className="block text-xs text-[#48606A]">{hint}</span>
+                  </span>
+                </label>
+              ))}
+              {buying && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Pagaste por pieza">
+                      <MoneyInput
+                        value={values.unitCost}
+                        onChange={(unitCost) => onChange({ unitCost })}
+                      />
+                    </Field>
+                    <Field label="¿Cómo se paga?">
+                      <select
+                        value={values.payment}
+                        onChange={(e) =>
+                          onChange({ payment: e.target.value as SaleValues['payment'] })
+                        }
+                        className={INPUT}
+                      >
+                        <option value="contado">Ya se pagó</option>
+                        <option value="credito">A crédito</option>
+                      </select>
+                    </Field>
+                  </div>
+                  {values.payment === 'credito' && (
+                    <DateField
+                      label="Vence el"
+                      value={values.dueDate}
+                      onChange={(dueDate) => onChange({ dueDate })}
+                    />
+                  )}
+                  <p className="text-sm">
+                    Compra de <strong>{formatMxn(added * (parseMoney(values.unitCost) ?? 0))}</strong>.{' '}
+                    {values.payment === 'contado'
+                      ? 'Sale de tu cuenta bancaria principal.'
+                      : 'Queda en la cuenta corriente del proveedor.'}
+                  </p>
+                  {!values.supplierId && (
+                    <p className="text-sm font-semibold text-[#8A4B00]">
+                      Elige arriba a qué proveedor se lo compraste.
+                    </p>
+                  )}
+                </div>
+              )}
+            </fieldset>
+          )}
         </>
       )}
+    </div>
+  );
+}
+
+function NewSupplier({
+  branchId,
+  onCreated,
+}: {
+  branchId: string;
+  onCreated: (supplier: SupplierRecord) => void;
+}) {
+  const [name, setName] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (name === null) {
+    return (
+      <button
+        type="button"
+        onClick={() => setName('')}
+        className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-[#134B9A] underline"
+      >
+        <Plus className="h-4 w-4" aria-hidden="true" />
+        Nuevo proveedor
+      </button>
+    );
+  }
+  const create = async () => {
+    if (busy || name.trim().length < 2) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { supplier } = await apiClient.createSupplier(branchId, { name: name.trim() });
+      onCreated(supplier);
+      setName(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo agregar el proveedor.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3">
+      <Field label="Nombre del proveedor">
+        <input
+          autoFocus
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            void create();
+          }}
+          className={INPUT}
+        />
+      </Field>
+      {error && <Notice kind="error">{error}</Notice>}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={busy || name.trim().length < 2}
+          onClick={() => void create()}
+          className={BUTTON.dark}
+        >
+          {busy ? 'Guardando…' : 'Agregar proveedor'}
+        </button>
+        <button type="button" onClick={() => setName(null)} className={BUTTON.plain}>
+          Cancelar
+        </button>
+      </div>
     </div>
   );
 }

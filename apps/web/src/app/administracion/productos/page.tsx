@@ -350,6 +350,7 @@ export default function ProductosCatalogoPage() {
       const productId = createdRes.product.id;
       // El producto ya existe: si falla la receta o la existencia se avisa y se corrige en su ficha
       let warning: string | null = null;
+      let bought = false;
       try {
         if (copiesRecipe) {
           await apiClient.saveProductRecipe(branchId, productId, {
@@ -361,6 +362,7 @@ export default function ProductosCatalogoPage() {
         } else {
           const stock = stockInput(newSale, null);
           if (stock) await apiClient.setProductStock(branchId, productId, stock);
+          bought = Boolean(stock?.purchase);
         }
       } catch (err) {
         warning = err instanceof Error ? err.message : 'No se guardó la existencia del producto.';
@@ -381,7 +383,9 @@ export default function ProductosCatalogoPage() {
       await loadCatalog(branchId);
       // Abrir automáticamente la ficha completa del producto recién capturado (foto, tiempo prep, stock, modificadores)
       setEditingProductId(productId);
-      setNotice('Producto creado. Ahora puedes subir su foto, tiempo de preparación y ajustar extras.');
+      setNotice(
+        `Producto creado.${bought ? ' La compra ya aparece en Gastos.' : ''} Ahora puedes subir su foto, tiempo de preparación y ajustar extras.`,
+      );
       if (warning) setError(`El producto se creó, pero: ${warning}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo crear el producto.');
@@ -458,7 +462,11 @@ export default function ProductosCatalogoPage() {
       if (stock) await apiClient.setProductStock(branchId, editingProductId, stock);
       await loadCatalog(branchId);
       setEditingProductId(null);
-      setNotice('Cambios del producto guardados correctamente.');
+      setNotice(
+        stock?.purchase
+          ? 'Cambios guardados. La compra ya aparece en Gastos.'
+          : 'Cambios del producto guardados correctamente.',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudieron guardar los cambios.');
     } finally {
@@ -1599,6 +1607,9 @@ export default function ProductosCatalogoPage() {
                   onChange={changeNewSale}
                   suppliers={suppliers}
                   recipe={newCostMode === 'auto_recipe' && Boolean(selectedRecipeId)}
+                  branchId={branchId ?? ''}
+                  cost={newCostPesos}
+                  onSupplierCreated={(supplier) => setSuppliers((prev) => [...prev, supplier])}
                 />
               </fieldset>
               {/* Seleccionar grupos de extras reutilizables ya capturados */}

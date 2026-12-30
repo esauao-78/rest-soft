@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import {
   STOCK_LEVEL_LABELS,
   formatMxn,
@@ -9,13 +10,15 @@ import {
   tracksStock,
   type InventoryIngredient,
   type InventoryInputUnit,
+  type CatalogProduct,
   type StockLevel,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
 import { UNITS_OF, bigUnit, inUnit, parseQuantity, stockValueCents } from '@/lib/inventory-units';
-import { matchesText, sumBy } from '@/lib/suite';
+import { matchesText, parseMoney, sumBy } from '@/lib/suite';
 import { shortQuantity } from '@/lib/technical-sheet';
 import {
+  BUTTON,
   Badge,
   DataTable,
   ExportButton,
@@ -24,7 +27,10 @@ import {
   FormDialog,
   INPUT,
   Kpis,
+  MoneyInput,
+  Toggle,
   Toolbar,
+  requireMoney,
   type Column,
 } from '@/components/suite/kit';
 import { categoriesOf, categoryOf } from './IngredientsTab';
@@ -46,11 +52,13 @@ const TONES: Record<StockLevel, 'ok' | 'warn' | 'error' | 'muted'> = {
 export function StockTab({
   branchId,
   items,
+  products,
   loading,
   onDone,
 }: {
   branchId: string;
   items: InventoryIngredient[];
+  products: readonly CatalogProduct[];
   loading: boolean;
   onDone: (message: string) => Promise<void>;
 }) {
@@ -59,6 +67,7 @@ export function StockTab({
   const [category, setCategory] = useState('');
   const [level, setLevel] = useState('');
   const [editing, setEditing] = useState<InventoryIngredient | null>(null);
+  const [removing, setRemoving] = useState<InventoryIngredient | null>(null);
 
   const tracked = items.filter(tracksStock);
   const rows = tracked.filter(
@@ -182,6 +191,19 @@ export function StockTab({
           item={editing}
           onClose={() => setEditing(null)}
           onDone={onDone}
+          onRemove={() => {
+            setEditing(null);
+            setRemoving(editing);
+          }}
+        />
+      )}
+      {removing && (
+        <RemoveDialog
+          branchId={branchId}
+          item={removing}
+          inMenu={products.some((p) => p.id === removing.productId)}
+          onClose={() => setRemoving(null)}
+          onDone={onDone}
         />
       )}
     </div>
@@ -193,18 +215,22 @@ function AdjustDialog({
   item,
   onClose,
   onDone,
+  onRemove,
 }: {
   branchId: string;
   item: InventoryIngredient;
   onClose: () => void;
   onDone: (message: string) => Promise<void>;
+  onRemove: () => void;
 }) {
+  const initialCost = (item.avgCostPerMajorUnitCents / 100).toFixed(2);
+  const [cost, setCost] = useState(initialCost);
   const [unit, setUnit] = useState<InventoryInputUnit>(bigUnit(item.baseUnit));
   const [counted, setCounted] = useState(String(inUnit(item.onHandBaseQty, unit)));
   const [reason, setReason] = useState('');
   return (
     <FormDialog
-      title={`Corregir existencia de ${item.name}`}
+      title={`Corregir ${item.name}`}
       submitLabel="Guardar"
       onClose={onClose}
       onSubmit={async () => {
@@ -215,8 +241,11 @@ function AdjustDialog({
           countedInput: quantity,
           unit,
           reason: reason.trim() || 'Corrección de existencia',
+          ...(cost === initialCost
+            ? {}
+            : { unitCostPerMajorCents: requireMoney(parseMoney(cost), 'el costo', true) }),
         });
-        await onDone(`Se corrigió la existencia de ${item.name}.`);
+        await onDone(`Se corrigió ${item.name}.`);
       }}
     >
       <p className="text-sm text-[#48606A]">
@@ -245,9 +274,75 @@ function AdjustDialog({
           </select>
         </Field>
       </div>
+      <Field
+        label={`Costo por ${bigUnit(item.baseUnit)}`}
+        hint={item.productId ? 'También cambia el costo del producto.' : 'Se usa en tus recetas.'}
+      >
+        <MoneyInput value={cost} onChange={setCost} />
+      </Field>
       <Field label="Motivo (opcional)">
         <input value={reason} onChange={(e) => setReason(e.target.value)} className={INPUT} />
       </Field>
+      <p className="text-sm text-[#48606A]">
+        Corregir no cuenta como gasto. Si compraste más,{' '}
+        <Link href="/proveedores?ver=compras" className="font-semibold text-[#134B9A] underline">
+          registra la compra
+        </Link>
+        .
+      </p>
+      <button type="button" onClick={onRemove} className={BUTTON.danger}>
+        Eliminar del stock
+      </button>
+    </FormDialog>
+  );
+}
+
+function RemoveDialog({
+  branchId,
+  item,
+  inMenu,
+  onClose,
+  onDone,
+}: {
+  branchId: string;
+  item: InventoryIngredient;
+  /** El artículo es un producto que sigue en el catálogo */
+  inMenu: boolean;
+  onClose: () => void;
+  onDone: (message: string) => Promise<void>;
+}) {
+  const [withProduct, setWithProduct] = useState(false);
+  return (
+    <FormDialog
+      title={`¿Eliminar ${item.name}?`}
+      submitLabel="Eliminar"
+      danger
+      onClose={onClose}
+      onSubmit={async () => {
+        if (withProduct) await apiClient.deleteProduct(branchId, item.productId!);
+        else await apiClient.deleteIngredient(branchId, item.id);
+        await onDone(
+          withProduct
+            ? `Se eliminó ${item.name} del menú y del stock.`
+            : `Se eliminó ${item.name} del stock.`,
+        );
+      }}
+    >
+      <p className="text-sm">
+        {withProduct
+          ? 'Se borra del menú y del stock en todas las sucursales.'
+          : inMenu
+            ? 'Se borra su existencia en esta sucursal. El producto sigue en tu menú y se vende sin controlar stock.'
+            : 'Se quita de esta sucursal junto con su existencia. Si alguna receta lo usa, primero hay que quitarlo de ahí.'}{' '}
+        Las compras y los movimientos ya registrados se conservan.
+      </p>
+      {inMenu && (
+        <Toggle
+          label="Eliminar también el producto del menú, en todas las sucursales"
+          checked={withProduct}
+          onChange={setWithProduct}
+        />
+      )}
     </FormDialog>
   );
 }

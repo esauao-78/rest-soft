@@ -123,6 +123,22 @@ export interface RecordStockCountInput {
   countedInput: number;
   unit: InventoryInputUnit;
   reason?: string;
+  /** Corrige también el costo por kg, L o pieza */
+  unitCostPerMajorCents?: number;
+}
+
+export interface ProductStockInput {
+  onHand?: number;
+  min?: number;
+  /** Las piezas nuevas se compraron: entran como compra y no como conteo */
+  purchase?: {
+    quantity: number;
+    unitCostCents: number;
+    supplierId: string;
+    paymentMode: 'contado' | 'credito';
+    dueDate?: string;
+    idempotencyKey?: string;
+  };
 }
 
 export interface RecordWasteInput {
@@ -270,6 +286,30 @@ export class InventoryService {
       prod.updatedAt = new Date().toISOString();
     }
     return costCents;
+  }
+
+  /** Un producto que se vende por pieza cuesta lo que cuesta su pieza */
+  private syncPieceCost(organizationId: string, ingredient: InventoryIngredient): void {
+    if (!ingredient.productId) return;
+    const db = this.store.getRawDatabase();
+    const product = (db.productsByOrg[organizationId] ?? []).find(
+      (p) => p.id === ingredient.productId,
+    );
+    if (!product || product.isCombo || product.costMode !== 'manual') return;
+    const recipe = recipeOfProduct(db.productRecipesByOrg[organizationId] ?? [], product);
+    const pieces = this.piecesOf(organizationId, product.id);
+    if (recipe?.lines.some((l) => !pieces.some((i) => i.id === l.refId))) return;
+    product.costCents = ingredient.avgCostPerMajorUnitCents;
+    product.updatedAt = new Date().toISOString();
+  }
+
+  /** La existencia propia del producto en cada sucursal */
+  private piecesOf(organizationId: string, productId: string): InventoryIngredient[] {
+    const db = this.store.getRawDatabase();
+    return db.branches
+      .filter((b) => b.organizationId === organizationId)
+      .flatMap((b) => db.ingredientsByBranch[b.id] ?? [])
+      .filter((i) => i.productId === productId);
   }
 
   getBranchInventoryState(organizationId: string, branchId: string) {
@@ -670,7 +710,7 @@ export class InventoryService {
     organizationId: string,
     branchId: string,
     productId: string,
-    input: { onHand?: number; min?: number },
+    input: ProductStockInput,
     actor: { userId: string; fullName: string },
   ): { ingredient: InventoryIngredient; recipe: ProductRecipe } {
     const db = this.store.getRawDatabase();
@@ -679,6 +719,19 @@ export class InventoryService {
     for (const value of [input.onHand, input.min]) {
       if (value !== undefined && (!Number.isInteger(value) || value < 0 || value > 1_000_000)) {
         throw new BadRequestException('Escribe las existencias en piezas completas.');
+      }
+    }
+    // Se revisa antes de crear nada: una compra a medias dejaría la existencia sin su gasto
+    const { purchase } = input;
+    if (purchase) {
+      if (!Number.isInteger(purchase.quantity) || purchase.quantity < 1 || purchase.quantity > 1_000_000) {
+        throw new BadRequestException('Escribe cuántas piezas compraste.');
+      }
+      if (!Number.isSafeInteger(purchase.unitCostCents) || purchase.unitCostCents < 1) {
+        throw new BadRequestException('Escribe cuánto pagaste por cada pieza.');
+      }
+      if (!(db.suppliersByOrg[organizationId] ?? []).some((s) => s.id === purchase.supplierId)) {
+        throw new BadRequestException('Elige a qué proveedor se lo compraste.');
       }
     }
     const recipes = db.productRecipesByOrg[organizationId] ?? [];
@@ -739,7 +792,31 @@ export class InventoryService {
       : [...recipes, saved];
     this.recomputeProductRecipeCost(organizationId, branchId, saved);
 
-    if (input.onHand !== undefined && input.onHand !== ingredient.onHandBaseQty) {
+    if (purchase) {
+      this.recordPurchaseOrReturn(
+        organizationId,
+        branchId,
+        {
+          type: 'compra',
+          supplierId: purchase.supplierId,
+          invoiceRef: 'S/F',
+          paymentMode: purchase.paymentMode === 'credito' ? 'credito' : 'contado',
+          ...(purchase.paymentMode === 'credito' && purchase.dueDate
+            ? { dueDate: purchase.dueDate }
+            : {}),
+          items: [
+            {
+              ingredientId: ingredient.id,
+              quantityInput: purchase.quantity,
+              unit: 'pza',
+              unitCostPerMajorCents: purchase.unitCostCents,
+            },
+          ],
+        },
+        actor,
+        purchase.idempotencyKey,
+      );
+    } else if (input.onHand !== undefined && input.onHand !== ingredient.onHandBaseQty) {
       this.recordStockCount(
         organizationId,
         branchId,
@@ -814,6 +891,7 @@ export class InventoryService {
       );
     }
     db.ingredientsByBranch[branchId] = list.filter((i) => i.id !== ingredientId);
+    if (target.productId) this.unlinkPiece(organizationId, target);
     this.store.persistAndAudit({
       organizationId,
       branchId,
@@ -825,6 +903,31 @@ export class InventoryService {
       reason: `Ingrediente eliminado: ${target.name}`,
     });
     return { deleted: true, ingredientId };
+  }
+
+  /** Sin su existencia el producto se sigue vendiendo, pero ya no controla stock */
+  private unlinkPiece(organizationId: string, removed: InventoryIngredient): void {
+    const db = this.store.getRawDatabase();
+    const productId = removed.productId!;
+    // Las demás sucursales conservan la suya
+    const sibling = this.piecesOf(organizationId, productId)[0];
+    const recipes = db.productRecipesByOrg[organizationId] ?? [];
+    const recipe = recipes.find(
+      (r) => r.productId === productId && r.lines.some((l) => l.refId === removed.id),
+    );
+    if (recipe) {
+      recipe.lines = sibling
+        ? recipe.lines.map((l) => (l.refId === removed.id ? { ...l, refId: sibling.id } : l))
+        : recipe.lines.filter((l) => l.refId !== removed.id);
+      if (recipe.lines.length === 0 && !recipe.sheet) {
+        db.productRecipesByOrg[organizationId] = recipes.filter((r) => r !== recipe);
+      }
+    }
+    const product = (db.productsByOrg[organizationId] ?? []).find((p) => p.id === productId);
+    if (product && !sibling && !recipe?.lines.length) {
+      product.trackStock = false;
+      product.updatedAt = new Date().toISOString();
+    }
   }
 
   deleteSubRecipe(
@@ -1037,6 +1140,7 @@ export class InventoryService {
                 ? Math.round(((prevValue + buyValue) / newQty) * divisor)
                 : unitCostPerMajorCents;
             ing.onHandBaseQty += baseQty;
+            this.syncPieceCost(organizationId, ing);
           } else {
             if (getIngredientAvailableBaseQty(ing) < baseQty) {
               throw new ConflictException(
@@ -1320,21 +1424,34 @@ export class InventoryService {
       throw new BadRequestException(`Unidad incompatible (espera ${ing.baseUnit}).`);
     }
 
+    const cost = input.unitCostPerMajorCents;
+    if (cost !== undefined && (!Number.isSafeInteger(cost) || cost < 0)) {
+      throw new BadRequestException('Revisa el costo.');
+    }
+    const costChanged = cost !== undefined && cost !== ing.avgCostPerMajorUnitCents;
+    if (costChanged) {
+      ing.avgCostPerMajorUnitCents = cost;
+      this.syncPieceCost(organizationId, ing);
+    }
+
     const deltaBase = baseQty - ing.onHandBaseQty;
     ing.onHandBaseQty = baseQty;
     ing.updatedAt = new Date().toISOString();
 
-    this.pushMovement(organizationId, branchId, {
-      ingredientId: ing.id,
-      ingredientName: ing.name,
-      type: 'conteo_ajuste',
-      deltaOnHandBase: deltaBase,
-      deltaReservedBase: 0,
-      unitCostPerMajorCents: ing.avgCostPerMajorUnitCents,
-      reference: 'CONTEO',
-      reason: (input.reason ?? '').trim() || 'Conteo físico de inventario',
-      createdBy: actor.fullName,
-    });
+    // Corregir solo el costo no mueve existencias
+    if (deltaBase !== 0 || !costChanged) {
+      this.pushMovement(organizationId, branchId, {
+        ingredientId: ing.id,
+        ingredientName: ing.name,
+        type: 'conteo_ajuste',
+        deltaOnHandBase: deltaBase,
+        deltaReservedBase: 0,
+        unitCostPerMajorCents: ing.avgCostPerMajorUnitCents,
+        reference: 'CONTEO',
+        reason: (input.reason ?? '').trim() || 'Conteo físico de inventario',
+        createdBy: actor.fullName,
+      });
+    }
 
     this.store.persistAndAudit({
       organizationId,
@@ -1344,7 +1461,7 @@ export class InventoryService {
       action: 'inventory.stock_count',
       targetType: 'inventory_ingredient',
       targetId: ing.id,
-      reason: `Conteo físico de ${ing.name}: ajuste ${deltaBase >= 0 ? '+' : ''}${deltaBase} ${ing.baseUnit}`,
+      reason: `Conteo físico de ${ing.name}: ajuste ${deltaBase >= 0 ? '+' : ''}${deltaBase} ${ing.baseUnit}${costChanged ? `, costo $${(cost / 100).toFixed(2)}` : ''}`,
     });
 
     return { ingredient: ing, deltaBase };

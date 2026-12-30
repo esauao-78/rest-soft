@@ -1098,6 +1098,9 @@ export function ProductEditorView({
                   suppliers={suppliers}
                   recipe={deductsRecipe}
                   own={ownStock}
+                  branchId={branchId}
+                  cost={costPesos}
+                  onSupplierCreated={(supplier) => setSuppliers((prev) => [...prev, supplier])}
                 />
               )}
             </div>

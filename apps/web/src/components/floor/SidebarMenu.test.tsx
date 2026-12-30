@@ -41,7 +41,7 @@ describe('SidebarMenu', () => {
       return screen.getAllByRole('link').map((link) => link.textContent);
     };
     expect(linksOf('Monitores')).toEqual(['Monitor de cocina', 'Monitor de barra']);
-    expect(linksOf('Gastos')).toEqual(['Historial de gastos', 'Categorías de gastos']);
+    expect(linksOf('Gastos')).toEqual(['Historial de gastos', 'Compras y devoluciones', 'Categorías de gastos']);
     expect(linksOf('Ventas y cajas')).toContain('Arqueos de caja');
     expect(linksOf('Finanzas')).toContain('Conciliación bancaria');
     expect(linksOf('Proveedores')).toEqual([

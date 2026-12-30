@@ -306,7 +306,7 @@ function PurchaseDialog({
         onChange={setType}
       />
       {suppliers.length === 0 && (
-        <Notice kind="warn">Primero agrega un proveedor en la pestaña Listado.</Notice>
+        <Notice kind="warn">Primero agrega un proveedor en Proveedores → Listado.</Notice>
       )}
       {ingredients.length === 0 && (
         <Notice kind="warn">Primero agrega tus insumos en Inventario.</Notice>

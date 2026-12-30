@@ -111,6 +111,7 @@ import {
   InventoryService,
   type ApplyOrderInventoryEventInput,
   type CreateSupplierInput,
+  type ProductStockInput,
   type RecordPurchaseInput,
   type RecordStockCountInput,
   type RecordWasteInput,
@@ -2190,7 +2191,7 @@ export class ApiController {
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Param('productId') productId: string,
-    @Body() body: { onHand?: number; min?: number },
+    @Body() body: ProductStockInput,
   ) {
     const session = this.requireSession(authHeader);
     this.requireAdmin(session);

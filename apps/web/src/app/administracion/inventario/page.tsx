@@ -101,7 +101,9 @@ export default function InventarioPage() {
           </div>
         </>
       )}
-      {branchId && tab === 'stock' && <StockTab branchId={branchId} {...shared} />}
+      {branchId && tab === 'stock' && (
+        <StockTab branchId={branchId} {...shared} products={data?.products ?? []} />
+      )}
       {branchId && tab === 'conteos' && (
         <CountsTab branchId={branchId} businessLabel={label} items={items} onDone={onDone} />
       )}

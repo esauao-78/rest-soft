@@ -120,6 +120,88 @@ describe('Existencias por producto, fichas técnicas y proveedores', () => {
     expect(stockOf(product.id)).toBe(3);
   });
 
+  it('las piezas compradas desde el producto entran como compra y aparecen en Gastos', async () => {
+    const product = await createProduct();
+    const supplier = (
+      await send('post', '/inventory/suppliers', { name: 'Refrescos del Puerto' }).expect(201)
+    ).body.supplier;
+    const purchase = {
+      quantity: 10,
+      unitCostCents: 2_000,
+      supplierId: supplier.id,
+      paymentMode: 'contado',
+      idempotencyKey: 'pur-desde-producto',
+    };
+    const buy = (change: object = {}) =>
+      send('put', `/inventory/product-stock/${product.id}`, {
+        min: 3,
+        purchase: { ...purchase, ...change },
+      });
+    await buy({ supplierId: '' }).expect(400);
+    await buy({ unitCostCents: 0 }).expect(400);
+    await buy({ quantity: 0 }).expect(400);
+    const db = store.getRawDatabase();
+    expect(db.ingredientsByBranch[BRANCH_ID]!.some((i) => i.productId === product.id)).toBe(false);
+
+    await buy().expect(200);
+    // Repetir el envío no compra dos veces
+    await buy().expect(200);
+    expect(stockOf(product.id)).toBe(10);
+    const { rows } = (await send('get', '/expenses').expect(200)).body;
+    const bought = rows.filter((r: { supplierId: string | null }) => r.supplierId === supplier.id);
+    expect(bought).toHaveLength(1);
+    expect(bought[0]).toMatchObject({ source: 'compra', amountCents: 20_000, status: 'pagado' });
+    const saved = () => db.productsByOrg[org()]!.find((p) => p.id === product.id)!;
+    expect(saved().costCents).toBe(2_000);
+  });
+
+  it('nombre y costo del producto y de su existencia van juntos', async () => {
+    const product = await createProduct();
+    await send('put', `/inventory/product-stock/${product.id}`, { onHand: 4 }).expect(200);
+    const db = store.getRawDatabase();
+    const piece = () =>
+      db.ingredientsByBranch[BRANCH_ID]!.find((i) => i.productId === product.id)!;
+    await send('patch', `/catalog/products/${product.id}`, {
+      name: 'Agua mineral 600 ml',
+      costCents: 1_200,
+    }).expect(200);
+    expect(piece()).toMatchObject({
+      name: 'Agua mineral 600 ml',
+      avgCostPerMajorUnitCents: 1_200,
+    });
+
+    const moves = () =>
+      db.inventoryMovementsByBranch[BRANCH_ID]!.filter((m) => m.ingredientId === piece().id).length;
+    const before = moves();
+    const count = { ingredientId: piece().id, countedInput: 4, unit: 'pza' };
+    await send('post', '/inventory/counts', { ...count, unitCostPerMajorCents: -1 }).expect(400);
+    await send('post', '/inventory/counts', { ...count, unitCostPerMajorCents: 1_500 }).expect(201);
+    expect(moves()).toBe(before);
+    expect(db.productsByOrg[org()]!.find((p) => p.id === product.id)!.costCents).toBe(1_500);
+  });
+
+  it('se elimina del stock solo, o junto con el producto', async () => {
+    const db = store.getRawDatabase();
+    const pieces = (id: string) =>
+      db.ingredientsByBranch[BRANCH_ID]!.filter((i) => i.productId === id);
+    const recipes = (id: string) =>
+      db.productRecipesByOrg[org()]!.filter((r) => r.productId === id);
+    const product = await createProduct();
+    const setStock = () =>
+      send('put', `/inventory/product-stock/${product.id}`, { onHand: 1 }).expect(200);
+    await setStock();
+    await send('delete', `/inventory/ingredients/${pieces(product.id)[0]!.id}`).expect(200);
+    expect(pieces(product.id)).toEqual([]);
+    expect(recipes(product.id)).toEqual([]);
+    expect(db.productsByOrg[org()]!.find((p) => p.id === product.id)!.trackStock).toBe(false);
+    await order(product.id, 3).expect(201);
+
+    await setStock();
+    await send('delete', `/catalog/products/${product.id}`).expect(200);
+    expect(pieces(product.id)).toEqual([]);
+    expect(recipes(product.id)).toEqual([]);
+  });
+
   it('un producto con receta descuenta sus insumos y no acepta piezas propias', async () => {
     await send('patch', '/catalog/products/prod-california', { trackStock: true }).expect(200);
     const db = store.getRawDatabase();

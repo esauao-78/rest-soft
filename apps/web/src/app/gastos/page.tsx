@@ -7,9 +7,11 @@ import { useBranchSession, useResource, useUrlTab } from '@/components/suite/hoo
 import { HEADER_LINK, Notice, SuiteShell, Tabs } from '@/components/suite/kit';
 import { ExpensesTab } from '@/components/expenses/ExpensesTab';
 import { CategoriesTab } from '@/components/expenses/CategoriesTab';
+import { PurchasesTab } from '@/components/suppliers/PurchasesTab';
 
 const TABS = [
   ['historial', 'Historial de gastos'],
+  ['compras', 'Compras y devoluciones'],
   ['categorias', 'Categorías de gastos'],
 ] as const;
 
@@ -21,7 +23,10 @@ export default function GastosPage() {
   );
   const [notice, setNotice] = useState<string | null>(null);
   const expenses = useResource(branchId, () => suiteApi.expenses(branchId!));
-  const error = sessionError ?? expenses.error;
+  const suppliers = useResource(tab === 'compras' ? branchId : null, () =>
+    suiteApi.suppliers(branchId!),
+  );
+  const error = sessionError ?? expenses.error ?? suppliers.error;
   const onDone = async (message: string) => {
     setNotice(message);
     await expenses.reload();
@@ -50,6 +55,13 @@ export default function GastosPage() {
           branchId={branchId}
           data={expenses.data}
           loading={expenses.loading}
+          onDone={onDone}
+        />
+      )}
+      {branchId && tab === 'compras' && (
+        <PurchasesTab
+          branchId={branchId}
+          suppliers={suppliers.data?.suppliers ?? []}
           onDone={onDone}
         />
       )}

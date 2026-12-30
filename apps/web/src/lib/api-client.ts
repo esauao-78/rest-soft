@@ -1315,7 +1315,18 @@ export const apiClient = {
   setProductStock(
     branchId: string,
     productId: string,
-    payload: { onHand?: number; min?: number },
+    payload: {
+      onHand?: number;
+      min?: number;
+      purchase?: {
+        quantity: number;
+        unitCostCents: number;
+        supplierId: string;
+        paymentMode: 'contado' | 'credito';
+        dueDate?: string;
+        idempotencyKey?: string;
+      };
+    },
   ) {
     return apiFetch<{ ingredient: InventoryIngredient; recipe: ProductRecipe }>(
       `/branches/${encodeURIComponent(branchId)}/inventory/product-stock/${encodeURIComponent(productId)}`,
@@ -1435,6 +1446,7 @@ export const apiClient = {
       countedInput: number;
       unit: InventoryInputUnit;
       reason?: string;
+      unitCostPerMajorCents?: number;
     },
   ) {
     return apiFetch<{

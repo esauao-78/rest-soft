@@ -144,6 +144,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     icon: ReceiptText,
     items: [
       { href: '/gastos', label: 'Historial de gastos', views: ['finanzas'] },
+      { href: '/gastos?ver=compras', label: 'Compras y devoluciones', views: ['finanzas'] },
       { href: '/gastos?ver=categorias', label: 'Categorías de gastos', views: ['finanzas'] },
     ],
   },
