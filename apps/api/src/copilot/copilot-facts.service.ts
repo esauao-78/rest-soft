@@ -224,6 +224,9 @@ export class CopilotFactsService {
       Object.fromEntries(
         Object.entries(EMAIL_SEGMENT_LABELS).map(([key]) => [key, counts[key] ?? 0]),
       );
+    const catalog = this.store.getBranchCatalog(ctx.organizationId, ctx.branchId);
+    const categoryName = new Map(catalog.categories.map((c) => [c.id, c.name]));
+    const productName = new Map(catalog.products.map((p) => [p.id, p.name]));
     return {
       canales: {
         whatsapp: {
@@ -270,7 +273,14 @@ export class CopilotFactsService {
       promociones: (floor?.promotions ?? []).map((p) => ({
         nombre: p.label,
         descripcion: p.description,
-        descuento: p.percent
+        soloEn: [
+          ...(p.applicableCategories ?? []).map((id) => categoryName.get(id)),
+          ...(p.applicableSubcategories ?? []),
+          ...(p.applicableProductIds ?? []).map((id) => productName.get(id)),
+        ].filter(Boolean),
+        descuento: p.gift
+          ? `Gratis ${productName.get(p.gift.productId) ?? 'un producto'} por cada ${p.gift.buyQty}`
+          : p.percent
           ? `${p.percent} %`
           : p.fixedCents
             ? pesos(p.fixedCents)

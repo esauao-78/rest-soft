@@ -213,6 +213,8 @@ export interface StorefrontQuoteResponse {
   /** Promoción de la tienda ya restada del total; una api anterior no la envía */
   discountCents?: number;
   discountLabel?: string | null;
+  /** Regalo ganado que todavía no está en el pedido */
+  pendingGift?: { productId: string; name: string; label: string; quantity: number } | null;
   totalServerCents: number;
   meetsMinimum: boolean;
   unavailableProducts: string[];

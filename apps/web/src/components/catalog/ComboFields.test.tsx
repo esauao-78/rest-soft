@@ -22,8 +22,8 @@ it('muestra el costo, la utilidad y el margen del combo', () => {
   expect(screen.getAllByText('$60.00').length).toBeGreaterThan(0);
   expect(screen.getAllByText('$40.00').length).toBeGreaterThan(0);
   expect(screen.getAllByText('40%').length).toBeGreaterThan(0);
-  expect(screen.queryByRole('option', { name: /Otro combo/ })).toBeNull();
-  fireEvent.change(screen.getByLabelText('Agregar producto al combo'), { target: { value: 'Agua' } });
+  expect(screen.queryByRole('checkbox', { name: /Otro combo/ })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Agua/ }));
   expect(onChange).toHaveBeenCalledWith([
     { productId: 'Rollo', quantity: 2 },
     { productId: 'Agua', quantity: 1 },

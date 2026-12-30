@@ -408,11 +408,11 @@ export function ProductEditorView({
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#DFE5E8] bg-white px-3 py-2 text-xs font-semibold text-[#162A32] hover:bg-[#F6F7F9]"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Catálogo</span>
+            <span>{product.isCombo ? 'Combos' : 'Catálogo'}</span>
           </button>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold text-[#162A32]">
-              Producto: {name || product.name}
+              {isCombo ? 'Combo' : 'Producto'}: {name || product.name}
             </h1>
             <p className="text-xs text-[#48606A]">
               Configura imagen para menú en línea, tiempo de preparación, stock y extras
@@ -442,7 +442,7 @@ export function ProductEditorView({
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
-              aria-label="Eliminar producto"
+              aria-label={isCombo ? 'Eliminar combo' : 'Eliminar producto'}
               className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#DFE5E8] text-[#9B1C1C] hover:bg-[#FFF2F2]"
             >
               <Trash2 className="h-4 w-4" />
@@ -588,8 +588,8 @@ export function ProductEditorView({
 
               {costFromCombo ? (
                 <p className="rounded-xl bg-[#F6F7F9] p-3 text-sm">
-                  El costo se suma solo con los productos del combo. Su utilidad y margen están en la
-                  sección Combo.
+                  El costo se suma solo con los productos del combo. Su utilidad y margen están en «Qué
+                  incluye y cuánto deja».
                 </p>
               ) : (
                 <>
@@ -1000,6 +1000,7 @@ export function ProductEditorView({
                 branchId={branchId}
                 prepAreas={prepAreas}
                 onAreaCreated={onAreaCreated}
+                withArea={!costFromCombo}
               />
 
               <div className="border-t border-[#F0F3F5] pt-3">
@@ -1132,6 +1133,44 @@ export function ProductEditorView({
 
         {/* COLUMNA DERECHA (Receta, Productos asociados y Grupos modificadores) */}
         <div className="space-y-5 lg:col-span-6">
+          {/* Productos del combo */}
+          {isCombo && (
+            <section className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
+              <div className="flex items-center gap-2 text-[#103D40]">
+                <Layers className="h-5 w-5" aria-hidden="true" />
+                <h2 className="text-base font-bold text-[#162A32]">Qué incluye y cuánto deja</h2>
+              </div>
+              {comboLines.length === 0 && product.comboItems.length > 0 && (
+                <p className="text-xs text-[#48606A]">
+                  Antes decía: {product.comboItems.join(', ')}. Elige los productos para calcular su
+                  costo, descontar su inventario y mandar cada uno a su barra.
+                </p>
+              )}
+              <ComboFields
+                products={allProducts}
+                categories={categories}
+                ownId={product.id}
+                lines={comboLines}
+                onChange={setComboLines}
+                costOf={(p) => unitCostCents(p, allProducts, recipes)}
+                priceCents={pesosToCents(basePricePesos)}
+                platformCents={pesosToCents(platformPricePesos)}
+              />
+              <ComboStations lines={comboLines} products={allProducts} prepAreas={prepAreas} />
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCombo(false);
+                  setComboLines([]);
+                }}
+                className="min-h-[44px] text-sm font-semibold text-[#134B9A] underline"
+              >
+                Convertir en producto normal
+              </button>
+            </section>
+          )}
+
+          {!costFromCombo && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {/* Tarjeta Receta */}
             <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
@@ -1167,43 +1206,8 @@ export function ProductEditorView({
               </button>
             </section>
 
-            {/* Combo */}
-            <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs sm:col-span-2">
-              <div className="flex items-center gap-2 text-[#103D40]">
-                <Layers className="h-5 w-5" aria-hidden="true" />
-                <h2 className="text-base font-bold text-[#162A32]">Combo</h2>
-              </div>
-              <label className="mt-2 flex min-h-[44px] items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={isCombo}
-                  onChange={(e) => setIsCombo(e.target.checked)}
-                  className="h-4 w-4 accent-[#103D40]"
-                />
-                Es un combo de varios productos
-              </label>
-              {isCombo && (
-                <>
-                  {comboLines.length === 0 && product.comboItems.length > 0 && (
-                    <p className="mb-3 text-xs text-[#48606A]">
-                      Antes decía: {product.comboItems.join(', ')}. Elige los productos para calcular
-                      su costo y descontar su inventario.
-                    </p>
-                  )}
-                  <ComboFields
-                    products={allProducts}
-                    categories={categories}
-                    ownId={product.id}
-                    lines={comboLines}
-                    onChange={setComboLines}
-                    costOf={(p) => unitCostCents(p, allProducts, recipes)}
-                    priceCents={pesosToCents(basePricePesos)}
-                    platformCents={pesosToCents(platformPricePesos)}
-                  />
-                </>
-              )}
-            </section>
           </div>
+          )}
 
           {/* Grupos modificadores (Extras y opciones) */}
           <section className="rounded-xl border border-[#DFE5E8] bg-white p-5 shadow-2xs">
@@ -1478,5 +1482,36 @@ export function ProductEditorView({
         </button>
       </footer>
     </form>
+  );
+}
+
+/** A qué barra se manda cada producto del combo */
+function ComboStations({
+  lines,
+  products,
+  prepAreas,
+}: {
+  lines: readonly ComboLine[];
+  products: readonly CatalogProduct[];
+  prepAreas: readonly PrepAreaConfig[];
+}) {
+  if (lines.length === 0) return null;
+  return (
+    <div className="rounded-xl bg-[#F6F7F9] p-3 text-sm">
+      <p className="font-bold">En cocina sale en</p>
+      <ul className="mt-1 space-y-0.5">
+        {lines.map((l) => {
+          const part = products.find((p) => p.id === l.productId);
+          const area = prepAreas.find((a) => a.id === part?.prepAreaId);
+          return (
+            part && (
+              <li key={l.productId} className={area ? '' : 'text-[#8C4300]'}>
+                {part.name}: {area?.name ?? 'sin área asignada, elígela en su ficha'}
+              </li>
+            )
+          );
+        })}
+      </ul>
+    </div>
   );
 }

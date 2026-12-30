@@ -8,7 +8,6 @@ import {
   Clock,
   FileSpreadsheet,
   LayoutGrid,
-  Layers,
   List,
   Pencil,
   Plus,
@@ -28,7 +27,6 @@ import {
   unitCostCents,
   type CatalogCategory,
   type CatalogProduct,
-  type ComboLine,
   type CsvImportPreviewResponse,
   type InventoryIngredient,
   type InventoryInputUnit,
@@ -42,7 +40,7 @@ import {
 } from '@mesa-norte/contracts';
 import { apiClient, ApiClientError, getStoredBranchId } from '@/lib/api-client';
 import { CategoriesManager } from '@/components/catalog/CategoriesManager';
-import { ComboFields } from '@/components/catalog/ComboFields';
+import { ComboManager } from '@/components/catalog/ComboManager';
 import { SubcategoryField } from '@/components/catalog/SubcategoryField';
 import { ProductEditorView } from '@/components/catalog/ProductEditorView';
 import { ProductPhotos } from '@/components/catalog/ProductPhotos';
@@ -72,6 +70,7 @@ const SAMPLE_CSV = [
 const TABS = [
   ['productos', 'Productos'],
   ['categorias', 'Categorías'],
+  ['combos', 'Combos y paquetes'],
   ['fichas', 'Fichas técnicas'],
   ['fotos', 'Fotos'],
 ] as const;
@@ -124,8 +123,6 @@ export default function ProductosCatalogoPage() {
   const [invIngredients, setInvIngredients] = useState<InventoryIngredient[]>([]);
   const [invSubRecipes, setInvSubRecipes] = useState<SubRecipe[]>([]);
   const [selectedRecipeId, setSelectedRecipeId] = useState('');
-  const [newIsCombo, setNewIsCombo] = useState(false);
-  const [newComboLines, setNewComboLines] = useState<ComboLine[]>([]);
   const [newSubcategory, setNewSubcategory] = useState('');
   const [newDescription, setNewDescription] = useState('');
   const [newSale, setNewSale] = useState<SaleValues>(() => saleValuesOf(null));
@@ -257,6 +254,7 @@ export default function ProductosCatalogoPage() {
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
+      if (p.isCombo) return false;
       const catOk = selectedCategory === 'todas' || p.categoryId === selectedCategory;
       const favOk = !onlyFavorites || p.isFavorite;
       const qOk =
@@ -300,15 +298,11 @@ export default function ProductosCatalogoPage() {
     e.preventDefault();
     if (!branchId) return;
     setError(null);
-    if (newIsCombo && newComboLines.length === 0) {
-      setError('Elige al menos un producto para el combo.');
-      return;
-    }
     const baseCents = Math.round(Number.parseFloat(newPricePesos) * 100);
     const platPesos = Number.parseFloat(newPlataformasPesos);
     const parsedCostPesos = Number.parseFloat(newCostPesos);
     const chosenRecipe = availableRecipes.find((r) => r.productId === selectedRecipeId);
-    const copiesRecipe = !newIsCombo && newCostMode === 'auto_recipe' && Boolean(chosenRecipe?.lines.length);
+    const copiesRecipe = newCostMode === 'auto_recipe' && Boolean(chosenRecipe?.lines.length);
     const costCents =
       newCostMode === 'auto_recipe'
         ? (chosenRecipe?.computedCostCents ?? null)
@@ -346,11 +340,10 @@ export default function ProductosCatalogoPage() {
         basePriceCents: baseCents,
         platformMarkupPercent: Number.parseFloat(newPlatformPercent) || 30,
         subcategory: newSubcategory.trim() || null,
-        costMode: newIsCombo ? 'manual' : newCostMode,
-        costCents: newIsCombo ? null : costCents,
+        costMode: newCostMode,
+        costCents,
         branchChannelPrices,
-        isCombo: newIsCombo,
-        comboLines: newIsCombo ? newComboLines : [],
+        isCombo: false,
         description: newDescription.trim(),
         ...salePayload(newSale),
         modifierGroups: chosenTemplates,
@@ -367,7 +360,7 @@ export default function ProductosCatalogoPage() {
             ...(chosenRecipe!.sheet ? { sheet: chosenRecipe!.sheet } : {}),
           });
         } else {
-          const stock = newIsCombo ? null : stockInput(newSale, null);
+          const stock = stockInput(newSale, null);
           if (stock) await apiClient.setProductStock(branchId, productId, stock);
         }
       } catch (err) {
@@ -381,8 +374,6 @@ export default function ProductosCatalogoPage() {
       setNewPlataformasPesos('195');
       setNewCostMode('manual');
       setNewCostPesos('');
-      setNewIsCombo(false);
-      setNewComboLines([]);
       setNewSubcategory('');
       setNewDescription('');
       setSelectedRecipeId('');
@@ -613,17 +604,19 @@ export default function ProductosCatalogoPage() {
             <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">Importar CSV</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setError(null);
-              setShowNewModal(true);
-            }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Nuevo producto</span>
-          </button>
+          {tab !== 'combos' && (
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setShowNewModal(true);
+              }}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#BD400D] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#9F350A]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Nuevo producto</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -654,6 +647,22 @@ export default function ProductosCatalogoPage() {
             categories={categories}
             products={products}
             onDone={doneInTab}
+          />
+        )}
+        {branchId && tab === 'combos' && !loading && (
+          <ComboManager
+            branchId={branchId}
+            categories={categories}
+            products={products}
+            recipes={availableRecipes}
+            onCreated={async (productId) => {
+              await loadCatalog(branchId);
+              setError(null);
+              setNotice('Combo creado. Agrega su foto y sus extras.');
+              setEditingProductId(productId);
+            }}
+            onEdit={(p) => setEditingProductId(p.id)}
+            onAvailable={(p) => void handleToggleAvailable(p)}
           />
         )}
         {branchId && tab === 'fichas' && (
@@ -698,7 +707,7 @@ export default function ProductosCatalogoPage() {
                   : 'border border-[#DFE5E8] bg-[#F6F7F9] text-[#162A32]'
               }`}
             >
-              Todas ({products.length})
+              Todas ({products.filter((p) => !p.isCombo).length})
             </button>
             {categories.map((cat) => (
               <button
@@ -859,12 +868,6 @@ export default function ProductosCatalogoPage() {
                             {categoryMap.get(product.categoryId) ?? 'General'}
                             {product.subcategory ? ` · ${product.subcategory}` : ''}
                           </span>
-                          {product.isCombo && (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-[#F3EEFF] px-1.5 py-0.5 text-[10px] font-bold text-[#5B21B6]">
-                              <Layers className="h-3 w-3" aria-hidden="true" />
-                              Combo
-                            </span>
-                          )}
                         </div>
                         <h2 className="mt-1 text-base font-bold text-[#162A32]">{product.name}</h2>
                       </div>
@@ -1449,27 +1452,6 @@ export default function ProductosCatalogoPage() {
                 </div>
               </div>
 
-              <label className="flex min-h-[44px] items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={newIsCombo}
-                  onChange={(e) => setNewIsCombo(e.target.checked)}
-                  className="h-4 w-4 accent-[#103D40]"
-                />
-                <span>Es un combo de varios productos</span>
-              </label>
-              {newIsCombo ? (
-                <ComboFields
-                  products={products}
-                  categories={categories}
-                  lines={newComboLines}
-                  onChange={setNewComboLines}
-                  costOf={(p) => unitCostCents(p, products, availableRecipes)}
-                  priceCents={Math.round((Number.parseFloat(newPricePesos) || 0) * 100)}
-                  platformCents={Math.round((Number.parseFloat(newPlataformasPesos) || 0) * 100)}
-                />
-              ) : (
-              <>
               {/* Costo del producto: Manual o Automático por ingredientes */}
               <div className="rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3">
                 <span className="block text-xs font-bold text-[#162A32]">
@@ -1608,8 +1590,6 @@ export default function ProductosCatalogoPage() {
                   );
                 })()}
               </div>
-              </>
-              )}
               {branchId && (
                 <fieldset className="rounded-xl border border-[#DFE5E8] p-3">
                   <legend className="px-1 text-sm font-bold">Venta</legend>
@@ -1635,7 +1615,6 @@ export default function ProductosCatalogoPage() {
                   className="mt-1 w-full rounded-xl border border-[#DFE5E8] p-3 text-sm"
                 />
               </div>
-              {!newIsCombo && (
               <fieldset className="rounded-xl border border-[#DFE5E8] p-3">
                 <legend className="px-1 text-sm font-bold">Control de stock</legend>
                 <StockFields
@@ -1645,7 +1624,6 @@ export default function ProductosCatalogoPage() {
                   recipe={newCostMode === 'auto_recipe' && Boolean(selectedRecipeId)}
                 />
               </fieldset>
-              )}
               {/* Seleccionar grupos de extras reutilizables ya capturados */}
               {modifierTemplates.length > 0 && (
                 <div className="rounded-xl border border-[#B5D1FB] bg-[#F5F9FF] p-3">

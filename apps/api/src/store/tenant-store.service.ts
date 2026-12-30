@@ -27,6 +27,7 @@ import {
   calculatePersistedOrderSubtotalCents,
   calculatePersistedOrderTotalCents,
   getProductPriceRangeCents,
+  promoFieldsOf,
   isOrderSettled,
   isSoldAlone,
   isPromotionActiveOnDate,
@@ -43,12 +44,14 @@ import {
   type OrderLineItem,
   type OrganizationSummary,
   type PersistedOrder,
+  type PromotionScope,
   type SalesChannel,
   type TestAccountSummary,
   type UserViewKey,
 } from '@mesa-norte/contracts';
 import { createSeedDatabase, type PersistedTenantDatabase } from './seed-data';
 import { cleanCoupons } from '../cash/coupons';
+import { cleanPromotions } from '../cash/promotions';
 import { describeRotation, rotateStoredSecrets } from '../common/data-cipher';
 import { readStateFile, writeStateFile } from './state-file';
 
@@ -57,15 +60,19 @@ const PUBLIC_DEMO_PIN = '1234';
 
 function sameBenefit(
   a: AppliedBenefit,
-  b: Pick<AppliedBenefit, 'percent' | 'fixedCents' | 'buyQty' | 'payQty' | 'applicableSubcategories'>,
+  b: Pick<AppliedBenefit, 'percent' | 'fixedCents' | 'buyQty' | 'payQty' | 'gift'> & PromotionScope,
 ): boolean {
-  const subs = (list?: string[]) => [...(list ?? [])].sort().join('|');
+  const listed = (list?: string[]) => [...(list ?? [])].sort().join('|');
   return (
     (a.percent ?? null) === (b.percent ?? null) &&
     (a.fixedCents ?? null) === (b.fixedCents ?? null) &&
     (a.buyQty ?? null) === (b.buyQty ?? null) &&
     (a.payQty ?? null) === (b.payQty ?? null) &&
-    subs(a.applicableSubcategories) === subs(b.applicableSubcategories)
+    (a.gift?.productId ?? null) === (b.gift?.productId ?? null) &&
+    (a.gift?.buyQty ?? null) === (b.gift?.buyQty ?? null) &&
+    listed(a.applicableCategories) === listed(b.applicableCategories) &&
+    listed(a.applicableProductIds) === listed(b.applicableProductIds) &&
+    listed(a.applicableSubcategories) === listed(b.applicableSubcategories)
   );
 }
 
@@ -137,10 +144,11 @@ export class TenantStoreService {
       for (const order of orders) {
         const products = db.productsByOrg[order.organizationId] ?? [];
         for (const item of order.items) {
-          if (item.eligibleForPromos !== undefined) continue;
+          if (item.categoryId !== undefined) continue;
           const product = products.find((p) => p.id === item.productId);
-          item.subcategory = product?.subcategory ?? null;
-          item.eligibleForPromos = product?.eligibleForPromos !== false;
+          const fields = promoFieldsOf(product);
+          item.categoryId = fields.categoryId;
+          if (item.eligibleForPromos === undefined) Object.assign(item, fields);
         }
         const benefit = order.appliedBenefit;
         if (benefit && order.paymentStatus !== 'pendiente') {
@@ -462,8 +470,7 @@ export class TenantStoreService {
           name: p.name,
           category: catMap.get(p.categoryId) ?? 'General',
           priceCents: resolveProductBasePriceCents(p, branch.id, 'mesa'),
-          subcategory: p.subcategory ?? null,
-          eligibleForPromos: p.eligibleForPromos !== false,
+          ...promoFieldsOf(p),
           description: p.description,
           variants: p.variants,
           modifierGroups: p.modifierGroups,
@@ -583,7 +590,9 @@ export class TenantStoreService {
     if (Array.isArray(input.coupons)) {
       floor.coupons = cleanCoupons(this.db, organizationId, input.coupons);
     }
-    if (Array.isArray(input.promotions)) floor.promotions = input.promotions;
+    if (Array.isArray(input.promotions)) {
+      floor.promotions = cleanPromotions(this.db, organizationId, input.promotions);
+    }
     this.persistAndAudit({
       organizationId,
       branchId,
@@ -625,11 +634,9 @@ export class TenantStoreService {
       const orderItems = fresh.flatMap((item) => {
         if (!Number.isInteger(item.quantity) || item.quantity <= 0) return [];
         const product = products.find((p) => p.id === item.productId);
+        const range = product && getProductPriceRangeCents(product, branchId, 'mesa');
         const promo = product
-          ? {
-              subcategory: product.subcategory ?? null,
-              eligibleForPromos: product.eligibleForPromos !== false,
-            }
+          ? { ...promoFieldsOf(product), minPriceCents: range!.minCents }
           : {};
         const previous = known.get(item.id);
         if (previous) {
@@ -644,15 +651,14 @@ export class TenantStoreService {
           ];
         }
         if (!product) return products.length > 0 ? [] : [item];
-        const range = getProductPriceRangeCents(product, branchId, 'mesa');
         const price = Math.round(Number(item.unitPriceCents));
-        const valid = price >= range.minCents && price <= range.maxCents;
+        const valid = price >= range!.minCents && price <= range!.maxCents;
         return [
           {
             ...item,
             ...promo,
             name: product.name,
-            unitPriceCents: valid ? price : range.baseCents,
+            unitPriceCents: valid ? price : range!.baseCents,
           },
         ];
       });
@@ -679,7 +685,7 @@ export class TenantStoreService {
     });
   }
 
-  private resolvePrepAreaNameForFloorItem(
+  resolvePrepAreaNameForFloorItem(
     organizationId: string,
     branchId: string,
     productId: string,
@@ -829,7 +835,9 @@ export class TenantStoreService {
             quantity: item.quantity,
             note: item.note,
             subcategory: item.subcategory ?? null,
+            categoryId: item.categoryId ?? null,
             eligibleForPromos: item.eligibleForPromos !== false,
+            minPriceCents: item.minPriceCents,
             prepAreaName: this.resolvePrepAreaNameForFloorItem(
               organizationId,
               branchId,
@@ -870,7 +878,9 @@ export class TenantStoreService {
               quantity: item.quantity,
               note: item.note,
               subcategory: item.subcategory ?? null,
+              categoryId: item.categoryId ?? null,
               eligibleForPromos: item.eligibleForPromos !== false,
+              minPriceCents: item.minPriceCents,
               prepAreaName:
                 prevDraft?.prepAreaName ??
                 this.resolvePrepAreaNameForFloorItem(
@@ -1092,9 +1102,7 @@ export class TenantStoreService {
     const renamed = new Map(next.filter((s) => s.was).map((s) => [s.was, s.name]));
     const kept = new Set(next.map((s) => key(s.name)));
     const removed = before.filter((name) => !renamed.has(name) && !kept.has(name));
-    const promotions = this.db.branches
-      .filter((b) => b.organizationId === organizationId)
-      .flatMap((b) => this.db.floorsByBranch[b.id]?.promotions ?? []);
+    const promotions = this.promotionsOf(organizationId);
     for (const promo of promotions) {
       const used = (promo.applicableSubcategories ?? []).find((s) => removed.includes(key(s)));
       if (used) {
@@ -1115,6 +1123,12 @@ export class TenantStoreService {
       );
     }
     return null;
+  }
+
+  private promotionsOf(organizationId: string): DemoPromotion[] {
+    return this.db.branches
+      .filter((b) => b.organizationId === organizationId)
+      .flatMap((b) => this.db.floorsByBranch[b.id]?.promotions ?? []);
   }
 
   /** Productos válidos de un combo; un combo no puede llevar otro combo ni a sí mismo */
@@ -1189,6 +1203,15 @@ export class TenantStoreService {
       return {
         ok: false,
         error: `«${category.name}» tiene ${used} producto(s). Cámbialos de categoría antes de eliminarla.`,
+      };
+    }
+    const promo = this.promotionsOf(organizationId).find((p) =>
+      p.applicableCategories?.includes(categoryId),
+    );
+    if (promo) {
+      return {
+        ok: false,
+        error: `La promoción «${promo.label}» usa la categoría «${category.name}». Quítala primero de la promoción.`,
       };
     }
     this.db.categoriesByOrg[organizationId] = list.filter((c) => c.id !== categoryId);
@@ -1366,6 +1389,16 @@ export class TenantStoreService {
       return {
         ok: false,
         error: `«${target.name}» va en el combo «${combo.name}». Quítalo primero del combo.`,
+      };
+    }
+    // Sin su último producto, la promoción aplicaría a todo el menú
+    const promo = this.promotionsOf(organizationId).find(
+      (p) => p.gift?.productId === productId || p.applicableProductIds?.includes(productId),
+    );
+    if (promo) {
+      return {
+        ok: false,
+        error: `La promoción «${promo.label}» usa «${target.name}». Quítalo primero de la promoción.`,
       };
     }
     this.db.productsByOrg[organizationId] = list.filter((p) => p.id !== productId);

@@ -32,6 +32,9 @@ import {
   type DiningTable,
   type ProductCatalogItem,
   promotionRequiresManager,
+  benefitOfPromotion,
+  isPromotionActiveOnDate,
+  pendingGifts,
 } from '@mesa-norte/contracts';
 import { TABLE_STATUS_META } from './status-meta';
 
@@ -160,6 +163,16 @@ export function TableDetailPanel({
     });
   }, [catalog, catalogCategory, catalogSearch]);
 
+  /** Regalos que la cuenta ya ganó y todavía no se agregan */
+  const giftNotices = promotions.flatMap((promo) => {
+    const chosen =
+      table.appliedBenefit?.label === promo.label || (!table.appliedBenefit && promo.autoApply);
+    const product = catalog.find((c) => c.id === promo.gift?.productId);
+    if (!chosen || !product || !isPromotionActiveOnDate(promo)) return [];
+    const quantity = pendingGifts(table.orderItems, promo);
+    return quantity > 0 ? [{ promo, quantity, product }] : [];
+  });
+
   const startCustomizeOrAdd = (prod: ProductCatalogItem) => {
     const hasOptions =
       (prod.variants && prod.variants.length > 0) ||
@@ -222,6 +235,7 @@ export function TableDetailPanel({
       {
         ...customizingProduct,
         priceCents: Math.max(0, totalCents),
+        minPriceCents: customizingProduct.priceCents,
       },
       noteParts.join(' · '),
     );
@@ -897,6 +911,24 @@ export function TableDetailPanel({
                 </div>
               )}
 
+              {giftNotices.map(({ promo, quantity, product }) => (
+                <div
+                  key={promo.id}
+                  className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#F5C26B] bg-[#FFFBEB] px-3 py-2 text-xs"
+                >
+                  <p className="min-w-0 font-semibold text-[#8C4300]">
+                    {promo.label}: falta agregar {quantity} × {product.name} de regalo.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => startCustomizeOrAdd(product)}
+                    className="min-h-[36px] shrink-0 rounded-lg bg-[#BD400D] px-2.5 font-semibold text-white hover:bg-[#9F350A]"
+                  >
+                    Agregar regalo
+                  </button>
+                </div>
+              ))}
+
               {showBenefitPanel && (
                 <div className="mt-3 space-y-3 border-t border-[#F0F3F5] pt-3">
                   {/* Pestañas Descuento / Cupón / Promociones */}
@@ -1148,14 +1180,7 @@ export function TableDetailPanel({
                             type="button"
                             disabled={!canApplyManualDiscount && promotionRequiresManager(promo)}
                             onClick={() => {
-                              const err = onApplyBenefit(table.id, {
-                                type: 'promocion',
-                                label: promo.label,
-                                percent: promo.percent,
-                                fixedCents: promo.fixedCents,
-                                buyQty: promo.buyQty,
-                                payQty: promo.payQty,
-                              });
+                              const err = onApplyBenefit(table.id, benefitOfPromotion(promo));
                               if (err) setBenefitError(err);
                               else setShowBenefitPanel(false);
                             }}

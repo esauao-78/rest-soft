@@ -77,6 +77,7 @@ export default function CocinaKdsPage() {
 
   // Filtros KDS
   const [stationFilter, setStationFilter] = useState<KdsStationKind | 'todas'>('todas');
+  const [areaFilter, setAreaFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState<OrderChannel | 'todos'>('todos');
   const [showHistory, setShowHistory] = useState(false);
 
@@ -222,6 +223,7 @@ export default function CocinaKdsPage() {
     }
   };
 
+  const shown = areaFilter ? tickets.filter((t) => t.stationName === areaFilter) : tickets;
   const unreadNotifs = useMemo(
     () => notifications.filter((n) => !n.read),
     [notifications],
@@ -392,6 +394,22 @@ export default function CocinaKdsPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <select
+            value={areaFilter}
+            onChange={(e) => setAreaFilter(e.target.value)}
+            aria-label="Filtrar por área"
+            className="h-11 rounded-xl border border-[#2B4952] bg-[#0D171A] px-3 text-xs font-bold text-white"
+          >
+            <option value="">Todas las áreas</option>
+            {[...new Set([areaFilter, ...tickets.map((t) => t.stationName)])]
+              .filter(Boolean)
+              .sort((a, b) => a.localeCompare(b, 'es'))
+              .map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+          </select>
+          <select
             value={channelFilter}
             onChange={(e) => setChannelFilter(e.target.value as OrderChannel | 'todos')}
             aria-label="Filtrar por canal"
@@ -461,7 +479,7 @@ export default function CocinaKdsPage() {
           <div className="rounded-xl border border-[#1E353C] bg-[#15252B] p-12 text-center text-base font-semibold text-[#9BB3BA]">
             Conectando monitor de cocina...
           </div>
-        ) : tickets.length === 0 ? (
+        ) : shown.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[#2B4952] bg-[#15252B] p-12 text-center">
             <CheckCircle2
               className="mx-auto h-12 w-12 text-[#6EE7B7]"
@@ -478,7 +496,7 @@ export default function CocinaKdsPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {tickets.map((ticket) => {
+            {shown.map((ticket) => {
               const elapsed = formatElapsed(ticket.createdAt, nowMs);
               const isDone =
                 ticket.status === 'entregado' || ticket.status === 'cancelado';
@@ -542,9 +560,9 @@ export default function CocinaKdsPage() {
 
                     {/* Partidas grandes legibles a distancia */}
                     <ul className="divide-y divide-[#233B43] p-4">
-                      {ticket.items.map((item) => (
+                      {ticket.items.map((item, index) => (
                         <li
-                          key={item.lineItemId}
+                          key={`${item.lineItemId}-${index}`}
                           className={`py-2.5 first:pt-0 last:pb-0 ${
                             item.canceled ? 'opacity-60' : ''
                           }`}
@@ -558,6 +576,11 @@ export default function CocinaKdsPage() {
                           >
                             {item.quantity}× {item.name}
                           </div>
+                          {item.combo && (
+                            <div className="mt-1 mr-1.5 inline-block rounded-md bg-[#7C3AED]/35 px-2 py-0.5 text-sm font-bold text-[#DDD6FE]">
+                              {item.combo}
+                            </div>
+                          )}
                           {item.note && (
                             <div className="mt-1 inline-block rounded-md bg-[#F59E0B]/20 px-2 py-0.5 text-sm font-bold text-[#FCD34D]">
                               Nota: {item.note}

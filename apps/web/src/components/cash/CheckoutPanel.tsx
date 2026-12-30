@@ -29,6 +29,9 @@ import {
   isPromotionActiveOnDate,
   linkedCustomer,
   promotionRequiresManager,
+  benefitOfPromotion,
+  pendingGifts,
+  promoFieldsOf,
   splitAmountEvenlyCents,
   type CatalogProduct,
   type CouponCheck,
@@ -172,8 +175,8 @@ export function toPromoItems(order: PersistedOrder, products: CatalogProduct[]) 
         quantity: it.quantity,
         note: it.note,
         isDraft: it.isDraft,
-        subcategory: product?.subcategory ?? null,
-        eligibleForPromos: product?.eligibleForPromos !== false,
+        ...promoFieldsOf(product),
+        minPriceCents: it.minPriceCents,
       };
     });
 }
@@ -186,15 +189,7 @@ export function promoDiscountCents(
   return calculateDiscountCents({
     orderItems: toPromoItems(order, products),
     discountCents: 0,
-    appliedBenefit: {
-      type: 'promocion',
-      label: promo.label,
-      percent: promo.percent,
-      fixedCents: promo.fixedCents,
-      buyQty: promo.buyQty,
-      payQty: promo.payQty,
-      applicableSubcategories: promo.applicableSubcategories,
-    },
+    appliedBenefit: benefitOfPromotion(promo),
   });
 }
 
@@ -233,6 +228,14 @@ export function CheckoutPanel({
           .sort((a, b) => b.cents - a.cents)[0] ?? null)
       : null,
   );
+
+  /** Regalos ganados que nadie agregó a la cuenta */
+  const missingGifts = activePromos.flatMap(({ promo }) => {
+    const gift = products.find((p) => p.id === promo.gift?.productId);
+    if (!gift || !promo.autoApply || order.paymentStatus !== 'pendiente') return [];
+    const quantity = pendingGifts(toPromoItems(order, products), promo);
+    return quantity > 0 ? [`${promo.label}: ${quantity} × ${gift.name}`] : [];
+  });
 
   const [discountMxn, setDiscountMxn] = useState(autoPromo ? centsToInput(autoPromo.cents) : '');
   const [discountLabel, setDiscountLabel] = useState(autoPromo?.promo.label ?? '');
@@ -439,6 +442,13 @@ export function CheckoutPanel({
             {unsent === 1
               ? 'Hay 1 producto sin enviar a cocina.'
               : `Hay ${unsent} productos sin enviar a cocina.`}
+          </p>
+        )}
+
+        {missingGifts.length > 0 && (
+          <p className="rounded-lg bg-[#FFF5E0] px-3 py-2 text-sm text-[#8C4300]">
+            Falta el regalo de {missingGifts.join('; ')}. Agrégalo al pedido antes de cobrar para que
+            salga gratis.
           </p>
         )}
 

@@ -1237,9 +1237,12 @@ export default function PedidosComandasPage() {
                               <span>Ronda #{tkt.roundNumber}</span>
                             </div>
                             <ul className="mt-1 space-y-0.5 text-[#162A32]">
-                              {tkt.items.map((it) => (
-                                <li key={it.lineItemId}>
+                              {tkt.items.map((it, index) => (
+                                <li key={`${it.lineItemId}-${index}`}>
                                   {it.quantity}× {it.name}
+                                  {it.combo && (
+                                    <span className="font-bold text-[#5B21B6]"> · {it.combo}</span>
+                                  )}
                                   {it.note ? ` (${it.note})` : ''}
                                 </li>
                               ))}

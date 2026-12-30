@@ -34,6 +34,7 @@ export function StoreProductCard({
 }) {
   const priceCents = offerPriceCents(promotions, p, p.basePriceCents);
   const quantityPromo = promotions.find((o) => o.buyQty && o.payQty && offerIncludes(o, p));
+  const withGift = promotions.some((o) => o.gift && o.gift.productId !== p.id && offerIncludes(o, p));
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border border-[#DFE5E8] bg-white shadow-sm transition-shadow hover:shadow-md">
       {withPhoto && (
@@ -84,6 +85,11 @@ export function StoreProductCard({
           {quantityPromo && (
             <span className="rounded-md bg-[var(--sf-accent)] px-2 py-1 text-xs font-bold text-[var(--sf-on-accent)]">
               {quantityPromo.buyQty}x{quantityPromo.payQty}
+            </span>
+          )}
+          {withGift && (
+            <span className="rounded-md bg-[var(--sf-accent)] px-2 py-1 text-xs font-bold text-[var(--sf-on-accent)]">
+              Con regalo
             </span>
           )}
           {inCart > 0 && (

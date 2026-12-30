@@ -1,4 +1,4 @@
-import { BadgePercent, RotateCcw } from 'lucide-react';
+import { BadgePercent, Gift, RotateCcw } from 'lucide-react';
 import {
   formatMxn,
   offerPriceCents,
@@ -57,6 +57,41 @@ export function StoreReorder({
       >
         <RotateCcw className="h-4 w-4" aria-hidden="true" />
         Pedir otra vez
+      </button>
+    </section>
+  );
+}
+
+/** El cliente ya ganó un regalo: se agrega con un toque y sale gratis */
+export function CartGift({
+  label,
+  product,
+  quantity,
+  onAdd,
+}: {
+  label: string;
+  product: CatalogProduct;
+  quantity: number;
+  onAdd: () => void;
+}) {
+  return (
+    <section
+      aria-label="Tu regalo"
+      className="flex items-center gap-3 rounded-xl bg-[var(--sf-accent)] p-3 text-[var(--sf-on-accent)]"
+    >
+      <Gift className="h-6 w-6 shrink-0" aria-hidden="true" />
+      <p className="min-w-0 flex-1 break-words text-sm">
+        <span className="block font-extrabold">
+          Te falta tu regalo: {quantity} × {product.name}
+        </span>
+        {label}
+      </p>
+      <button
+        type="button"
+        onClick={onAdd}
+        className="min-h-[44px] shrink-0 rounded-xl bg-white px-4 text-sm font-bold text-[var(--sf-ink)]"
+      >
+        Agregar gratis
       </button>
     </section>
   );

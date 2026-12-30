@@ -121,6 +121,27 @@ describe('Copiloto del restaurante', () => {
     expect(created()[0]!.basePriceCents).toBe(18500);
   });
 
+  it('crea una promoción con producto de regalo por categoría', async () => {
+    const [bought, gift] = products().filter((p) => !p.isCombo);
+    const { categories } = app.get(TenantStoreService).getBranchCatalog(context().organizationId, BRANCH_ID);
+    const category = categories.find((c) => c.id === bought!.categoryId)!;
+    answers = [
+      reply('Va', [
+        ['promocion_crear', { nombre: 'Martes con regalo', categorias: [category.name], regalo: { producto: gift!.name }, dias: ['martes'] }],
+      ]),
+    ];
+    const { messages } = await ask('Los martes regala medio rollo');
+    expect(prompts).toHaveLength(1);
+    await decide(messages.at(-1)!.proposal!.id, true).expect(200);
+    const saved = db().floorsByBranch[BRANCH_ID]!.promotions!.find((p) => p.label === 'Martes con regalo');
+    expect(saved).toMatchObject({
+      gift: { productId: gift!.id, buyQty: 1 },
+      applicableCategories: [category.id],
+      daysOfWeek: [2],
+    });
+    expect(saved!.description).toContain(`gratis ${gift!.name}`);
+  });
+
   it('devuelve a la IA lo que está mal y no propone nada a medias', async () => {
     answers = [
       reply('Va', [['producto_crear', { nombre: 'X', precio: 10, categoria: 'No existe' }]]),

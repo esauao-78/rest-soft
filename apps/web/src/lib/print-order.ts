@@ -126,7 +126,7 @@ export function stationHtml(ticket: KdsTicket): string {
     ${line('Pidió', ticket.createdBy)}<hr>${ticket.items
       .map(
         (i) =>
-          `<p class="i">${i.quantity} ${esc(i.name)}</p>${i.note ? `<p class="n">${esc(i.note)}</p>` : ''}`,
+          `<p class="i">${i.quantity} ${esc(i.name)}</p>${i.combo ? `<p class="n">${esc(i.combo)}</p>` : ''}${i.note ? `<p class="n">${esc(i.note)}</p>` : ''}`,
       )
       .join('')}`;
 }

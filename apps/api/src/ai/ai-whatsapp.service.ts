@@ -1114,7 +1114,11 @@ export class AiWhatsappService {
           ? '\nPara recoger'
           : '';
     const promoLine = discount > 0 ? `\n• ${promo?.discountLabel}: -${formatMxn(discount)}` : '';
-    const summary = `Tu pedido:\n${lines}${promoLine}${shipping > 0 ? `\n• Envío: ${formatMxn(shipping)}` : ''}\nTotal: ${formatMxn(conv.draftTotalCents)}${where}`;
+    const gift = promo?.pendingGift;
+    const giftLine = gift
+      ? `\n\nPor «${gift.label}» te toca gratis: ${gift.quantity}× ${gift.name}. Si lo quieres, responde «agrega ${gift.name}».`
+      : '';
+    const summary = `Tu pedido:\n${lines}${promoLine}${shipping > 0 ? `\n• Envío: ${formatMxn(shipping)}` : ''}\nTotal: ${formatMxn(conv.draftTotalCents)}${where}${giftLine}`;
     return pending.length > 0
       ? `${intro}${summary}\n\n${pending.join('\n')}`
       : `${intro}${summary}\n\nResponde «Confirmo» para enviarlo a cocina. Pagas al ${conv.draftFulfillment === 'domicilio' ? 'recibirlo' : 'recogerlo'}.`;
@@ -1285,6 +1289,13 @@ export class AiWhatsappService {
       pedidoMinimo: formatMxn(z.minOrderCents),
       minutosAproximados: z.etaMinutes,
     }));
+    const promotions = storefront
+      ? this.commerce.activePromotions(storefront).map((p) => ({
+          nombre: p.label,
+          descripcion: p.description,
+          ...(p.gift ? { regaloProductId: p.gift.productId } : {}),
+        }))
+      : [];
     const lastOrder = conv.confirmedOrderId
       ? (db.ordersByBranch[branchId] ?? []).find((o) => o.id === conv.confirmedOrderId)
       : undefined;
@@ -1312,6 +1323,9 @@ export class AiWhatsappService {
         'respuesta: no repitas la lista del pedido, no des totales ni preguntes tamaño, entrega, dirección o código postal; el sistema los agrega después.',
         'No prometas descuentos ni tiempos que no estén aquí, no confirmes pagos y no digas que un pedido quedó confirmado.',
         'fotos: productId de hasta 3 platillos con tieneFoto cuando el cliente pida ver uno, pregunte cómo es o le ayude a decidir entre varios. No repitas una foto ya enviada, marcada como [Foto], salvo que la pida otra vez. Si no aplica, sin elementos. Si pide la foto de un platillo sin tieneFoto, dile que todavía no hay. Nunca escribas [Foto] en respuesta.',
+        promotions.length > 0
+          ? `Promociones de hoy; menciónalas si preguntan o si les conviene, el sistema calcula y aplica el descuento: ${JSON.stringify(promotions)}. Un regalo se agrega a items como cualquier producto.`
+          : '',
         'Si no sabes un dato, dilo; nunca lo inventes.',
         'necesitaPersona: true si pide hablar con alguien, se queja, quiere cambiar o cancelar un pedido que ya está en cocina, o no puedes ayudar con estos datos.',
         'esQueja: true solo si reclama por la comida, el servicio, la entrega o un cobro. resumenParaEquipo: si necesitaPersona es true, una frase con lo que pasó y lo que pide; si no, vacío.',

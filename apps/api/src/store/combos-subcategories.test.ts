@@ -86,8 +86,9 @@ describe('Combos y subcategorías', () => {
     await send('put', `/inventory/product-stock/${agua.id}`, { onHand: 3 }).expect(200);
     await order().expect(201);
     expect(stock().onHandBaseQty).toBe(1);
-    const notes = JSON.stringify(db().kdsTicketsByBranch[BRANCH_ID]);
-    expect(notes).toContain('Lleva: 2× Agua fría + 1× Rollo especial');
+    expect(db().kdsTicketsByBranch[BRANCH_ID]!.flatMap((t) => t.items)).toContainEqual(
+      expect.objectContaining({ name: 'Agua fría', quantity: 2, combo: 'Combo playa' }),
+    );
 
     await send('delete', `/catalog/products/${agua.id}`).expect(404);
     await send('patch', `/catalog/products/${agua.id}`, { name: 'Agua mineral' }).expect(200);
@@ -98,6 +99,57 @@ describe('Combos y subcategorías', () => {
       isCombo: true,
       comboLines: [{ productId: combo.id, quantity: 1 }],
     }).expect(400);
+  });
+
+  it('cada producto del combo sale en su barra con el nombre del combo', async () => {
+    const area = async (name: string, kind: string) =>
+      (await send('post', '/catalog/prep-areas', { name, kind }).expect(201)).body.prepArea.id as string;
+    const te = await product({ name: 'Té verde', prepAreaId: await area('Barra de tés', 'barra') });
+    const ramen = await product({ name: 'Ramen black', prepAreaId: await area('Barra de ramen', 'cocina') });
+    const combo = await product({
+      name: 'Combo 1',
+      basePriceCents: 20_000,
+      isCombo: true,
+      comboLines: [
+        { productId: ramen.id, quantity: 1 },
+        { productId: te.id, quantity: 2 },
+      ],
+    });
+    const line = { productId: combo.id, quantity: 1 };
+    const { order } = (
+      await send('post', '/orders', {
+        channel: 'mostrador',
+        items: [{ ...line, note: 'Sin cebolla' }, line],
+        sendRound: true,
+      }).expect(201)
+    ).body;
+    const tickets = () => db().kdsTicketsByBranch[BRANCH_ID]!.filter((t) => t.orderId === order.id);
+    const at = (station: string) => tickets().find((t) => t.stationName === station)!;
+    expect(tickets()).toHaveLength(2);
+    expect(at('Barra de tés').items).toMatchObject([
+      { name: 'Té verde', quantity: 2, combo: 'Combo 1 #1', note: 'Sin cebolla' },
+      { name: 'Té verde', quantity: 2, combo: 'Combo 1 #2', note: '' },
+    ]);
+    expect(order.items[0].prepAreaName).toBe('Barra de ramen + Barra de tés');
+
+    const advance = async (station: string) => {
+      for (const status of ['en_preparacion', 'listo']) {
+        await send('patch', `/kitchen-tickets/${at(station).id}`, {
+          status,
+          expectedVersion: at(station).version,
+        }).expect(200);
+      }
+      return db().notificationsByBranch[BRANCH_ID]![0]!.message;
+    };
+    expect(await advance('Barra de tés')).toContain('Combo 1 #1: falta Barra de ramen.');
+    expect(await advance('Barra de ramen')).toContain('Combo 1 #2 completo: recoge en');
+
+    await send('post', `/orders/${order.id}/cancel-line`, {
+      lineItemId: order.items[0].id,
+      reason: 'El cliente cambió de idea',
+      expectedVersion: db().ordersByBranch[BRANCH_ID]!.find((o) => o.id === order.id)!.version,
+    }).expect(201);
+    expect(tickets().flatMap((t) => t.items.map((i) => i.canceled))).toEqual([true, false, true, false]);
   });
 
   it('las subcategorías se renombran en sus productos y promociones', async () => {

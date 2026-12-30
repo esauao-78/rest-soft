@@ -71,7 +71,10 @@ export interface OrderLineItem {
   note: string;
   /** Datos del catálogo para evaluar promociones por subcategoría */
   subcategory?: string | null;
+  categoryId?: string | null;
   eligibleForPromos?: boolean;
+  /** Precio del producto sin extras: es lo que cubre un regalo */
+  minPriceCents?: number;
   prepAreaName: string;
   /** true = editable en borrador; false = congelada tras enviar ronda a cocina */
   isDraft: boolean;
@@ -90,6 +93,8 @@ export interface KitchenTicketLine {
   name: string;
   quantity: number;
   note: string;
+  /** Combo del que forma parte: sus demás piezas pueden salir de otras barras */
+  combo?: string;
 }
 
 export interface KitchenTicket {

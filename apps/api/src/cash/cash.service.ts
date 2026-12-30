@@ -27,6 +27,7 @@ import {
   type CashSessionView,
   PAYMENT_METHOD_LABELS,
   isCardMethod,
+  promoFieldsOf,
   type LoyaltyPointEntry,
   type MembershipRole,
   type OrderPaymentEntry,
@@ -1055,8 +1056,8 @@ export class CashService {
             quantity: item.quantity,
             note: item.note,
             isDraft: item.isDraft,
-            subcategory: product?.subcategory ?? null,
-            eligibleForPromos: product?.eligibleForPromos !== false,
+            ...promoFieldsOf(product),
+            minPriceCents: item.minPriceCents,
           };
         }),
       promotions: db.floorsByBranch[branchId]?.promotions ?? [],

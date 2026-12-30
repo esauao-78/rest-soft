@@ -8,6 +8,7 @@ import {
   type ComboLine,
 } from '@mesa-norte/contracts';
 import { productMargin } from '@/lib/product-margin';
+import { ProductPicker } from './ProductPicker';
 
 const percent = (value: number | null | undefined) =>
   value == null ? '—' : `${value.toLocaleString('es-MX')}%`;
@@ -32,9 +33,7 @@ export function ComboFields({
   priceCents: number;
   platformCents: number;
 }) {
-  const options = products.filter(
-    (p) => p.id !== ownId && !p.isCombo && !lines.some((l) => l.productId === p.id),
-  );
+  const options = products.filter((p) => p.id !== ownId && !p.isCombo);
   const parts = lines.flatMap((line) => {
     const product = products.find((p) => p.id === line.productId);
     return product ? [{ line, product, cost: costOf(product) }] : [];
@@ -53,30 +52,15 @@ export function ComboFields({
 
   return (
     <div className="space-y-3">
-      <label className="block text-xs font-bold">
-        Agregar producto al combo
-        <select
-          value=""
-          onChange={(e) => {
-            if (e.target.value) onChange([...lines, { productId: e.target.value, quantity: 1 }]);
-          }}
-          className="mt-1 h-11 w-full rounded-xl border border-[#DFE5E8] bg-white px-3 text-sm font-normal"
-        >
-          <option value="">Elige un producto…</option>
-          {categories.map((c) => {
-            const inside = options.filter((p) => p.categoryId === c.id);
-            return inside.length === 0 ? null : (
-              <optgroup key={c.id} label={c.name}>
-                {inside.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} · {formatMxn(p.basePriceCents)}
-                  </option>
-                ))}
-              </optgroup>
-            );
-          })}
-        </select>
-      </label>
+      <ProductPicker
+        label="Productos del combo"
+        products={options}
+        categories={categories}
+        selected={lines.map((l) => l.productId)}
+        onChange={(ids) =>
+          onChange(ids.map((id) => lines.find((l) => l.productId === id) ?? { productId: id, quantity: 1 }))
+        }
+      />
 
       {parts.length > 0 && (
         <ul className="divide-y divide-[#EDF1F3] rounded-xl border border-[#DFE5E8] bg-white">

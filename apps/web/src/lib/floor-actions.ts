@@ -167,7 +167,9 @@ export function addProductToTable(
       note: cleanNote,
       isDraft: true,
       subcategory: product.subcategory ?? null,
+      categoryId: product.categoryId ?? null,
       eligibleForPromos: product.eligibleForPromos !== false,
+      minPriceCents: product.minPriceCents ?? product.priceCents,
     };
 
     return {

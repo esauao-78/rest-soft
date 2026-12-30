@@ -1,3 +1,10 @@
+import {
+  benefitOfPromotion,
+  giftDiscount,
+  hasPromotionScope,
+  promotionIncludes,
+} from './promotion-rules';
+
 export * from './identity';
 export * from './catalog';
 export * from './orders';
@@ -50,7 +57,27 @@ export type BenefitType =
   | 'cupon'
   | 'promocion';
 
-export interface AppliedBenefit {
+/**
+ * Productos que participan en una promoción. Basta con cumplir una de las listas;
+ * sin ninguna, participa todo el menú.
+ */
+export interface PromotionScope {
+  /** Id de las categorías completas */
+  applicableCategories?: string[];
+  /** Nombre de las subcategorías */
+  applicableSubcategories?: string[];
+  /** Productos elegidos uno por uno; participan aunque su ficha diga que no llevan promociones */
+  applicableProductIds?: string[];
+}
+
+/** En la compra de lo que participa, una pieza de este producto sale gratis */
+export interface PromotionGift {
+  productId: string;
+  /** Un regalo por cada tantas piezas compradas */
+  buyQty: number;
+}
+
+export interface AppliedBenefit extends PromotionScope {
   type: BenefitType;
   label: string;
   code?: string;
@@ -61,8 +88,7 @@ export interface AppliedBenefit {
   /** Promoción N x M (ej. 3x2, 2x1): regala las piezas más baratas de cada grupo */
   buyQty?: number;
   payQty?: number;
-  /** Subcategorías participantes (vacío = todas las que tengan eligibleForPromos !== false) */
-  applicableSubcategories?: string[];
+  gift?: PromotionGift;
 }
 
 export interface DemoCoupon {
@@ -95,7 +121,7 @@ export interface DemoCoupon {
 
 export type PromotionScheduleMode = 'always' | 'weekly' | 'dates';
 
-export interface DemoPromotion {
+export interface DemoPromotion extends PromotionScope {
   id: string;
   label: string;
   description: string;
@@ -120,8 +146,7 @@ export interface DemoPromotion {
   onlineStore?: boolean;
   /** true = la caja necesita el PIN de un gerente para aplicarla (cortesías) */
   requiresManager?: boolean;
-  /** Subcategorías participantes (ej. ['Naturales', 'Empanizados']); vacío = todas las elegibles */
-  applicableSubcategories?: string[];
+  gift?: PromotionGift;
 }
 
 /** La cortesía de cumpleaños de fábrica pide gerente aunque se haya guardado sin la marca. */
@@ -175,6 +200,9 @@ export interface ProductCatalogItem {
   id: string;
   name: string;
   category: string;
+  categoryId?: string | null;
+  /** Precio sin los extras elegidos; lo cubre un regalo */
+  minPriceCents?: number;
   /** Precio unitario base en centavos MXN enteros */
   priceCents: number;
   subcategory?: string | null;
@@ -195,8 +223,11 @@ export interface OrderItem {
   isDraft: boolean;
   /** Subcategoría del producto para evaluar promos (opcional) */
   subcategory?: string | null;
+  categoryId?: string | null;
   /** false = excluido de promos (3x2, 2x1, %) */
   eligibleForPromos?: boolean;
+  /** Precio del producto sin extras: es lo que cubre un regalo */
+  minPriceCents?: number;
 }
 
 export interface ReservationSummary {
@@ -267,17 +298,8 @@ export function calculateDiscountCents(
 
   const benefit = table.appliedBenefit;
   if (benefit) {
-    const allowedSubs = (benefit.applicableSubcategories ?? [])
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    const eligibleItems = table.orderItems.filter((item) => {
-      if (item.eligibleForPromos === false) return false;
-      if (allowedSubs.length > 0) {
-        const sub = (item.subcategory ?? '').trim().toLowerCase();
-        return sub.length > 0 && allowedSubs.includes(sub);
-      }
-      return true;
-    });
+    if (benefit.gift) return Math.min(subtotal, giftDiscount(table.orderItems, benefit).cents);
+    const eligibleItems = table.orderItems.filter((item) => promotionIncludes(benefit, item));
 
     // Promoción N x M (ej. 3x2, 2x1): descuenta exactamente las piezas más baratas de los productos elegibles
     if (
@@ -312,9 +334,9 @@ export function calculateDiscountCents(
       return Math.min(subtotal, Math.round((eligibleSubtotal * pct) / 100));
     }
     if (typeof benefit.fixedCents === 'number' && benefit.fixedCents > 0) {
-      // Con subcategorías, el monto fijo solo descuenta de los productos que participan
+      // Con productos elegidos, el monto fijo solo descuenta de los que participan
       const limit =
-        allowedSubs.length > 0
+        hasPromotionScope(benefit)
           ? eligibleItems.reduce((sum, it) => sum + it.unitPriceCents * it.quantity, 0)
           : subtotal;
       return Math.min(limit, Math.round(benefit.fixedCents));
@@ -344,15 +366,7 @@ export function calculatePolicyDiscountCents(input: {
       calculateDiscountCents({
         orderItems: input.orderItems,
         discountCents: 0,
-        appliedBenefit: {
-          type: 'promocion',
-          label: promo.label,
-          percent: promo.percent,
-          fixedCents: promo.fixedCents,
-          buyQty: promo.buyQty,
-          payQty: promo.payQty,
-          applicableSubcategories: promo.applicableSubcategories,
-        },
+        appliedBenefit: benefitOfPromotion(promo),
       }),
     );
   return Math.max(0, Math.round((subtotal * customerPct) / 100), ...promoDiscounts);
@@ -394,5 +408,6 @@ export * from './email-campaigns';
 export * from './flows';
 export * from './campaigns';
 export * from './copilot';
+export * from './promotion-rules';
 export * from './store-offers';
 export * from './mexico-states';

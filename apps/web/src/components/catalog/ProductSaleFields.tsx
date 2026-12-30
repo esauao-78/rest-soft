@@ -95,10 +95,13 @@ export function SaleFields({
   branchId,
   prepAreas,
   onAreaCreated,
+  withArea = true,
 }: FieldsProps & {
   branchId: string;
   prepAreas: readonly PrepAreaConfig[];
   onAreaCreated: () => Promise<void>;
+  /** false en combos: cada producto sale en su propia área */
+  withArea?: boolean;
 }) {
   const [draft, setDraft] = useState<{ name: string; kind: PrepAreaConfig['kind'] } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -153,77 +156,81 @@ export function SaleFields({
           <option value="hidden">Oculto</option>
         </select>
       </Field>
-      <Field label="Área de impresión" hint="Donde sale su comanda y el monitor en que aparece.">
-        <select
-          value={values.prepAreaId}
-          onChange={(e) => onChange({ prepAreaId: e.target.value })}
-          className={INPUT}
-        >
-          <option value="">Sin asignar</option>
-          {prepAreas.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-      {draft ? (
-        <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3">
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Field label="Nombre del área">
-              <input
-                autoFocus
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter') return;
-                  e.preventDefault();
-                  void createArea();
-                }}
-                placeholder="Bebidas, Parrilla…"
-                className={INPUT}
-              />
-            </Field>
-            <Field label="Sale en el monitor de">
-              <select
-                value={draft.kind}
-                onChange={(e) =>
-                  setDraft({ ...draft, kind: e.target.value as PrepAreaConfig['kind'] })
-                }
-                className={INPUT}
-              >
-                {AREA_KINDS.map(([kind, text]) => (
-                  <option key={kind} value={kind}>
-                    {text}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-          {error && <Notice kind="error">{error}</Notice>}
-          <div className="flex gap-2">
+      {withArea && (
+        <>
+          <Field label="Área de impresión" hint="Donde sale su comanda y el monitor en que aparece.">
+            <select
+              value={values.prepAreaId}
+              onChange={(e) => onChange({ prepAreaId: e.target.value })}
+              className={INPUT}
+            >
+              <option value="">Sin asignar</option>
+              {prepAreas.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {draft ? (
+            <div className="space-y-2 rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Field label="Nombre del área">
+                  <input
+                    autoFocus
+                    value={draft.name}
+                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter') return;
+                      e.preventDefault();
+                      void createArea();
+                    }}
+                    placeholder="Bebidas, Parrilla…"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Sale en el monitor de">
+                  <select
+                    value={draft.kind}
+                    onChange={(e) =>
+                      setDraft({ ...draft, kind: e.target.value as PrepAreaConfig['kind'] })
+                    }
+                    className={INPUT}
+                  >
+                    {AREA_KINDS.map(([kind, text]) => (
+                      <option key={kind} value={kind}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              {error && <Notice kind="error">{error}</Notice>}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={busy || draft.name.trim().length < 2}
+                  onClick={() => void createArea()}
+                  className={BUTTON.dark}
+                >
+                  {busy ? 'Guardando…' : 'Agregar área'}
+                </button>
+                <button type="button" onClick={() => setDraft(null)} className={BUTTON.plain}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          ) : (
             <button
               type="button"
-              disabled={busy || draft.name.trim().length < 2}
-              onClick={() => void createArea()}
-              className={BUTTON.dark}
+              onClick={() => setDraft({ name: '', kind: 'cocina' })}
+              className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-[#134B9A] underline"
             >
-              {busy ? 'Guardando…' : 'Agregar área'}
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Nueva área de impresión
             </button>
-            <button type="button" onClick={() => setDraft(null)} className={BUTTON.plain}>
-              Cancelar
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setDraft({ name: '', kind: 'cocina' })}
-          className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-[#134B9A] underline"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Nueva área de impresión
-        </button>
+          )}
+        </>
       )}
     </div>
   );

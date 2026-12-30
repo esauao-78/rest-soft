@@ -15,6 +15,9 @@ import {
   orderStage,
   resolveProductBasePriceCents,
   storeDiscount,
+  storePendingGift,
+  promoFieldsOf,
+  getProductPriceRangeCents,
   storeOpenState,
   storePromotions,
   type StoreOfferLine,
@@ -122,7 +125,7 @@ export class CommerceService {
     };
   }
 
-  private activePromotions(config: StorefrontConfig) {
+  activePromotions(config: StorefrontConfig) {
     const db = this.store.getRawDatabase();
     const branch = db.branches.find((b) => b.id === config.branchId);
     return storePromotions(
@@ -320,15 +323,28 @@ export class CommerceService {
       }
       const quantity = Math.max(1, item.quantity || 1);
       subtotalServerCents += unitPriceCents * quantity;
-      const { subcategory, eligibleForPromos } = prod;
-      lines.push({ unitPriceCents, quantity, subcategory, eligibleForPromos });
+      lines.push({
+        ...promoFieldsOf(prod),
+        id: prod.id,
+        unitPriceCents,
+        quantity,
+        minPriceCents: getProductPriceRangeCents(prod, config.branchId, priceChannel).minCents,
+      });
     }
     // En mesa las promociones se aplican al cobrar la cuenta
     const discount =
       input.fulfillment === 'mesa'
         ? { cents: 0, label: null }
         : storeDiscount(lines, this.activePromotions(config));
-    const promo = { discountCents: discount.cents, discountLabel: discount.label };
+    const gift =
+      input.fulfillment === 'mesa' ? null : storePendingGift(lines, this.activePromotions(config));
+    // Un regalo que no se vende en línea no se puede agregar al carrito
+    const giftProduct = gift && products.find((p) => p.id === gift.productId);
+    const promo = {
+      discountCents: discount.cents,
+      discountLabel: discount.label,
+      pendingGift: gift && giftProduct ? { ...gift, name: giftProduct.name } : null,
+    };
     const productsCents = subtotalServerCents - discount.cents;
 
     if (input.fulfillment === 'mesa') {

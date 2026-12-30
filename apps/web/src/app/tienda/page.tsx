@@ -48,7 +48,12 @@ import {
 import { cartSuggestions, rebuildCart } from '@/lib/store-cart';
 import { STORE_TITLES, storeThemeStyle } from '@/lib/store-theme';
 import { StoreFooter, StoreTopBar } from '@/components/store/StoreContactInfo';
-import { CartSuggestions, StorePromos, StoreReorder } from '@/components/store/StoreExtras';
+import {
+  CartGift,
+  CartSuggestions,
+  StorePromos,
+  StoreReorder,
+} from '@/components/store/StoreExtras';
 import { StoreHero } from '@/components/store/StoreHero';
 import { StoreMenu } from '@/components/store/StoreMenu';
 import { needsChoice, StoreProductCard } from '@/components/store/StoreProductCard';
@@ -465,6 +470,7 @@ export default function TiendaPublicaPage() {
     }
   };
 
+  const giftProduct = products.find((p) => p.id === quote?.pendingGift?.productId);
   const displayTotalCents = quote?.totalServerCents ?? localSubtotalCents;
   const deliveryFeeCents =
     fulfillment === 'domicilio' && quote ? quote.deliveryFeeCents : 0;
@@ -699,6 +705,15 @@ export default function TiendaPublicaPage() {
                         </li>
                       ))}
                     </ul>
+
+                    {giftProduct && (
+                      <CartGift
+                        label={quote!.pendingGift!.label}
+                        quantity={quote!.pendingGift!.quantity}
+                        product={giftProduct}
+                        onAdd={() => handleAddProductClick(giftProduct)}
+                      />
+                    )}
 
                     <CartSuggestions
                       products={suggestions}

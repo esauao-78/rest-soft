@@ -100,6 +100,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     icon: Package,
     items: [
       { href: '/administracion/productos', label: 'Productos', views: ['productos'] },
+      { href: '/administracion/productos?ver=combos', label: 'Combos y paquetes', views: ['productos'] },
       { href: '/administracion/productos?ver=fichas', label: 'Fichas técnicas', views: ['productos'] },
     ],
   },

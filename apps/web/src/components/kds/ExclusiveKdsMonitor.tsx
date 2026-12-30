@@ -352,6 +352,11 @@ export function ExclusiveKdsMonitor({ stationKind, title }: Props) {
                           <div className="text-lg font-black text-white">
                             {it.quantity}× {it.name}
                           </div>
+                          {it.combo && (
+                            <div className="mt-1 rounded-md bg-violet-500/25 px-2 py-1 text-sm font-extrabold text-violet-200">
+                              {it.combo}
+                            </div>
+                          )}
                           {it.note && (
                             <div className="mt-1 rounded-md bg-amber-500/20 px-2 py-1 text-sm font-extrabold text-amber-300">
                               ★ {it.note}

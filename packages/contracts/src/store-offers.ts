@@ -3,19 +3,34 @@ import {
   isPromotionActiveOnDate,
   promotionRequiresManager,
   type DemoPromotion,
+  type OrderItem,
+  type PromotionScope,
 } from './index';
+import { benefitOfPromotion, pendingGifts, promotionIncludes } from './promotion-rules';
 import type { CatalogProduct } from './catalog';
 
-type Offer = Pick<
-  DemoPromotion,
-  'label' | 'percent' | 'fixedCents' | 'buyQty' | 'payQty' | 'applicableSubcategories'
->;
-type OfferProduct = Pick<CatalogProduct, 'subcategory' | 'eligibleForPromos'>;
+type Offer = Pick<DemoPromotion, 'label' | 'percent' | 'fixedCents' | 'buyQty' | 'payQty' | 'gift'> &
+  PromotionScope;
+type OfferProduct = Partial<Pick<CatalogProduct, 'id' | 'subcategory' | 'eligibleForPromos'>> & {
+  categoryId?: string | null;
+};
 
 export interface StoreOfferLine extends OfferProduct {
   unitPriceCents: number;
   quantity: number;
+  /** Precio sin extras: es lo que cubre un regalo */
+  minPriceCents?: number;
 }
+
+const itemsOf = (lines: readonly StoreOfferLine[]): OrderItem[] =>
+  lines.map(({ id, ...line }, index) => ({
+    id: String(index),
+    productId: id ?? '',
+    name: '',
+    note: '',
+    isDraft: false,
+    ...line,
+  }));
 
 /** Promociones que la tienda en línea aplica sola hoy, según la fecha del restaurante */
 export function storePromotions(
@@ -37,14 +52,11 @@ export function storePromotions(
 }
 
 export function offerIncludes(offer: Offer, product: OfferProduct): boolean {
-  if (product.eligibleForPromos === false) return false;
-  const only = (offer.applicableSubcategories ?? [])
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  return only.length === 0 || only.includes((product.subcategory ?? '').trim().toLowerCase());
+  return promotionIncludes(offer, { ...product, productId: product.id });
 }
 
-const isPercent = (offer: Offer): boolean => !offer.buyQty && (offer.percent ?? 0) > 0;
+const isPercent = (offer: Offer): boolean =>
+  !offer.buyQty && !offer.gift && (offer.percent ?? 0) > 0;
 
 /** El mejor porcentaje de un producto; cada producto recibe una sola promoción */
 export function bestPercentOffer<T extends Offer>(offers: readonly T[], product: OfferProduct): T | null {
@@ -66,8 +78,8 @@ export function offerPriceCents(
 }
 
 /**
- * Descuento de un carrito: los porcentajes de cada producto o una sola promoción de cantidad
- * o monto fijo, lo que más convenga al cliente. No se suman entre sí.
+ * Descuento de un carrito: los porcentajes de cada producto o una sola promoción de cantidad,
+ * regalo o monto fijo, lo que más convenga al cliente. No se suman entre sí.
  */
 export function storeDiscount(
   lines: readonly StoreOfferLine[],
@@ -82,22 +94,27 @@ export function storeDiscount(
     used.add(bestPercentOffer(offers, line)!.label);
   }
   let best = { cents, label: used.size > 0 ? [...used].join(' + ').slice(0, 90) : null };
+  const orderItems = itemsOf(lines);
   for (const offer of offers) {
     if (isPercent(offer)) continue;
-    const { label, fixedCents, buyQty, payQty, applicableSubcategories } = offer;
     const total = calculateDiscountCents({
-      orderItems: lines.map((line, index) => ({
-        id: String(index),
-        productId: '',
-        name: '',
-        note: '',
-        isDraft: false,
-        ...line,
-      })),
+      orderItems,
       discountCents: 0,
-      appliedBenefit: { type: 'promocion', label, fixedCents, buyQty, payQty, applicableSubcategories },
+      appliedBenefit: benefitOfPromotion(offer),
     });
-    if (total > best.cents) best = { cents: total, label };
+    if (total > best.cents) best = { cents: total, label: offer.label };
   }
   return best;
+}
+
+/** Regalo que el cliente ya ganó y todavía no está en su carrito */
+export function storePendingGift(
+  lines: readonly StoreOfferLine[],
+  offers: readonly Offer[],
+): { productId: string; label: string; quantity: number } | null {
+  for (const offer of offers) {
+    const quantity = pendingGifts(itemsOf(lines), offer);
+    if (quantity > 0) return { productId: offer.gift!.productId, label: offer.label, quantity };
+  }
+  return null;
 }

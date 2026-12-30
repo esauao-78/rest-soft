@@ -10,6 +10,7 @@ import {
   TASK_REPEAT_LABELS,
   formatMxn,
   renderCampaign,
+  subcategoriesOf,
   type CampaignChannel,
   type CatalogProduct,
   type CouponInput,
@@ -453,7 +454,7 @@ export class CopilotActionsService {
 
     promocion_crear: {
       fields:
-        'nombre, descripcion?, y uno de: porcentaje | descuentoEnPesos | lleva y paga (3 y 2 = 3x2); dias? ["lunes"], desde?, hasta?, automatica? (false), enTiendaEnLinea? (false), subcategorias? [texto]',
+        'nombre, descripcion?, y uno de: porcentaje | descuentoEnPesos | lleva y paga (3 y 2 = 3x2) | regalo {producto, porCada? (1)} que sale gratis al comprar lo que participa; dias? ["lunes"], desde?, hasta?, automatica? (false), enTiendaEnLinea? (false), y dónde aplica: categorias? y subcategorias? [texto], o productos? [texto]; sin nada, todo el menú',
       allow: (ctx) => assertAction(ctx, 'descuentos.aplicar'),
       prepare: (ctx, d) => {
         const label = d.text('nombre', 60);
@@ -464,27 +465,58 @@ export class CopilotActionsService {
         if (byQuantity && !(buyQty && payQty && payQty < buyQty)) {
           throw new BadRequestException('«paga» debe ser menor que «lleva».');
         }
-        if (byQuantity === (Object.keys(discount).length > 0)) {
-          throw new BadRequestException('Indica un solo tipo de descuento: porcentaje, pesos o lleva/paga.');
+        const { products, categories } = this.catalog(ctx);
+        const giftDraft = d.child('regalo');
+        const giftProduct =
+          giftDraft && pick(products, giftDraft.text('producto'), (p) => p.name, 'el producto de regalo');
+        const giftQty = giftDraft?.whole('porCada', 1, 50) ?? 1;
+        const kinds = [byQuantity, Object.keys(discount).length > 0, Boolean(giftProduct)];
+        if (kinds.filter(Boolean).length !== 1) {
+          throw new BadRequestException(
+            'Indica un solo tipo de promoción: porcentaje, pesos, lleva/paga o regalo.',
+          );
         }
+        const inCategories = d
+          .list('categorias', 30)
+          .map((name) => pick(categories, name, (c) => c.name, 'la categoría'));
+        const inProducts = d
+          .list('productos', 50)
+          .map((name) => pick(products, name, (p) => p.name, 'el producto'));
         if ((this.floor(ctx)?.promotions ?? []).some((p) => plain(p.label) === plain(label))) {
           throw new BadRequestException(`Ya existe la promoción «${label}».`);
         }
         const days = d.list('dias', 7).map(dayIndex);
         const { startDate, endDate } = this.schedule(d);
-        const deal = byQuantity
+        const subcategories = d.list('subcategorias', 30);
+        const known = categories.flatMap((c) => subcategoriesOf(c, products));
+        const unknown = subcategories.find((s) => !known.some((k) => plain(k) === plain(s)));
+        if (unknown) throw new BadRequestException(`No encuentro la subcategoría «${unknown}».`);
+        if (inProducts.length > 0 && inCategories.length + subcategories.length > 0) {
+          throw new BadRequestException('Elige categorías o productos, no ambos.');
+        }
+        const where = [
+          ...inCategories.map((c) => c.name),
+          ...subcategories,
+          ...inProducts.map((p) => p.name),
+        ].join(', ');
+        const deal = giftProduct
+          ? `En la compra de ${giftQty > 1 ? `${giftQty} de ` : ''}${where || 'cualquier producto'}, gratis ${giftProduct.name}.`
+          : byQuantity
           ? `Lleva ${buyQty} y paga ${payQty} (el más barato gratis en cada grupo).`
           : discount.percent
             ? `${discount.percent}% de descuento.`
             : `${formatMxn(discount.fixedCents!)} de descuento.`;
         const autoApply = d.flag('automatica') ?? false;
         const onlineStore = d.flag('enTiendaEnLinea') ?? false;
-        const subcategories = d.list('subcategorias', 30);
         const promotion: DemoPromotion = {
           id: `promo-${Date.now().toString(36)}`,
           label,
           description: d.optional('descripcion', 160) ?? deal,
-          ...(byQuantity ? { buyQty, payQty } : discount),
+          ...(giftProduct
+            ? { gift: { productId: giftProduct.id, buyQty: giftQty } }
+            : byQuantity
+              ? { buyQty, payQty }
+              : discount),
           scheduleMode: days.length ? 'weekly' : startDate || endDate ? 'dates' : 'always',
           ...(days.length ? { daysOfWeek: days, repeatWeekly: true } : {}),
           startDate,
@@ -492,7 +524,9 @@ export class CopilotActionsService {
           autoApply,
           requiresManager: false,
           onlineStore,
+          applicableCategories: inCategories.map((c) => c.id),
           applicableSubcategories: subcategories,
+          applicableProductIds: inProducts.map((p) => p.id),
         };
         return {
           title: `Crear la promoción ${quoted(label)}`,
@@ -502,7 +536,7 @@ export class CopilotActionsService {
               ? `Días: ${days.map((i) => STORE_DAY_LABELS[i]).join(', ')}, cada semana`
               : 'Todos los días',
             ...this.period(startDate, endDate),
-            ...(subcategories.length ? [`Solo en: ${subcategories.join(', ')}`] : []),
+            ...(where && !giftProduct ? [`Solo en: ${where}`] : []),
             `Se aplica sola en caja: ${yesNo(autoApply)}`,
             `En la tienda en línea: ${yesNo(onlineStore)}`,
           ],

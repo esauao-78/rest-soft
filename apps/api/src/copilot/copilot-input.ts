@@ -130,6 +130,10 @@ export class ActionInput {
     return value.map((v) => String(v).trim()).filter(Boolean);
   }
 
+  child(key: string): ActionInput | undefined {
+    return this.has(key) ? ActionInput.of(this.raw[key]) : undefined;
+  }
+
   children(key: string, max = 30): ActionInput[] {
     if (!this.has(key)) return [];
     const value = this.raw[key];

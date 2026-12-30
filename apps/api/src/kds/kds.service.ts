@@ -175,11 +175,14 @@ export class KdsService {
 
     for (const ticket of list) {
       if (ticket.orderId !== order.id) continue;
-      const line = ticket.items.find((i) => i.lineItemId === lineItemId);
-      if (!line) continue;
+      // Un combo puede tener varias piezas de la misma línea en una barra
+      const lines = ticket.items.filter((i) => i.lineItemId === lineItemId);
+      if (lines.length === 0) continue;
 
-      line.canceled = true;
-      line.cancelReason = reason;
+      for (const line of lines) {
+        line.canceled = true;
+        line.cancelReason = reason;
+      }
       ticket.version += 1;
       ticket.updatedAt = now;
 
@@ -324,9 +327,12 @@ export class KdsService {
         tableNumber: ticket.tableNumber,
         stationName: ticket.stationName,
         orderFullyReady: fullyReady,
-        message: fullyReady
-          ? `Pedido ${ticket.orderFolio} (${mesaLabel}) COMPLETAMENTE LISTO para entregar.`
-          : `${ticket.stationName} terminó Ronda #${ticket.roundNumber} de ${ticket.orderFolio} (${mesaLabel}).`,
+        message: [
+          fullyReady
+            ? `Pedido ${ticket.orderFolio} (${mesaLabel}) COMPLETAMENTE LISTO para entregar.`
+            : `${ticket.stationName} terminó Ronda #${ticket.roundNumber} de ${ticket.orderFolio} (${mesaLabel}).`,
+          ...this.comboPickup(list, ticket),
+        ].join(' '),
         read: false,
         createdAt: now,
       };
@@ -358,6 +364,24 @@ export class KdsService {
 
     this.broadcast(organizationId, branchId, 'ticket_updated', ticket.id);
     return { ticket, orderElaborationStatus: orderStatus };
+  }
+
+  /** Dónde recoger cada combo de la comanda y qué barras faltan por terminar */
+  private comboPickup(tickets: readonly KdsTicket[], ready: KdsTicket): string[] {
+    const combosOf = (t: KdsTicket) => t.items.flatMap((i) => (i.combo && !i.canceled ? [i.combo] : []));
+    const round = tickets.filter(
+      (t) =>
+        t.orderId === ready.orderId &&
+        t.roundNumber === ready.roundNumber &&
+        t.status !== 'cancelado',
+    );
+    return [...new Set(combosOf(ready))].flatMap((combo) => {
+      const stations = round.filter((t) => combosOf(t).includes(combo));
+      if (stations.length < 2) return [];
+      const missing = stations.filter((t) => t.status !== 'listo' && t.status !== 'entregado');
+      const names = (missing.length > 0 ? missing : stations).map((t) => t.stationName).join(', ');
+      return [missing.length > 0 ? `${combo}: falta ${names}.` : `${combo} completo: recoge en ${names}.`];
+    });
   }
 
   /** Cierra de una vez las comandas del pedido cuando recepción lo adelanta */

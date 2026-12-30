@@ -10,6 +10,8 @@ import * as crypto from 'node:crypto';
 import {
   ORDER_PRICE_CHANNEL,
   evaluateProductSelection,
+  getProductPriceRangeCents,
+  promoFieldsOf,
   isRemovableOrder,
   resolveProductBasePriceCents,
   splitAmountEvenlyCents,
@@ -17,6 +19,7 @@ import {
   calculatePersistedOrderTotalCents,
   isOrderSettled,
   type KitchenTicket,
+  type KitchenTicketLine,
   type OrderChannel,
   type OrderCustomerInfo,
   type OrderLineItem,
@@ -188,8 +191,8 @@ export class OrdersService {
         unitPriceCents,
         quantity: req.quantity,
         note: fullNote,
-        subcategory: product.subcategory ?? null,
-        eligibleForPromos: product.eligibleForPromos !== false,
+        ...promoFieldsOf(product),
+        minPriceCents: getProductPriceRangeCents(product, branchId, priceChannel).minCents,
         prepAreaName,
         isDraft: true,
         roundNumber: null,
@@ -232,7 +235,9 @@ export class OrdersService {
         note: i.note,
         isDraft: i.isDraft,
         subcategory: i.subcategory ?? null,
+        categoryId: i.categoryId ?? null,
         eligibleForPromos: i.eligibleForPromos !== false,
+        minPriceCents: i.minPriceCents,
       }));
     table.discountCents = order.discountCents;
     table.appliedBenefit = order.appliedBenefit ?? null;
@@ -588,13 +593,53 @@ export class OrdersService {
     );
   }
 
+  /** Lo que ve cocina de una línea: cada producto de un combo sale en su propia barra */
+  private kitchenLinesOf(
+    order: PersistedOrder,
+    item: OrderLineItem,
+    round: readonly OrderLineItem[],
+  ): Array<{ station: string; line: KitchenTicketLine }> {
+    const products = this.store.getRawDatabase().productsByOrg[order.organizationId] ?? [];
+    const product = products.find((p) => p.id === item.productId);
+    const base = { lineItemId: item.id, quantity: item.quantity, note: item.note };
+    const parts = (product?.isCombo ? (product.comboLines ?? []) : []).flatMap((l) => {
+      const part = products.find((p) => p.id === l.productId);
+      return part ? [{ part, quantity: l.quantity }] : [];
+    });
+    if (parts.length === 0) {
+      const contents =
+        product?.isCombo && product.comboItems.length > 0
+          ? `Lleva: ${product.comboItems.join(' + ')}`
+          : '';
+      return [
+        {
+          station: item.prepAreaName,
+          line: { ...base, name: item.name, note: [contents, item.note].filter(Boolean).join(' · ') },
+        },
+      ];
+    }
+    // El mismo combo pedido dos veces por separado se distingue con un número
+    const same = round.filter((l) => l.productId === item.productId);
+    const combo = same.length > 1 ? `${item.name} #${same.indexOf(item) + 1}` : item.name;
+    return parts.map(({ part, quantity }) => ({
+      station: this.store.resolvePrepAreaNameForFloorItem(
+        order.organizationId,
+        order.branchId,
+        part.id,
+        part.name,
+      ),
+      line: { ...base, name: part.name, quantity: quantity * item.quantity, combo },
+    }));
+  }
+
   private freezeDraftsIntoRound(
     order: PersistedOrder,
     actorName: string,
   ): KitchenTicket[] {
     const nextRound = order.roundsSent + 1;
     const now = new Date().toISOString();
-    const byStation = new Map<string, OrderLineItem[]>();
+    const sent: OrderLineItem[] = [];
+    const byStation = new Map<string, KitchenTicketLine[]>();
 
     for (const item of order.items) {
       if (item.isDraft && item.elaborationStatus !== 'cancelado') {
@@ -602,18 +647,17 @@ export class OrdersService {
         item.roundNumber = nextRound;
         item.elaborationStatus = 'enviado';
         item.sentAt = now;
-        const list = byStation.get(item.prepAreaName) ?? [];
-        list.push(item);
-        byStation.set(item.prepAreaName, list);
+        sent.push(item);
       }
     }
-
-    // Cocina necesita ver qué lleva cada combo
-    const comboContents = new Map(
-      (this.store.getRawDatabase().productsByOrg[order.organizationId] ?? [])
-        .filter((p) => p.isCombo && p.comboItems.length > 0)
-        .map((p) => [p.id, `Lleva: ${p.comboItems.join(' + ')}`]),
-    );
+    for (const item of sent) {
+      const areas = new Set<string>();
+      for (const { station, line } of this.kitchenLinesOf(order, item, sent)) {
+        areas.add(station);
+        byStation.set(station, [...(byStation.get(station) ?? []), line]);
+      }
+      item.prepAreaName = [...areas].join(' + ');
+    }
     const tickets: KitchenTicket[] = [];
     for (const [stationName, lines] of byStation.entries()) {
       const ticket: KitchenTicket = {
@@ -625,12 +669,7 @@ export class OrdersService {
         tableNumber: order.tableNumber,
         roundNumber: nextRound,
         stationName,
-        items: lines.map((l) => ({
-          lineItemId: l.id,
-          name: l.name,
-          quantity: l.quantity,
-          note: [comboContents.get(l.productId), l.note].filter(Boolean).join(' · '),
-        })),
+        items: lines,
         createdBy: actorName,
         createdAt: now,
       };
