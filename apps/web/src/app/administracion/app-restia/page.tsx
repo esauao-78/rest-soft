@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { ExternalLink, Plus, Trash2 } from 'lucide-react';
 import {
+  MEXICO_STATES,
   STORE_CUISINES,
   STORE_DAY_LABELS,
   type DeliveryZoneConfig,
@@ -24,6 +25,7 @@ import {
   requireMoney,
 } from '@/components/suite/kit';
 import { DeliveryZonesMap } from '@/components/store/DeliveryZonesMap';
+import { ZonePlaceFields } from '@/components/store/ZonePlaceFields';
 import { apiClient, getStoredBranchId } from '@/lib/api-client';
 import { parseMoney } from '@/lib/suite';
 import { splitZips, toggleZip } from '@/lib/zip-areas';
@@ -31,6 +33,8 @@ import { splitZips, toggleZip } from '@/lib/zip-areas';
 interface ZoneForm {
   id: string;
   name: string;
+  state: string;
+  city: string;
   zips: string;
   fee: string;
   min: string;
@@ -45,6 +49,8 @@ const DEFAULT_DAY = { open: '12:00', close: '22:00' };
 const toForm = (zone: DeliveryZoneConfig): ZoneForm => ({
   id: zone.id,
   name: zone.name,
+  state: zone.state ?? '',
+  city: zone.city ?? '',
   zips: zone.zipCodes.join(', '),
   fee: String(zone.deliveryFeeCents / 100),
   min: String(zone.minOrderCents / 100),
@@ -54,11 +60,20 @@ const toForm = (zone: DeliveryZoneConfig): ZoneForm => ({
 const fromForm = (zone: ZoneForm): DeliveryZoneConfig => ({
   id: zone.id,
   name: zone.name.trim(),
+  state: zone.state || undefined,
+  city: zone.city.trim() || undefined,
   zipCodes: splitZips(zone.zips),
   deliveryFeeCents: requireMoney(parseMoney(zone.fee), `el envío de «${zone.name}»`, true),
   minOrderCents: requireMoney(parseMoney(zone.min), `el pedido mínimo de «${zone.name}»`, true),
   etaMinutes: Number(zone.eta),
 });
+
+/** De «Mazatlán, Sinaloa», como se guarda en la sucursal */
+function branchPlace(text: string): { state: string; city: string } {
+  const parts = text.split(',').map((part) => part.trim());
+  const state = MEXICO_STATES.find((s) => s.name === parts.at(-1))?.name;
+  return state && parts.length > 1 ? { state, city: parts[0]! } : { state: '', city: '' };
+}
 
 const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
 
@@ -104,6 +119,8 @@ export default function AppRestiaPage() {
   const [cuisine, setCuisine] = useState<StoreCuisine>('Otra');
   const [hours, setHours] = useState<StoreWeekHours | null>(null);
   const [zones, setZones] = useState<ZoneForm[]>([]);
+  const [home, setHome] = useState({ state: '', city: '' });
+  const [place, setPlace] = useState<{ state: string; city: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -129,6 +146,7 @@ export default function AppRestiaPage() {
       const { listing } = await apiClient.getStoreListing(branch.id);
       if (!active) return;
       setBranchId(branch.id);
+      setHome(branchPlace(branch.city));
       setLabel(`${session.organization.name} · ${branch.name}`);
       show(listing);
     })().catch((err: unknown) => {
@@ -308,7 +326,25 @@ export default function AppRestiaPage() {
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Códigos postales" hint="Sepáralos con comas o espacios. Si no los sabes, busca la colonia en el mapa de abajo.">
+                <ZonePlaceFields
+                  state={zone.state}
+                  city={zone.city}
+                  zips={zone.zips}
+                  onPlace={(next) => {
+                    setZone(index, next);
+                    if (next.city) setPlace(next);
+                  }}
+                  onAddZip={(zip) =>
+                    setZones((list) =>
+                      list.map((z, i) =>
+                        i === index && !splitZips(z.zips).includes(zip)
+                          ? { ...z, zips: toggleZip(z.zips, zip) }
+                          : z,
+                      ),
+                    )
+                  }
+                />
+                <Field label="Códigos postales de la zona" hint="Aquí se entrega. Puedes corregirlos a mano, separados con comas.">
                   <input
                     required
                     inputMode="text"
@@ -348,12 +384,23 @@ export default function AppRestiaPage() {
             ))}
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                const last = zones.at(-1);
+                const near = last?.city ? { state: last.state, city: last.city } : home;
                 setZones((list) => [
                   ...list,
-                  { id: `zone-${crypto.randomUUID()}`, name: '', zips: '', fee: '', min: '0', eta: '40' },
-                ])
-              }
+                  {
+                    id: `zone-${crypto.randomUUID()}`,
+                    name: '',
+                    ...near,
+                    zips: '',
+                    fee: '',
+                    min: '0',
+                    eta: '40',
+                  },
+                ]);
+                if (near.city) setPlace(near);
+              }}
               className={BUTTON.plain}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
@@ -362,6 +409,7 @@ export default function AppRestiaPage() {
             {zones.length > 0 && (
               <DeliveryZonesMap
                 zones={zones}
+                place={place}
                 onToggle={(index, zip) => setZone(index, { zips: toggleZip(zones[index]!.zips, zip) })}
               />
             )}

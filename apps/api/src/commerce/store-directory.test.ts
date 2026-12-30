@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
+  calculatePersistedOrderTotalCents,
   storeOpenState,
   type RestaurantCard,
   type StoreListingSettings,
@@ -130,6 +131,86 @@ describe('App de restaurantes de Restia', () => {
     }).expect(201);
     // El mismo precio que ve el cliente en el menú, más su envío
     expect(delivery.body.quote.totalServerCents).toBe(18000);
+  });
+
+  it('guarda el estado y la ciudad de la zona, y descarta un estado que no existe', async () => {
+    const zones = [
+      { ...zone, state: 'Sinaloa', city: ' Mazatlán ' },
+      { ...zone, zipCodes: ['82010'], state: 'Marte', city: 'Cráter' },
+    ];
+    const { body } = await save(settings({ deliveryZones: zones })).expect(200);
+    const [mazatlan, unknown] = body.listing.deliveryZones;
+    expect(mazatlan).toMatchObject({ state: 'Sinaloa', city: 'Mazatlán' });
+    expect(unknown).not.toHaveProperty('state');
+    expect(unknown).not.toHaveProperty('city');
+  });
+
+  const STORE = '/api/v1/public/storefront/brisa-del-puerto';
+  const offer = (extra: object) => {
+    db().floorsByBranch[BRANCH]!.promotions = [
+      { id: 'p1', label: 'Sushi -20%', description: '', percent: 20, onlineStore: true, ...extra },
+    ];
+  };
+
+  it('muestra la promoción y cobra el mismo descuento en el pedido', async () => {
+    offer({});
+    await save(settings()).expect(200);
+    expect((await api.get(STORE).expect(200)).body.promotions).toMatchObject([{ label: 'Sushi -20%' }]);
+    const { body } = await checkout({
+      fulfillment: 'domicilio',
+      zipCode: '82000',
+      address: 'Olas Altas 1',
+    }).expect(201);
+    expect(body.quote).toMatchObject({
+      subtotalServerCents: 15000,
+      discountCents: 3000,
+      discountLabel: 'Sushi -20%',
+      totalServerCents: 15000,
+    });
+    const order = db().ordersByBranch[BRANCH]!.find((o) => o.id === body.order.id)!;
+    expect(order.discountCents).toBe(3000);
+    expect(calculatePersistedOrderTotalCents(order)).toBe(15000);
+    expect((await api.get(`/api/v1/public/track/${body.trackingToken}`)).body.tracking.totalCents).toBe(15000);
+  });
+
+  it.each([
+    ['no se activó para la tienda', { onlineStore: undefined }],
+    ['pide gerente', { requiresManager: true }],
+    ['ya terminó', { endDate: '2020-01-01' }],
+  ])('no descuenta en línea si la promoción %s', async (_reason, extra) => {
+    offer(extra);
+    expect((await api.get(STORE)).body.promotions).toEqual([]);
+    expect((await checkout().expect(201)).body.quote).toMatchObject({
+      discountCents: 0,
+      totalServerCents: 15000,
+    });
+  });
+
+  it('el cliente no puede ponerse un descuento', async () => {
+    offer({ onlineStore: false });
+    const { body } = await checkout({ promotion: { cents: 9000 }, discountCents: 9000 }).expect(201);
+    expect(body.order.discountCents).toBe(0);
+  });
+
+  it('los más pedidos salen de ventas reales y solo si se pueden pedir', async () => {
+    expect((await api.get(STORE)).body.popularIds).toEqual([]);
+    const sold: Array<[string, number]> = [
+      ['prod-refresco', 4],
+      ['prod-california', 5],
+      ['prod-tacos-gobernador', 3],
+      ['prod-aguachile-verde', 3],
+    ];
+    for (const [productId, quantity] of sold) {
+      const res = await checkout({ items: [{ productId, quantity }] });
+      expect(res.status, `${productId} ${JSON.stringify(res.body)}`).toBe(201);
+    }
+    const org = db().storefrontByBranch[BRANCH]!.organizationId;
+    db().productsByOrg[org]!.find((p) => p.id === 'prod-aguachile-verde')!.available = false;
+    expect((await api.get(STORE)).body.popularIds).toEqual([
+      'prod-california',
+      'prod-refresco',
+      'prod-tacos-gobernador',
+    ]);
   });
 
   it('ningún pedido de Restia usa el precio de las plataformas externas', async () => {

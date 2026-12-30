@@ -272,6 +272,24 @@ describe('Pago con Mercado Pago en la tienda del restaurante', () => {
     expect((await api.get(`/api/v1/public/track/${token}`)).body.tracking.folio).toBe(order.folio);
   });
 
+  it('con promoción cobra en Mercado Pago el total ya descontado y el pedido queda pagado', async () => {
+    await connect();
+    db().floorsByBranch[BRANCH]!.promotions = [
+      { id: 'p1', label: 'Hoy -10%', description: '', percent: 10, onlineStore: true },
+    ];
+    const { reference } = await start();
+    const quote = (await api.post(`${STORE}/quote`).send(cart)).body.quote;
+    expect(quote.discountCents).toBeGreaterThan(0);
+    expect(quote.totalServerCents).toBe(quote.subtotalServerCents - quote.discountCents + 3500);
+    expect(preferences[0]!.items[0].unit_price).toBe(quote.totalServerCents / 100);
+    charge('72', reference, quote.totalServerCents / 100);
+    await notify(reference, '72').expect(200);
+    expect(storeOrders()[0]).toMatchObject({
+      paymentStatus: 'pagado',
+      discountCents: quote.discountCents,
+    });
+  });
+
   it('al volver sin aviso también confirma, y aviso y regreso juntos crean un solo pedido', async () => {
     await connect();
     const { reference, token, amount } = await start();

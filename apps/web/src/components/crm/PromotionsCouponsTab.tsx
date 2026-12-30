@@ -72,6 +72,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
   const [promoEndDate, setPromoEndDate] = useState('');
   const [promoAutoApply, setPromoAutoApply] = useState(true);
   const [promoRequiresManager, setPromoRequiresManager] = useState(false);
+  const [promoOnline, setPromoOnline] = useState(true);
   const [promoSubcategories, setPromoSubcategories] = useState('');
 
   const refresh = useCallback(async () => {
@@ -171,6 +172,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
         endDate: promoEndDate || undefined,
         autoApply: promoAutoApply && !promoRequiresManager,
         requiresManager: promoRequiresManager,
+        onlineStore: promoOnline && !promoRequiresManager,
         applicableSubcategories: promoSubcategories
           .split(',')
           .map((s) => s.trim())
@@ -198,6 +200,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
         endDate: promoEndDate || undefined,
         autoApply: promoAutoApply && !promoRequiresManager,
         requiresManager: promoRequiresManager,
+        onlineStore: promoOnline && !promoRequiresManager,
         applicableSubcategories: promoSubcategories
           .split(',')
           .map((s) => s.trim())
@@ -207,7 +210,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
     const next = editingPromoId
       ? promotions.map((p) => (p.id === editingPromoId ? item : p))
       : [item, ...promotions];
-    const saved = await savePromotions(next, editingPromoId ? 'Promoción actualizada.' : 'Promoción agregada y publicada en Caja y Mi Club.');
+    const saved = await savePromotions(next, editingPromoId ? 'Promoción actualizada.' : 'Promoción agregada.');
     if (!saved) return;
     setEditingPromoId(null);
     setPromoLabel('');
@@ -218,6 +221,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
     setPromoEndDate('');
     setPromoSubcategories('');
     setPromoRequiresManager(false);
+    setPromoOnline(true);
   };
 
   return (
@@ -462,6 +466,15 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
               <label className="flex cursor-pointer items-center gap-1.5 pt-1 text-[11px] font-semibold text-[#103D40]">
                 <input
                   type="checkbox"
+                  checked={promoOnline && !promoRequiresManager}
+                  disabled={promoRequiresManager}
+                  onChange={(e) => setPromoOnline(e.target.checked)}
+                />
+                Mostrar y descontar en la tienda en línea
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5 pt-1 text-[11px] font-semibold text-[#103D40]">
+                <input
+                  type="checkbox"
                   checked={promoRequiresManager}
                   onChange={(e) => setPromoRequiresManager(e.target.checked)}
                 />
@@ -484,6 +497,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
                     setPromoLabel('');
                     setPromoDesc('');
                     setPromoRequiresManager(false);
+                    setPromoOnline(true);
                   }}
                   className="h-9 rounded-lg border border-[#DFE5E8] bg-white px-3 font-semibold"
                 >
@@ -543,6 +557,32 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
                         </span>
                       )}
                     </div>
+                    {!promotionRequiresManager(p) && (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={p.onlineStore === true}
+                        aria-label={`${p.label} en la tienda en línea`}
+                        disabled={busy}
+                        onClick={() =>
+                          void savePromotions(
+                            promotions.map((x) =>
+                              x.id === p.id ? { ...x, onlineStore: !p.onlineStore } : x,
+                            ),
+                            p.onlineStore
+                              ? 'La promoción ya no está en la tienda en línea.'
+                              : 'La tienda en línea muestra y descuenta esta promoción.',
+                          )
+                        }
+                        className={`mt-2 min-h-[36px] rounded-lg border px-3 text-xs font-bold ${
+                          p.onlineStore
+                            ? 'border-[#9AD8BC] bg-[#E8F7F0] text-[#0B6640]'
+                            : 'border-[#C3CDD2] bg-white text-[#103D40]'
+                        }`}
+                      >
+                        {p.onlineStore ? 'En la tienda en línea · Quitar' : 'Poner en la tienda en línea'}
+                      </button>
+                    )}
                   </div>
                   <div className="flex gap-1.5">
                     <button
@@ -573,6 +613,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
                         setPromoEndDate(p.endDate ?? '');
                         setPromoAutoApply(p.autoApply ?? true);
                         setPromoRequiresManager(promotionRequiresManager(p));
+                        setPromoOnline(p.onlineStore === true);
                         setPromoSubcategories((p.applicableSubcategories ?? []).join(', '));
                       }}
                       className="rounded border border-[#DFE5E8] p-1.5 text-[#103D40]"

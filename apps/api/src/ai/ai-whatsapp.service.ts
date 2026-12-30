@@ -1002,6 +1002,15 @@ export class AiWhatsappService {
 
     const pending = [...missing];
     let shipping = 0;
+    // La misma promoción que cobra la tienda en línea
+    const promo =
+      storefront && conv.draftCart.length > 0
+        ? this.commerce.quoteStorefront(storefront.slug, {
+            fulfillment: 'recoleccion',
+            items: conv.draftCart,
+          })
+        : null;
+    const discount = promo?.discountCents ?? 0;
     if (!conv.draftFulfillment) {
       pending.push('¿Pasas a recogerlo o te lo llevamos a domicilio?');
     } else if (conv.draftFulfillment === 'domicilio' && storefront) {
@@ -1021,7 +1030,7 @@ export class AiWhatsappService {
         shipping = quote.deliveryFeeCents;
       }
     }
-    conv.draftTotalCents = subtotal + shipping;
+    conv.draftTotalCents = subtotal - discount + shipping;
 
     const intro = context.aiReply ? `${context.aiReply}\n\n` : '';
     if (pending.length === 0) {
@@ -1044,7 +1053,8 @@ export class AiWhatsappService {
         : conv.draftFulfillment === 'recoleccion'
           ? '\nPara recoger'
           : '';
-    const summary = `Tu pedido:\n${lines}${shipping > 0 ? `\n• Envío: ${formatMxn(shipping)}` : ''}\nTotal: ${formatMxn(conv.draftTotalCents)}${where}`;
+    const promoLine = discount > 0 ? `\n• ${promo?.discountLabel}: -${formatMxn(discount)}` : '';
+    const summary = `Tu pedido:\n${lines}${promoLine}${shipping > 0 ? `\n• Envío: ${formatMxn(shipping)}` : ''}\nTotal: ${formatMxn(conv.draftTotalCents)}${where}`;
     return pending.length > 0
       ? `${intro}${summary}\n\n${pending.join('\n')}`
       : `${intro}${summary}\n\nResponde «Confirmo» para enviarlo a cocina. Pagas al ${conv.draftFulfillment === 'domicilio' ? 'recibirlo' : 'recogerlo'}.`;

@@ -21,6 +21,8 @@ export interface ProductSelectionResult {
 interface Props {
   product: CatalogProduct;
   basePriceCents: number;
+  /** Promoción que se descuenta en el total del pedido */
+  promoLabel?: string | null;
   onClose: () => void;
   onConfirm: (selection: ProductSelectionResult) => void;
 }
@@ -28,6 +30,7 @@ interface Props {
 export function ProductExtrasModal({
   product,
   basePriceCents,
+  promoLabel,
   onClose,
   onConfirm,
 }: Props) {
@@ -129,6 +132,11 @@ export function ProductExtrasModal({
             <p className="text-xs text-[#48606A]">
               Precio base: <strong className="font-mono">{formatMxn(basePriceCents)}</strong>
             </p>
+            {promoLabel && (
+              <p className="text-xs font-semibold text-[#0B6640]">
+                «{promoLabel}» se descuenta en tu pedido.
+              </p>
+            )}
           </div>
           <button
             type="button"

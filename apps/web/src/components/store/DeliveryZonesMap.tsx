@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
 import type {
   FeatureGroup,
   LeafletMouseEvent,
@@ -10,14 +9,13 @@ import type {
   Polyline,
 } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { BUTTON, INPUT, Notice } from '@/components/suite/kit';
+import { BUTTON, Notice } from '@/components/suite/kit';
 import {
+  findCity,
   loadOutlines,
   loadZipAreas,
-  searchPlaces,
   splitZips,
   zipAt,
-  type Place,
 } from '@/lib/zip-areas';
 
 interface MapZone {
@@ -33,12 +31,15 @@ const validZips = (zips: string) => splitZips(zips).filter((zip) => /^\d{5}$/.te
 
 type Leaflet = typeof import('leaflet');
 
-/** Área de cada código postal donde entrega el restaurante; se eligen por colonia o tocando el mapa */
+/** Área de cada código postal donde entrega el restaurante; también se eligen tocando el mapa */
 export function DeliveryZonesMap({
   zones,
+  place,
   onToggle,
 }: {
   zones: MapZone[];
+  /** Ciudad que se acaba de elegir: el mapa se acerca a ella */
+  place?: { state: string; city: string } | null;
   /** Agrega el código a la zona, o lo quita si ya lo tiene */
   onToggle: (zoneIndex: number, zip: string) => void;
 }) {
@@ -50,21 +51,18 @@ export function DeliveryZonesMap({
   const [leaflet, setLeaflet] = useState<Leaflet | null>(null);
   const [missing, setMissing] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
-  const [text, setText] = useState('');
-  const [searching, setSearching] = useState(false);
-  const [places, setPlaces] = useState<Place[]>([]);
-  const [picked, setPicked] = useState<Place | null>(null);
+  const [cityPrefix, setCityPrefix] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ zip: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const drawn = JSON.stringify(
     zones.map((zone) => ({ name: zone.name.trim() || 'Zona nueva', zips: validZips(zone.zips) })),
   );
   const prefixes = [
-    ...new Set(
-      [...zones.flatMap((zone) => validZips(zone.zips)), ...(picked ? [picked.zip] : [])].map((zip) =>
-        zip.slice(0, 2),
-      ),
-    ),
+    ...new Set([
+      ...zones.flatMap((zone) => validZips(zone.zips)).map((zip) => zip.slice(0, 2)),
+      ...(cityPrefix ? [cityPrefix] : []),
+    ]),
   ]
     .sort()
     .join();
@@ -144,6 +142,28 @@ export function DeliveryZonesMap({
     };
   }, [drawn, leaflet]);
 
+  const state = place?.state;
+  const city = place?.city;
+  useEffect(() => {
+    if (!leaflet || !state || !city) return;
+    let active = true;
+    // La ciudad se puede escribir a mano: se busca al terminar, no en cada letra
+    const timer = setTimeout(() => {
+      findCity({ state, city })
+        .then((found) => {
+          if (!active || !found || !map.current) return;
+          map.current.setView([found.lat, found.lng], 12);
+          setCityPrefix(found.prefix);
+        })
+        // Sin acercar el mapa, todo lo demás sigue funcionando
+        .catch(() => undefined);
+    }, 700);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [leaflet, state, city]);
+
   // Límites de los códigos vecinos, y qué código se toca
   useEffect(() => {
     const current = map.current;
@@ -168,9 +188,10 @@ export function DeliveryZonesMap({
         .then((zip) => {
           if (!active) return;
           keepView.current = true;
-          setPlaces([]);
-          setPicked(zip ? { zip, label: '' } : null);
-          setMessage(zip ? null : 'Ahí no hay un código postal en el mapa. Busca la colonia por su nombre.');
+          setPicked(zip ? { zip } : null);
+          setMessage(
+            zip ? null : 'Ahí no hay un código postal en el mapa. Busca la colonia en su zona, arriba.',
+          );
         })
         .catch(() => {
           if (active) setMessage('No se pudo leer ese punto del mapa. Intenta de nuevo.');
@@ -212,33 +233,6 @@ export function DeliveryZonesMap({
     };
   }, [leaflet, pickedZip]);
 
-  const search = async () => {
-    const name = text.trim();
-    if (searching) return;
-    if (name.length < 3) {
-      setMessage('Escribe al menos 3 letras de la colonia.');
-      return;
-    }
-    keepView.current = false;
-    setSearching(true);
-    setMessage(null);
-    setPlaces([]);
-    setPicked(null);
-    try {
-      // Con el mapa ya acercado a la ciudad, primero salen las colonias de ahí
-      const near = map.current && map.current.getZoom() >= 9 ? map.current.getBounds().toBBoxString() : null;
-      const found = await searchPlaces(name, near);
-      if (found.length === 1) setPicked(found[0]!);
-      else setPlaces(found);
-      if (found.length === 0) {
-        setMessage('No encontramos esa colonia. Escríbela con su ciudad, o toca su área en el mapa.');
-      }
-    } catch {
-      setMessage('No se pudo buscar la colonia. Intenta de nuevo en un momento.');
-    } finally {
-      setSearching(false);
-    }
-  };
   const owners = picked ? zones.flatMap((z, i) => (validZips(z.zips).includes(picked.zip) ? [i] : [])) : [];
   const choices = owners.length > 0 ? owners : zones.map((_, index) => index);
 
@@ -249,57 +243,14 @@ export function DeliveryZonesMap({
           Mapa de entregas
         </h3>
         <p className="text-sm text-[#48606A]">
-          Busca una colonia o toca un área del mapa para agregar su código postal.
+          Toca un área del mapa para agregar o quitar su código postal.
         </p>
       </div>
-      <div className="flex gap-2">
-        <input
-          type="search"
-          aria-label="Buscar colonia"
-          placeholder="Colonia y ciudad"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            // Está dentro del formulario de la página
-            e.preventDefault();
-            void search();
-          }}
-          className={INPUT}
-        />
-        <button type="button" disabled={searching} onClick={() => void search()} className={BUTTON.dark}>
-          <Search className="h-4 w-4" aria-hidden="true" />
-          {searching ? 'Buscando…' : 'Buscar'}
-        </button>
-      </div>
-      {places.length > 0 && (
-        <ul
-          aria-label="Colonias encontradas"
-          className="divide-y divide-[#EDF1F3] overflow-hidden rounded-xl border border-[#DFE5E8]"
-        >
-          {places.map((place) => (
-            <li key={`${place.zip}${place.label}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  setPicked(place);
-                  setPlaces([]);
-                }}
-                className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-x-3 px-3 py-2 text-left text-sm hover:bg-[#F6F7F9]"
-              >
-                <span className="min-w-0 break-words">{place.label}</span>
-                <span className="font-semibold">C.P. {place.zip}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
       {message && <Notice kind="warn">{message}</Notice>}
       {picked && (
         <div className="space-y-2 rounded-xl border border-[#103D40] bg-[#E9F1F1] p-3" role="status">
           <p className="break-words text-sm">
             <strong>C.P. {picked.zip}</strong>
-            {picked.label && ` · ${picked.label}`}
           </p>
           <div className="flex flex-wrap gap-2">
             {choices.map((index) => {

@@ -55,3 +55,33 @@ export function tableMenuProducts(
     .filter((p) => isSoldAlone(p) && !soldOut.has(p.id))
     .map(publicProduct);
 }
+
+const POPULAR_DAYS = 30;
+const POPULAR_MAX = 6;
+/** Con menos ventas, la lista no dice nada */
+const POPULAR_MIN_UNITS = 3;
+const POPULAR_MIN_PRODUCTS = 3;
+
+/** Lo más vendido del último mes que se puede pedir ahora; vacío si aún hay pocas ventas */
+export function popularProductIds(
+  db: PersistedTenantDatabase,
+  branchId: string,
+  products: readonly CatalogProduct[],
+  now = Date.now(),
+): string[] {
+  const online = new Set(products.map((p) => p.id));
+  const units = new Map<string, number>();
+  for (const order of db.ordersByBranch[branchId] ?? []) {
+    if (order.elaborationStatus === 'cancelado' || order.elaborationStatus === 'borrador') continue;
+    if (now - Date.parse(order.createdAt) > POPULAR_DAYS * 86_400_000) continue;
+    for (const item of order.items) {
+      if (item.elaborationStatus === 'cancelado' || !online.has(item.productId)) continue;
+      units.set(item.productId, (units.get(item.productId) ?? 0) + item.quantity);
+    }
+  }
+  const top = [...units]
+    .filter(([, sold]) => sold >= POPULAR_MIN_UNITS)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, POPULAR_MAX);
+  return top.length >= POPULAR_MIN_PRODUCTS ? top.map(([id]) => id) : [];
+}

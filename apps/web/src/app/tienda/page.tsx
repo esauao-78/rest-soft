@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -14,9 +14,11 @@ import {
   Truck,
 } from 'lucide-react';
 import {
+  bestPercentOffer,
   formatMxn,
   type CatalogCategory,
   type CatalogProduct,
+  type DemoPromotion,
   type StoreOpenState,
   type StorefrontConfig,
   type StorefrontPaymentMethod,
@@ -30,9 +32,22 @@ import {
 } from '@/lib/api-client';
 import { currentCampaign } from '@/lib/campaign-origin';
 import { leaveTo } from '@/lib/leave-page';
-import { readProfile, rememberOrder, saveProfile, visitingFromApp } from '@/lib/restia-app';
+import {
+  readLastCart,
+  readOrders,
+  readPayingCart,
+  readProfile,
+  rememberOrder,
+  saveLastCart,
+  savePayingCart,
+  saveProfile,
+  visitingFromApp,
+  type SavedLine,
+} from '@/lib/restia-app';
+import { cartSuggestions, rebuildCart } from '@/lib/store-cart';
 import { STORE_TITLES, storeThemeStyle } from '@/lib/store-theme';
 import { StoreFooter, StoreTopBar } from '@/components/store/StoreContactInfo';
+import { CartSuggestions, StorePromos, StoreReorder } from '@/components/store/StoreExtras';
 import { StoreHero } from '@/components/store/StoreHero';
 import { StoreMenu } from '@/components/store/StoreMenu';
 import { needsChoice, StoreProductCard } from '@/components/store/StoreProductCard';
@@ -70,6 +85,9 @@ export default function TiendaPublicaPage() {
   });
 
   const [invoiceUrl, setInvoiceUrl] = useState<string | null>(null);
+  const [promotions, setPromotions] = useState<DemoPromotion[]>([]);
+  const [popularIds, setPopularIds] = useState<string[]>([]);
+  const [lastCart, setLastCart] = useState<SavedLine[]>([]);
   const cart = useRef<HTMLElement>(null);
   const [cartInView, setCartInView] = useState(false);
   const [cartLines, setCartLines] = useState<StoreCartLine[]>([]);
@@ -95,6 +113,38 @@ export default function TiendaPublicaPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const addSelectionToCart = useCallback((sel: ProductSelectionResult) => {
+    const lineKey = [
+      sel.productId,
+      sel.variantId ?? '',
+      [...sel.selectedOptionIds].sort().join(','),
+      sel.note ?? '',
+    ].join('|');
+    setCartLines((prev) => {
+      const existing = prev.find((l) => l.lineKey === lineKey);
+      if (existing) {
+        return prev.map((l) =>
+          l.lineKey === lineKey ? { ...l, quantity: l.quantity + sel.quantity } : l,
+        );
+      }
+      return [...prev, { ...sel, lineKey }];
+    });
+  }, []);
+
+  const repeatOrder = useCallback((lines: readonly SavedLine[], menu: readonly CatalogProduct[]) => {
+    const { ready, missing } = rebuildCart(lines, menu);
+    ready.forEach(addSelectionToCart);
+    if (missing.length > 0) {
+      setNotice(null);
+      setError(
+        `${ready.length > 0 ? 'Agregamos lo demás, pero hoy no' : 'Hoy no'} se puede repetir: ${missing.join(', ')}. Búscalo en el menú.`,
+      );
+    } else {
+      setError(null);
+      setNotice('Agregamos tu pedido anterior. Revísalo antes de confirmar.');
+    }
+  }, [addSelectionToCart]);
 
   useEffect(() => {
     let active = true;
@@ -159,6 +209,12 @@ export default function TiendaPublicaPage() {
         setCategories(res.categories ?? []);
         setProducts(res.products);
         setInvoiceUrl(res.invoiceUrl ?? null);
+        // En mesa las promociones se aplican al cobrar la cuenta
+        setPromotions(urlMesa > 0 ? [] : (res.promotions ?? []));
+        setPopularIds(res.popularIds ?? []);
+        setLastCart(readLastCart(targetSlug));
+        const again = readOrders().find((o) => o.token === params?.get('repetir'))?.lines;
+        if (again) repeatOrder(again, res.products);
         // Una api anterior no lo envía: la tienda sigue recibiendo pedidos
         if (res.openState) setOpenState(res.openState);
         if (!(urlMesa > 0)) {
@@ -184,7 +240,7 @@ export default function TiendaPublicaPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [repeatOrder]);
 
   // El botón flotante del celular estorba cuando ya se ve el pedido
   useEffect(() => {
@@ -196,24 +252,6 @@ export default function TiendaPublicaPage() {
     observer.observe(cart.current);
     return () => observer.disconnect();
   }, [loading]);
-
-  const addSelectionToCart = (sel: ProductSelectionResult) => {
-    const lineKey = [
-      sel.productId,
-      sel.variantId ?? '',
-      [...sel.selectedOptionIds].sort().join(','),
-      sel.note ?? '',
-    ].join('|');
-    setCartLines((prev) => {
-      const existing = prev.find((l) => l.lineKey === lineKey);
-      if (existing) {
-        return prev.map((l) =>
-          l.lineKey === lineKey ? { ...l, quantity: l.quantity + sel.quantity } : l,
-        );
-      }
-      return [...prev, { ...sel, lineKey }];
-    });
-  };
 
   const handleAddProductClick = (p: CatalogProduct) => {
     if (needsChoice(p)) {
@@ -261,6 +299,17 @@ export default function TiendaPublicaPage() {
   const totalUnits = useMemo(
     () => detailedCartItems.reduce((acc, i) => acc + i.quantity, 0),
     [detailedCartItems],
+  );
+
+  const suggestions = useMemo(
+    () =>
+      cartSuggestions(
+        categories,
+        products,
+        detailedCartItems.map((i) => i.productId),
+        popularIds,
+      ),
+    [categories, products, detailedCartItems, popularIds],
   );
 
   const localSubtotalCents = useMemo(
@@ -327,9 +376,28 @@ export default function TiendaPublicaPage() {
     ? chosenMethod
     : 'efectivo_entrega';
 
-  const remember = (token: string) => {
-    if (fromApp && storeSlug) {
-      rememberOrder({ token, slug: storeSlug, restaurant: config?.brandTitle ?? 'Restaurante' });
+  const savedLines = (): SavedLine[] =>
+    detailedCartItems.map((i) => ({
+      productId: i.productId,
+      name: i.product.name,
+      quantity: i.quantity,
+      variantId: i.variantId ?? null,
+      selectedOptionIds: i.selectedOptionIds,
+    }));
+
+  const remember = (token: string, lines: SavedLine[]) => {
+    if (!storeSlug) return;
+    if (lines.length > 0) {
+      saveLastCart(storeSlug, lines);
+      setLastCart(lines);
+    }
+    if (fromApp) {
+      rememberOrder({
+        token,
+        slug: storeSlug,
+        restaurant: config?.brandTitle ?? 'Restaurante',
+        ...(lines.length > 0 ? { lines } : {}),
+      });
     }
   };
 
@@ -370,11 +438,12 @@ export default function TiendaPublicaPage() {
           payload,
           `pago-${crypto.randomUUID()}`,
         );
+        savePayingCart(storeSlug, savedLines());
         await leaveTo(payment.url);
       }
       const res = await apiClient.checkoutPublicStorefront(storeSlug, payload, `sf-${Date.now()}`);
       setTrackingToken(res.trackingToken);
-      remember(res.trackingToken);
+      remember(res.trackingToken, savedLines());
       setCartLines([]);
       setNotes('');
       setQuote(res.quote);
@@ -470,7 +539,7 @@ export default function TiendaPublicaPage() {
             {...paymentReturn}
             onPaid={(track) => {
               setTrackingToken(track);
-              remember(track);
+              remember(track, readPayingCart(storeSlug));
             }}
           />
         )}
@@ -488,22 +557,30 @@ export default function TiendaPublicaPage() {
         ) : (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
             {/* MENÚ */}
-            <StoreMenu
-              categories={categories}
-              products={products}
-              renderProduct={(p, withPhoto) => (
-                <StoreProductCard
-                  key={p.id}
-                  product={p}
-                  withPhoto={withPhoto}
-                  inCart={cartLines
-                    .filter((l) => l.productId === p.id)
-                    .reduce((s, l) => s + l.quantity, 0)}
-                  onAdd={() => handleAddProductClick(p)}
-                  onExtras={() => setExtrasModalProduct(p)}
-                />
+            <div className="min-w-0 space-y-4">
+              <StorePromos promotions={promotions} />
+              {lastCart.length > 0 && cartLines.length === 0 && !trackingInfo && !paymentReturn && (
+                <StoreReorder lines={lastCart} onRepeat={() => repeatOrder(lastCart, products)} />
               )}
-            />
+              <StoreMenu
+                categories={categories}
+                products={products}
+                popularIds={popularIds}
+                renderProduct={(p, withPhoto) => (
+                  <StoreProductCard
+                    key={p.id}
+                    product={p}
+                    withPhoto={withPhoto}
+                    promotions={promotions}
+                    inCart={cartLines
+                      .filter((l) => l.productId === p.id)
+                      .reduce((s, l) => s + l.quantity, 0)}
+                    onAdd={() => handleAddProductClick(p)}
+                    onExtras={() => setExtrasModalProduct(p)}
+                  />
+                )}
+              />
+            </div>
 
             {/* CARRITO DETALLADO, ENTREGA Y PAGO */}
             <section ref={cart} id="pedido" className="scroll-mt-4">
@@ -622,6 +699,12 @@ export default function TiendaPublicaPage() {
                       ))}
                     </ul>
 
+                    <CartSuggestions
+                      products={suggestions}
+                      promotions={promotions}
+                      onAdd={handleAddProductClick}
+                    />
+
                     {/* RESUMEN DE TOTALES */}
                     <div className="space-y-1 rounded-xl border border-[#DFE5E8] bg-[#F9FAFB] p-3 text-xs">
                       <div className="flex justify-between text-[#48606A]">
@@ -630,6 +713,14 @@ export default function TiendaPublicaPage() {
                           {formatMxn(quote?.subtotalServerCents ?? localSubtotalCents)}
                         </span>
                       </div>
+                      {quote && (quote.discountCents ?? 0) > 0 && (
+                        <div className="flex justify-between gap-3 font-bold text-[#0B6640]">
+                          <span className="min-w-0 break-words">{quote.discountLabel}:</span>
+                          <span className="shrink-0 font-mono">
+                            -{formatMxn(quote.discountCents ?? 0)}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex justify-between text-[#48606A]">
                         <span>Envío:</span>
                         <span className="font-mono font-bold">
@@ -863,6 +954,7 @@ export default function TiendaPublicaPage() {
         <ProductExtrasModal
           product={extrasModalProduct}
           basePriceCents={extrasModalProduct.basePriceCents}
+          promoLabel={bestPercentOffer(promotions, extrasModalProduct)?.label}
           onClose={() => setExtrasModalProduct(null)}
           onConfirm={(sel) => {
             addSelectionToCart(sel);

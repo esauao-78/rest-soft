@@ -45,6 +45,7 @@ import { CategoriesManager } from '@/components/catalog/CategoriesManager';
 import { ComboFields } from '@/components/catalog/ComboFields';
 import { SubcategoryField } from '@/components/catalog/SubcategoryField';
 import { ProductEditorView } from '@/components/catalog/ProductEditorView';
+import { ProductPhotos } from '@/components/catalog/ProductPhotos';
 import { ProductList, ProductThumb } from '@/components/catalog/ProductList';
 import {
   SaleFields,
@@ -72,6 +73,7 @@ const TABS = [
   ['productos', 'Productos'],
   ['categorias', 'Categorías'],
   ['fichas', 'Fichas técnicas'],
+  ['fotos', 'Fotos'],
 ] as const;
 
 const VIEW_KEY = 'mesa-norte:products:view:v1';
@@ -670,6 +672,15 @@ export default function ProductosCatalogoPage() {
               if (id) setNotice(null);
             }}
             onSaved={doneInTab}
+          />
+        )}
+
+        {branchId && tab === 'fotos' && !loading && (
+          <ProductPhotos
+            branchId={branchId}
+            categories={categories}
+            products={products}
+            onSaved={() => loadCatalog(branchId)}
           />
         )}
 

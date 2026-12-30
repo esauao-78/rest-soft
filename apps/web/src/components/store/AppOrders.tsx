@@ -99,10 +99,10 @@ export function AppOrders({ onBrowse }: { onBrowse: () => void }) {
                 Ver avance
               </Link>
               <Link
-                href={`/tienda?slug=${encodeURIComponent(order.slug)}&app=1`}
+                href={`/tienda?slug=${encodeURIComponent(order.slug)}&app=1${order.lines ? `&repetir=${encodeURIComponent(order.token)}` : ''}`}
                 className="mt-3 inline-flex min-h-[44px] items-center rounded-xl border border-[#C3CDD2] px-4 font-semibold"
               >
-                Pedir otra vez aquí
+                {order.lines ? 'Pedir otra vez' : 'Pedir otra vez aquí'}
               </Link>
             </li>
           );

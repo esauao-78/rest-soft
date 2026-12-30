@@ -1,3 +1,5 @@
+import { MEXICO_STATES, type MexicoState } from '@mesa-norte/contracts';
+
 /** Contornos de un código postal: cada uno es una lista de puntos [latitud, longitud] */
 export type ZipArea = Array<Array<[number, number]>>;
 
@@ -48,14 +50,15 @@ export async function loadZipAreas(zips: string[]): Promise<Map<string, ZipArea>
   return areas;
 }
 
-/** Dos primeros números de los códigos postales de cada estado */
-const STATE_PREFIXES: Record<string, [number, number]> = {
-  AGU: [20, 20], BCN: [21, 22], BCS: [23, 23], CAM: [24, 24], COA: [25, 27], COL: [28, 28],
-  CHP: [29, 30], CHH: [31, 33], CMX: [1, 16], DUR: [34, 35], GUA: [36, 38], GRO: [39, 41],
-  HID: [42, 43], JAL: [44, 49], MEX: [50, 57], MIC: [58, 61], MOR: [62, 62], NAY: [63, 63],
-  NLE: [64, 67], OAX: [68, 71], PUE: [72, 75], QUE: [76, 76], ROO: [77, 77], SLP: [78, 79],
-  SIN: [80, 82], SON: [83, 85], TAB: [86, 86], TAM: [87, 89], TLA: [90, 90], VER: [91, 96],
-  YUC: [97, 97], ZAC: [98, 99],
+const stateByName = (name: string) => MEXICO_STATES.find((s) => s.name === name);
+
+const prefixesOf = ({ zips: [from, to] }: MexicoState): string[] =>
+  Array.from({ length: to - from + 1 }, (_, i) => String(from + i).padStart(2, '0'));
+
+/** Falso si el código postal es de otro estado; sin estado elegido no se puede saber */
+export const zipFitsState = (zip: string, state: string): boolean => {
+  const found = stateByName(state);
+  return !found || prefixesOf(found).includes(zip.slice(0, 2));
 };
 
 function inside(ring: Array<[number, number]>, lat: number, lng: number): boolean {
@@ -105,37 +108,62 @@ interface FoundPlace {
   address?: Record<string, string>;
 }
 
-/**
- * Colonias con ese nombre y su código postal. OpenStreetMap da la ubicación; el código sale de
- * las áreas de Correos de México, porque el de OpenStreetMap suele venir equivocado.
- */
-export async function searchPlaces(text: string, near: string | null): Promise<Place[]> {
+async function askMap(q: string): Promise<FoundPlace[]> {
   const query = new URLSearchParams({
     format: 'jsonv2',
     countrycodes: 'mx',
     addressdetails: '1',
-    limit: '8',
+    limit: '10',
     'accept-language': 'es',
-    q: text,
-    ...(near ? { viewbox: near } : {}),
+    q,
   });
   const res = await fetch(`https://nominatim.openstreetmap.org/search?${query}`);
-  if (!res.ok) throw new Error('No se pudo buscar la colonia. Intenta de nuevo en un momento.');
-  const found = (await res.json()) as FoundPlace[];
+  if (!res.ok) throw new Error('No se pudo buscar. Intenta de nuevo en un momento.');
+  return (await res.json()) as FoundPlace[];
+}
+
+const isoOf = (item: FoundPlace) => item.address?.['ISO3166-2-lvl4']?.slice(3);
+
+function zipOf(item: FoundPlace, state: MexicoState): Promise<string | null> {
+  const prefixes = prefixesOf(state);
+  const guess = item.address?.postcode?.slice(0, 2) ?? '';
+  const ordered = prefixes.includes(guess) ? [guess, ...prefixes] : prefixes;
+  return zipAt(ordered, Number(item.lat), Number(item.lon));
+}
+
+const plain = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+/**
+ * Colonias de esa ciudad y su código postal. OpenStreetMap da la ubicación; el código sale de
+ * las áreas de Correos de México, porque el de OpenStreetMap suele venir equivocado.
+ */
+export async function searchPlaces(
+  text: string,
+  where: { state: string; city: string },
+): Promise<Place[]> {
+  const state = stateByName(where.state);
+  if (!state) return [];
+  const inState = (await askMap([text, where.city, where.state].join(', '))).filter(
+    (item) => isoOf(item) === state.iso,
+  );
+  const city = plain(where.city);
+  const inCity = inState.filter(({ address = {} }) =>
+    [address.city, address.town, address.municipality, address.county].some(
+      (name) => name && plain(name) === city,
+    ),
+  );
   const places = await Promise.all(
-    found.map(async (item): Promise<Place | null> => {
-      const range = STATE_PREFIXES[item.address?.['ISO3166-2-lvl4']?.slice(3) ?? ''];
-      if (!range) return null;
-      const prefixes = Array.from({ length: range[1] - range[0] + 1 }, (_, i) =>
-        String(range[0] + i).padStart(2, '0'),
-      );
-      const guess = item.address?.postcode?.slice(0, 2) ?? '';
-      const ordered = prefixes.includes(guess) ? [guess, ...prefixes] : prefixes;
-      const zip = await zipAt(ordered, Number(item.lat), Number(item.lon));
+    (inCity.length > 0 ? inCity : inState).map(async (item): Promise<Place | null> => {
+      const zip = await zipOf(item, state);
       const label = item.display_name
         .split(', ')
         .filter((part) => part !== 'México' && !/^\d{5}$/.test(part))
-        .slice(0, 4)
+        .slice(0, 3)
         .join(', ');
       return zip ? { zip, label } : null;
     }),
@@ -146,4 +174,39 @@ export async function searchPlaces(text: string, near: string | null): Promise<P
     seen.add(`${p.zip}${p.label}`);
     return true;
   });
+}
+
+/** Dónde está la ciudad y los dos primeros números de su código postal, para acercar el mapa */
+export async function findCity(where: {
+  state: string;
+  city: string;
+}): Promise<{ lat: number; lng: number; prefix: string | null } | null> {
+  const state = stateByName(where.state);
+  if (!state) return null;
+  const found = (await askMap(`${where.city}, ${where.state}`)).find((i) => isoOf(i) === state.iso);
+  if (!found) return null;
+  const zip = await zipOf(found, state);
+  return { lat: Number(found.lat), lng: Number(found.lon), prefix: zip?.slice(0, 2) ?? null };
+}
+
+const cities = new Map<string, Promise<string[]>>();
+
+/** Municipios (o alcaldías) del estado, del catálogo público del INEGI */
+export function loadCities(stateName: string): Promise<string[]> {
+  const state = stateByName(stateName);
+  if (!state) return Promise.resolve([]);
+  const cached = cities.get(state.id);
+  if (cached) return cached;
+  const list = fetch(`https://gaia.inegi.org.mx/wscatgeo/v2/mgem/${state.id}`, {
+    signal: AbortSignal.timeout(12_000),
+  }).then(async (res) => {
+    if (!res.ok) throw new Error('No se pudieron cargar las ciudades.');
+    const { datos } = (await res.json()) as { datos?: Array<{ nomgeo?: string }> };
+    const names = (datos ?? []).flatMap((d) => (d.nomgeo ? [d.nomgeo] : []));
+    if (names.length === 0) throw new Error('No se pudieron cargar las ciudades.');
+    return names.sort((a, b) => a.localeCompare(b, 'es'));
+  });
+  cities.set(state.id, list);
+  list.catch(() => cities.delete(state.id));
+  return list;
 }

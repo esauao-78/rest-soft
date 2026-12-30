@@ -3,6 +3,7 @@ import * as crypto from 'node:crypto';
 import {
   DEFAULT_STORE_DESIGN,
   DEFAULT_STORE_LISTING,
+  MEXICO_STATES,
   STORE_CUISINES,
   STORE_DAY_LABELS,
   storeOpenState,
@@ -148,6 +149,8 @@ export class StoreDirectoryService {
         }
         used.add(zip);
       }
+      const state = MEXICO_STATES.find((s) => s.name === raw?.state)?.name;
+      const city = text(raw?.city, 80);
       const minOrderCents = raw?.minOrderCents;
       const deliveryFeeCents = raw?.deliveryFeeCents;
       const etaMinutes = raw?.etaMinutes;
@@ -162,6 +165,8 @@ export class StoreDirectoryService {
       return {
         id: text(raw?.id, 60) || `zone-${crypto.randomUUID()}`,
         name,
+        ...(state ? { state } : {}),
+        ...(state && city ? { city } : {}),
         zipCodes,
         minOrderCents,
         deliveryFeeCents,

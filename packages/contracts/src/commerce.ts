@@ -4,6 +4,9 @@ import type { StoreListing } from './store-directory';
 export interface DeliveryZoneConfig {
   id: string;
   name: string;
+  /** Dónde está la zona; solo ayuda a buscar colonias, la cobertura la deciden los códigos */
+  state?: string;
+  city?: string;
   zipCodes: string[];
   minOrderCents: number;
   deliveryFeeCents: number;
@@ -187,6 +190,9 @@ export interface StorefrontQuoteResponse {
   minOrderCents: number;
   deliveryFeeCents: number;
   subtotalServerCents: number;
+  /** Promoción de la tienda ya restada del total; una api anterior no la envía */
+  discountCents?: number;
+  discountLabel?: string | null;
   totalServerCents: number;
   meetsMinimum: boolean;
   unavailableProducts: string[];

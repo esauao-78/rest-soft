@@ -274,6 +274,8 @@ export class OrdersService {
     idempotencyKey?: string,
     /** La tienda en línea cobra el precio que muestra, también a domicilio */
     priceChannel?: SalesChannel,
+    /** Promoción de la tienda, ya calculada por el servidor; queda fija en pesos */
+    promotion?: { cents: number; label: string },
   ): { order: PersistedOrder; createdTickets: KitchenTicket[] } {
     return this.executeIdempotent(
       organizationId,
@@ -305,6 +307,13 @@ export class OrdersService {
           tableNumber = table.number;
           tableDiscountCents = table.discountCents ?? 0;
           tableBenefit = table.appliedBenefit ?? null;
+        } else if (promotion && promotion.cents > 0) {
+          tableDiscountCents = promotion.cents;
+          tableBenefit = {
+            type: 'promocion',
+            label: promotion.label,
+            fixedCents: promotion.cents,
+          };
         }
 
         const customer = cleanCustomer(input.customer);

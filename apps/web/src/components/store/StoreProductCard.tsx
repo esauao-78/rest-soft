@@ -1,5 +1,12 @@
 import { Clock, UtensilsCrossed } from 'lucide-react';
-import { formatMxn, requiredChoices, type CatalogProduct } from '@mesa-norte/contracts';
+import {
+  formatMxn,
+  offerIncludes,
+  offerPriceCents,
+  requiredChoices,
+  type CatalogProduct,
+  type DemoPromotion,
+} from '@mesa-norte/contracts';
 
 export const hasExtras = (product: CatalogProduct) =>
   product.variants.length > 0 ||
@@ -13,6 +20,7 @@ export function StoreProductCard({
   product: p,
   inCart = 0,
   withPhoto = true,
+  promotions = [],
   onAdd,
   onExtras,
 }: {
@@ -20,9 +28,12 @@ export function StoreProductCard({
   inCart?: number;
   /** false cuando ningún platillo de la sección tiene foto: la tarjeta queda más baja */
   withPhoto?: boolean;
+  promotions?: readonly DemoPromotion[];
   onAdd?: () => void;
   onExtras?: () => void;
 }) {
+  const priceCents = offerPriceCents(promotions, p, p.basePriceCents);
+  const quantityPromo = promotions.find((o) => o.buyQty && o.payQty && offerIncludes(o, p));
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border border-[#DFE5E8] bg-white shadow-sm transition-shadow hover:shadow-md">
       {withPhoto && (
@@ -61,9 +72,20 @@ export function StoreProductCard({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-lg font-extrabold tabular-nums text-[#162A32]">
-            {formatMxn(p.basePriceCents)}
+          <span className="flex flex-wrap items-baseline gap-x-2 tabular-nums text-[#162A32]">
+            {priceCents < p.basePriceCents && (
+              <s className="text-sm text-[#48606A]">
+                <span className="sr-only">Antes </span>
+                {formatMxn(p.basePriceCents)}
+              </s>
+            )}
+            <span className="text-lg font-extrabold">{formatMxn(priceCents)}</span>
           </span>
+          {quantityPromo && (
+            <span className="rounded-md bg-[var(--sf-accent)] px-2 py-1 text-xs font-bold text-[var(--sf-on-accent)]">
+              {quantityPromo.buyQty}x{quantityPromo.payQty}
+            </span>
+          )}
           {inCart > 0 && (
             <span className="rounded-md bg-[var(--sf-soft)] px-2 py-1 text-xs font-bold text-[var(--sf-ink)]">
               {inCart} en carrito

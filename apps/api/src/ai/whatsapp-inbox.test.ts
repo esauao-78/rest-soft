@@ -273,6 +273,23 @@ describe('WhatsApp: recibe a los clientes y les contesta', () => {
     expect(orders()).toHaveLength(count + 1);
   });
 
+  it('aplica la promoción de la tienda y el pedido cobra lo que se dijo', async () => {
+    db().floorsByBranch[BRANCH_ID]!.promotions = [
+      { id: 'p1', label: 'Sushi -20%', description: '', percent: 20, onlineStore: true },
+    ];
+    const varianteId = catalog('prod-california').variants[0]!.id;
+    model = () =>
+      answer('Claro.', {
+        items: [item('prod-california', 1, { varianteId })],
+        entrega: 'recoger',
+      });
+    const summary = await say('Un california para recoger');
+    expect(summary).toContain('Sushi -20%: -$30.00');
+    expect(summary).toContain('Total: $120.00');
+    expect(await say('Confirmo')).toContain('por $120.00');
+    expect(db().ordersByBranch[BRANCH_ID]![0]).toMatchObject({ discountCents: 3000 });
+  });
+
   it('pregunta el tamaño antes de confirmar y vuelve a cotizar si cambió el precio', async () => {
     const product = catalog('prod-california');
     product.variants = [

@@ -14,7 +14,10 @@ import {
   evaluateProductSelection,
   orderStage,
   resolveProductBasePriceCents,
+  storeDiscount,
   storeOpenState,
+  storePromotions,
+  type StoreOfferLine,
   type DeliveryAssignmentRecord,
   type ExternalDeliveryProvider,
   type OwnDriverRecord,
@@ -31,7 +34,7 @@ import { applyDeliveryInput, ensureTrackingToken } from '../delivery/order-deliv
 import { OrdersService } from '../orders/orders.service';
 import { testShortcutsAllowed } from '../common/runtime-env';
 import { TenantStoreService } from '../store/tenant-store.service';
-import { onlineProducts, tableMenuProducts } from './online-products';
+import { onlineProducts, popularProductIds, tableMenuProducts } from './online-products';
 import { DELIVERY_ADAPTERS } from './delivery-adapters';
 
 export interface StorefrontCartItemInput {
@@ -113,7 +116,18 @@ export class CommerceService {
       products,
       paymentMethods,
       openState: this.openState(config),
+      promotions: this.activePromotions(config),
+      popularIds: popularProductIds(db, config.branchId, products),
     };
+  }
+
+  private activePromotions(config: StorefrontConfig) {
+    const db = this.store.getRawDatabase();
+    const branch = db.branches.find((b) => b.id === config.branchId);
+    return storePromotions(
+      db.floorsByBranch[config.branchId]?.promotions ?? [],
+      branch?.timezone ?? 'America/Mexico_City',
+    );
   }
 
   private openState(config: StorefrontConfig) {
@@ -278,6 +292,7 @@ export class CommerceService {
 
     let subtotalServerCents = 0;
     const unavailableProducts: string[] = [];
+    const lines: StoreOfferLine[] = [];
 
     for (const item of input.items ?? []) {
       const prod = products.find((p) => p.id === item.productId);
@@ -302,8 +317,18 @@ export class CommerceService {
           unitPriceCents = evalRes.unitPriceCents;
         }
       }
-      subtotalServerCents += unitPriceCents * Math.max(1, item.quantity || 1);
+      const quantity = Math.max(1, item.quantity || 1);
+      subtotalServerCents += unitPriceCents * quantity;
+      const { subcategory, eligibleForPromos } = prod;
+      lines.push({ unitPriceCents, quantity, subcategory, eligibleForPromos });
     }
+    // En mesa las promociones se aplican al cobrar la cuenta
+    const discount =
+      input.fulfillment === 'mesa'
+        ? { cents: 0, label: null }
+        : storeDiscount(lines, this.activePromotions(config));
+    const promo = { discountCents: discount.cents, discountLabel: discount.label };
+    const productsCents = subtotalServerCents - discount.cents;
 
     if (input.fulfillment === 'mesa') {
       return {
@@ -330,7 +355,8 @@ export class CommerceService {
         minOrderCents: 0,
         deliveryFeeCents: 0,
         subtotalServerCents,
-        totalServerCents: subtotalServerCents,
+        ...promo,
+        totalServerCents: productsCents,
         meetsMinimum: true,
         unavailableProducts,
         message: 'Recolección disponible en sucursal sin costo de envío.',
@@ -347,7 +373,8 @@ export class CommerceService {
         minOrderCents: 0,
         deliveryFeeCents: 0,
         subtotalServerCents,
-        totalServerCents: subtotalServerCents,
+        ...promo,
+        totalServerCents: productsCents,
         meetsMinimum: false,
         unavailableProducts,
         message:
@@ -363,7 +390,8 @@ export class CommerceService {
       minOrderCents: zone.minOrderCents,
       deliveryFeeCents: zone.deliveryFeeCents,
       subtotalServerCents,
-      totalServerCents: subtotalServerCents + zone.deliveryFeeCents,
+      ...promo,
+      totalServerCents: productsCents + zone.deliveryFeeCents,
       meetsMinimum,
       unavailableProducts,
       message: meetsMinimum
@@ -496,6 +524,7 @@ export class CommerceService {
       },
       idempotencyKey,
       storePriceChannel(input.fulfillment),
+      { cents: quote.discountCents ?? 0, label: quote.discountLabel ?? '' },
     );
     // El cliente aceptó un total con envío: la cuenta debe cobrar lo mismo
     created.order.deliveryFeeCents ??= quote.deliveryFeeCents;
@@ -532,7 +561,7 @@ export class CommerceService {
 
     if (matchedCustomer && loyaltyCfg?.enabled && loyaltyCfg.pesosPerPoint > 0) {
       const calcPoints = Math.floor(
-        quote.subtotalServerCents / (loyaltyCfg.pesosPerPoint * 100),
+        (quote.subtotalServerCents - (quote.discountCents ?? 0)) / (loyaltyCfg.pesosPerPoint * 100),
       );
       if (calcPoints > 0) {
         // Con Mercado Pago los puntos se suman al registrar el pago en caja

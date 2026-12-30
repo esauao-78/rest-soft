@@ -1809,6 +1809,9 @@ export const apiClient = {
       paymentMethods?: StorefrontPaymentMethodsInfo;
       openState?: StoreOpenState;
       invoiceUrl?: string | null;
+      /** Una api anterior no manda lo siguiente */
+      promotions?: DemoPromotion[];
+      popularIds?: string[];
     }>(`/public/storefront/${encodeURIComponent(slug)}`);
   },
 

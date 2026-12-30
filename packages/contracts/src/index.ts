@@ -116,6 +116,8 @@ export interface DemoPromotion {
   endDate?: string;
   /** true = sugerir/aplicar automáticamente en Caja cuando esté vigente */
   autoApply?: boolean;
+  /** true = la tienda en línea la muestra y la descuenta sola */
+  onlineStore?: boolean;
   /** true = la caja necesita el PIN de un gerente para aplicarla (cortesías) */
   requiresManager?: boolean;
   /** Subcategorías participantes (ej. ['Naturales', 'Empanizados']); vacío = todas las elegibles */
@@ -391,3 +393,5 @@ export * from './promo-pages';
 export * from './email-campaigns';
 export * from './flows';
 export * from './campaigns';
+export * from './store-offers';
+export * from './mexico-states';

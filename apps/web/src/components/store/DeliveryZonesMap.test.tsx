@@ -3,9 +3,25 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadZipAreas, toggleZip, zipAt } from '@/lib/zip-areas';
 import { DeliveryZonesMap } from './DeliveryZonesMap';
+import { ZonePlaceFields } from './ZonePlaceFields';
 
 const zone = (zips: string, name = 'Mazatlán') => ({ id: name, name, zips });
 const onToggle = vi.fn();
+const place = (props: Partial<Parameters<typeof ZonePlaceFields>[0]> = {}) => (
+  <ZonePlaceFields
+    state=""
+    city=""
+    zips=""
+    onPlace={() => undefined}
+    onAddZip={() => undefined}
+    {...props}
+  />
+);
+const find = (text: string) => {
+  const box = screen.getByLabelText('Agregar colonia, barrio o código postal');
+  fireEvent.change(box, { target: { value: text } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+};
 const areas = () => document.querySelectorAll('path.leaflet-interactive').length;
 
 describe('Mapa de zonas de entrega', () => {
@@ -13,6 +29,11 @@ describe('Mapa de zonas de entrega', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
+        if (url.startsWith('https://gaia.inegi')) {
+          return url.endsWith('/25')
+            ? Response.json({ datos: [{ nomgeo: 'Mazatlán' }, { nomgeo: 'Ahome' }] })
+            : new Response('', { status: 500 });
+        }
         if (url.startsWith('https://nominatim')) {
           return Response.json(
             url.includes('q=Nada')
@@ -63,26 +84,55 @@ describe('Mapa de zonas de entrega', () => {
     expect(areas()).toBe(1);
   });
 
-  it('busca la colonia y agrega el código postal de Correos, no el de OpenStreetMap', async () => {
-    onToggle.mockClear();
+  it('busca la colonia en su ciudad y agrega el código de Correos, no el de OpenStreetMap', async () => {
     const zip = await zipAt(['82'], 23.238923, -106.426787);
     expect(zip).toMatch(/^82\d{3}$/);
     expect(zip).not.toBe('82018');
-    const { rerender } = render(<DeliveryZonesMap onToggle={onToggle} zones={[zone('')]} />);
-    fireEvent.change(screen.getByLabelText('Buscar colonia'), { target: { value: 'López Mateos' } });
-    fireEvent.keyDown(screen.getByLabelText('Buscar colonia'), { key: 'Enter' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Agregar a «Mazatlán»' }));
-    expect(onToggle).toHaveBeenCalledWith(0, zip);
-    rerender(<DeliveryZonesMap onToggle={onToggle} zones={[zone(zip!)]} />);
-    expect(screen.getByRole('button', { name: 'Quitar de «Mazatlán»' })).toBeTruthy();
-    await waitFor(() => expect(areas()).toBe(1));
+    const onAddZip = vi.fn();
+    render(place({ state: 'Sinaloa', city: 'Mazatlán', onAddZip }));
+    find('López Mateos');
+    fireEvent.click(await screen.findByRole('button', { name: /Agregar$/ }));
+    expect(onAddZip).toHaveBeenCalledWith(zip);
+    const asked = vi.mocked(fetch).mock.calls.map(([url]) => decodeURIComponent(String(url)));
+    expect(asked.some((url) => url.includes('López+Mateos,+Mazatlán,+Sinaloa'))).toBe(true);
+  });
+
+  it('elige el estado y muestra sus ciudades', async () => {
+    const onPlace = vi.fn();
+    const { rerender } = render(place({ onPlace }));
+    fireEvent.change(screen.getByLabelText('Estado'), { target: { value: 'Sinaloa' } });
+    expect(onPlace).toHaveBeenCalledWith({ state: 'Sinaloa', city: '' });
+    rerender(place({ onPlace, state: 'Sinaloa' }));
+    await screen.findByRole('option', { name: 'Mazatlán' });
+    fireEvent.change(screen.getByLabelText('Ciudad o municipio'), { target: { value: 'Mazatlán' } });
+    expect(onPlace).toHaveBeenLastCalledWith({ state: 'Sinaloa', city: 'Mazatlán' });
+  });
+
+  it('deja escribir la ciudad si la lista no carga', async () => {
+    render(place({ state: 'Jalisco' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Ciudad o municipio').tagName).toBe('INPUT'),
+    );
+  });
+
+  it('revisa el código postal antes de agregarlo', async () => {
+    const onAddZip = vi.fn();
+    render(place({ state: 'Sinaloa', city: 'Mazatlán', zips: '82120', onAddZip }));
+    find('44100');
+    expect(await screen.findByText(/no es de Sinaloa/)).toBeTruthy();
+    find('82120');
+    expect(await screen.findByText(/ya está en esta zona/)).toBeTruthy();
+    find('82999');
+    expect(await screen.findByText(/No encontramos el código postal 82999/)).toBeTruthy();
+    expect(onAddZip).not.toHaveBeenCalled();
+    find('82190');
+    await waitFor(() => expect(onAddZip).toHaveBeenCalledWith('82190'));
   });
 
   it('dice qué hacer si no encuentra la colonia', async () => {
-    render(<DeliveryZonesMap onToggle={onToggle} zones={[zone('')]} />);
-    fireEvent.change(screen.getByLabelText('Buscar colonia'), { target: { value: 'Nada' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
-    expect(await screen.findByText(/Escríbela con su ciudad/)).toBeTruthy();
+    render(place({ state: 'Sinaloa', city: 'Mazatlán' }));
+    find('Nada');
+    expect(await screen.findByText(/Prueba con otro nombre/)).toBeTruthy();
   });
 
   it('agrega y quita códigos de la lista escrita', () => {

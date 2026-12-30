@@ -15,10 +15,13 @@ const plain = (text: string) =>
 export function StoreMenu({
   categories,
   products,
+  popularIds,
   renderProduct,
 }: {
   categories: CatalogCategory[];
   products: CatalogProduct[];
+  /** Lo más vendido va primero; al buscar no se repite */
+  popularIds?: readonly string[];
   renderProduct: (product: CatalogProduct, withPhoto: boolean) => ReactNode;
 }) {
   const [search, setSearch] = useState('');
@@ -32,8 +35,9 @@ export function StoreMenu({
       wanted
         ? products.filter((p) => plain(`${p.name} ${p.description}`).includes(wanted))
         : products,
+      wanted ? [] : popularIds,
     );
-  }, [categories, products, search]);
+  }, [categories, products, popularIds, search]);
   const active = sections.some((s) => s.id === current) ? current : sections[0]?.id;
 
   // Marca en la barra la categoría que se está viendo

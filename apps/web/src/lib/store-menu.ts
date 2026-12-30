@@ -21,6 +21,7 @@ export interface StoreMenuSection {
 export function storeMenu(
   categories: readonly CatalogCategory[],
   products: readonly CatalogProduct[],
+  popularIds: readonly string[] = [],
 ): StoreMenuSection[] {
   const section = (id: string, name: string, groups: StoreMenuGroup[]): StoreMenuSection => ({
     id,
@@ -30,7 +31,9 @@ export function storeMenu(
   });
   const known = new Set(categories.map((c) => c.id));
   const loose = products.filter((p) => !known.has(p.categoryId));
+  const popular = popularIds.flatMap((id) => products.find((p) => p.id === id) ?? []);
   return [
+    section('mas-pedidos', 'Los más pedidos', [{ name: '', products: popular }]),
     ...categories.map((category) => {
       const own = products.filter((p) => p.categoryId === category.id);
       const same = (p: CatalogProduct, name: string) =>
