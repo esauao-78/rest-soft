@@ -126,6 +126,8 @@ export interface StorePaymentPublicState {
 export interface StoreContact {
   phone: string;
   whatsapp: string;
+  /** Texto con el que el cliente abre el chat; vacío usa uno general */
+  whatsappMessage: string;
   address: string;
   /** Direcciones completas `https://…` */
   facebook: string;
@@ -137,6 +139,7 @@ export interface StoreContact {
 export const EMPTY_STORE_CONTACT: StoreContact = {
   phone: '',
   whatsapp: '',
+  whatsappMessage: '',
   address: '',
   facebook: '',
   instagram: '',

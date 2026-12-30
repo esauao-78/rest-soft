@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Layers, Pencil, Plus } from 'lucide-react';
+import { ImagePlus, Layers, Pencil, Plus } from 'lucide-react';
 import {
   formatMxn,
   resolveProductBasePriceCents,
@@ -26,6 +26,7 @@ import {
 import { ComboFields } from './ComboFields';
 import { ProductThumb } from './ProductList';
 import { SubcategoryField } from './SubcategoryField';
+import { ViewToggle, type CatalogView } from './ViewToggle';
 
 const toCents = (pesos: string) => Math.max(0, Math.round((Number.parseFloat(pesos) || 0) * 100));
 const percent = (value: number | null | undefined) =>
@@ -37,6 +38,8 @@ export function ComboManager({
   categories,
   products,
   recipes,
+  view,
+  onView,
   onCreated,
   onEdit,
   onAvailable,
@@ -45,6 +48,8 @@ export function ComboManager({
   categories: readonly CatalogCategory[];
   products: readonly CatalogProduct[];
   recipes: readonly ProductRecipe[];
+  view: CatalogView;
+  onView: (view: CatalogView) => void;
   onCreated: (productId: string) => Promise<void>;
   onEdit: (product: CatalogProduct) => void;
   onAvailable: (product: CatalogProduct) => void;
@@ -117,15 +122,7 @@ export function ComboManager({
       label: 'Menú',
       value: (p) => (p.available ? 'En el menú' : 'Fuera del menú'),
       render: (p) => (
-        <button
-          type="button"
-          onClick={() => onAvailable(p)}
-          className={`min-h-[40px] whitespace-nowrap rounded-lg px-2.5 text-xs font-bold ${
-            p.available ? 'bg-[#E8F7F0] text-[#0B6640]' : 'bg-[#FFF2F2] text-[#9B1C1C]'
-          }`}
-        >
-          {p.available ? 'En el menú' : 'Fuera del menú'}
-        </button>
+        <AvailableButton combo={p} onAvailable={onAvailable} />
       ),
       wide: true,
     },
@@ -138,7 +135,10 @@ export function ComboManager({
           Junta varios productos con un solo precio. En cocina cada producto sale en su propia barra
           con el nombre del combo.
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {combos.length > 0 && (
+            <ViewToggle label="Cómo ver los combos" view={view} onChange={onView} />
+          )}
           {combos.length > 0 && <ExportButton name="combos" rows={combos} columns={columns} />}
           <button type="button" onClick={() => setCreating(true)} className={BUTTON.primary}>
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -155,6 +155,58 @@ export function ComboManager({
             Crea el primero con los productos que ya tienes dados de alta.
           </p>
         </div>
+      ) : view === 'imagen' ? (
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {combos.map((p) => (
+            <li
+              key={p.id}
+              className="flex flex-col overflow-hidden rounded-xl border border-[#DFE5E8] bg-white"
+            >
+              <button
+                type="button"
+                aria-label={`Editar ${p.name}`}
+                onClick={() => onEdit(p)}
+                className="flex aspect-[16/10] items-center justify-center bg-[#F6F7F9] text-[#8A9BA3] hover:opacity-90"
+              >
+                {p.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={p.imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+                ) : (
+                  <span className="flex flex-col items-center gap-1 text-xs font-semibold text-[#48606A]">
+                    <ImagePlus className="h-8 w-8" aria-hidden="true" />
+                    Agregar foto
+                  </span>
+                )}
+              </button>
+              <div className="flex flex-1 flex-col gap-3 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="font-bold">{p.name}</h2>
+                    <p className="text-xs text-[#48606A]">
+                      {p.comboItems.join(' + ') || 'Sin productos'}
+                    </p>
+                  </div>
+                  <strong className="text-lg tabular-nums">{formatMxn(priceOf(p))}</strong>
+                </div>
+                <dl className="mt-auto grid grid-cols-[1fr_auto] gap-y-0.5 text-sm tabular-nums">
+                  <dt className="text-[#48606A]">Costo</dt>
+                  <dd className="text-right">{money(costOf(p))}</dd>
+                  <dt className="text-[#48606A]">Utilidad antes de gastos</dt>
+                  <dd className="text-right font-semibold">
+                    {money(margin(p)?.marginCents)} ({percent(margin(p)?.marginPercent)})
+                  </dd>
+                </dl>
+                <div className="flex items-center justify-between gap-2">
+                  <AvailableButton combo={p} onAvailable={onAvailable} />
+                  <button type="button" onClick={() => onEdit(p)} className={BUTTON.plain}>
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                    Editar
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : (
         <DataTable
           rows={combos}
@@ -192,6 +244,26 @@ export function ComboManager({
         />
       )}
     </section>
+  );
+}
+
+function AvailableButton({
+  combo,
+  onAvailable,
+}: {
+  combo: CatalogProduct;
+  onAvailable: (product: CatalogProduct) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onAvailable(combo)}
+      className={`min-h-[40px] whitespace-nowrap rounded-lg px-2.5 text-xs font-bold ${
+        combo.available ? 'bg-[#E8F7F0] text-[#0B6640]' : 'bg-[#FFF2F2] text-[#9B1C1C]'
+      }`}
+    >
+      {combo.available ? 'En el menú' : 'Fuera del menú'}
+    </button>
   );
 }
 

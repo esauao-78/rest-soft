@@ -36,6 +36,7 @@ it('enlaza teléfono, mapa, redes y facturación', () => {
   const contact: StoreContact = {
     phone: '669 100 0000',
     whatsapp: '669 100 0000',
+    whatsappMessage: 'Quiero pedir',
     address: 'Av. del Mar 10',
     facebook: '',
     instagram: 'https://www.instagram.com/brisa',
@@ -49,7 +50,7 @@ it('enlaza teléfono, mapa, redes y facturación', () => {
   );
   expect(screen.getByRole('link', { name: 'Factura tu consumo' }).getAttribute('href')).toBe('/facturar');
   expect(screen.getByRole('link', { name: /WhatsApp/ }).getAttribute('href')).toBe(
-    'https://wa.me/526691000000',
+    'https://wa.me/526691000000?text=Quiero%20pedir',
   );
   expect(screen.getAllByRole('link', { name: 'Instagram' })).toHaveLength(2);
   expect(screen.queryByRole('link', { name: 'Facebook' })).toBeNull();

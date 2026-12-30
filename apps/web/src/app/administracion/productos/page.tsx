@@ -7,8 +7,6 @@ import {
   CheckCircle2,
   Clock,
   FileSpreadsheet,
-  LayoutGrid,
-  List,
   Pencil,
   Plus,
   Search,
@@ -54,6 +52,7 @@ import {
   type SaleValues,
   type StockInput,
 } from '@/components/catalog/ProductSaleFields';
+import { ViewToggle, type CatalogView } from '@/components/catalog/ViewToggle';
 import { TechnicalSheets } from '@/components/catalog/TechnicalSheets';
 import { productMargin } from '@/lib/product-margin';
 import { useUrlTab } from '@/components/suite/hooks';
@@ -98,11 +97,11 @@ export default function ProductosCatalogoPage() {
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [channelPreview, setChannelPreview] = useState<SalesChannel>('mesa');
   const [search, setSearch] = useState('');
-  const [view, setView] = useState<'lista' | 'imagen'>('imagen');
+  const [view, setView] = useState<CatalogView>('imagen');
   useEffect(() => {
     if (localStorage.getItem(VIEW_KEY) === 'lista') setView('lista');
   }, []);
-  const changeView = (next: 'lista' | 'imagen') => {
+  const changeView = (next: CatalogView) => {
     setView(next);
     localStorage.setItem(VIEW_KEY, next);
   };
@@ -655,6 +654,8 @@ export default function ProductosCatalogoPage() {
             categories={categories}
             products={products}
             recipes={availableRecipes}
+            view={view}
+            onView={changeView}
             onCreated={async (productId) => {
               await loadCatalog(branchId);
               setError(null);
@@ -769,31 +770,7 @@ export default function ProductosCatalogoPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label="Cómo ver los productos"
-              className="flex overflow-hidden rounded-lg border border-[#DFE5E8] bg-white"
-            >
-              {(
-                [
-                  ['lista', 'Lista', List],
-                  ['imagen', 'Con imagen', LayoutGrid],
-                ] as const
-              ).map(([key, text, Icon]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={view === key}
-                  onClick={() => changeView(key)}
-                  className={`inline-flex min-h-[40px] items-center gap-1.5 px-3 text-xs font-bold ${
-                    view === key ? 'bg-[#103D40] text-white' : 'text-[#48606A] hover:bg-[#F6F7F9]'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                  {text}
-                </button>
-              ))}
-            </div>
+            <ViewToggle label="Cómo ver los productos" view={view} onChange={changeView} />
             <label className="flex items-center gap-1.5 text-xs font-semibold text-[#48606A]">
               <span>Canal:</span>
               <select

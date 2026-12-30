@@ -2,10 +2,14 @@ import Link from 'next/link';
 import { Facebook, Instagram, MapPin, MessageCircle, Phone, ReceiptText } from 'lucide-react';
 import type { StoreContact } from '@mesa-norte/contracts';
 
+export const DEFAULT_WHATSAPP_MESSAGE = 'Hola, vi su tienda en línea y tengo una pregunta.';
+
 const digits = (phone: string) => phone.replace(/\D/g, '');
 /** WhatsApp pide la lada del país; un número de 10 dígitos es de México */
-const whatsappLink = (phone: string) =>
-  `https://wa.me/${digits(phone).length === 10 ? '52' : ''}${digits(phone)}`;
+const whatsappLink = ({ whatsapp, whatsappMessage }: StoreContact) =>
+  `https://wa.me/${digits(whatsapp).length === 10 ? '52' : ''}${digits(whatsapp)}?text=${encodeURIComponent(
+    whatsappMessage || DEFAULT_WHATSAPP_MESSAGE,
+  )}`;
 const mapLink = (address: string) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 
@@ -46,6 +50,32 @@ function Social({ contact }: { contact: StoreContact }) {
       <Icon className="h-5 w-5" aria-hidden="true" />
     </a>
   ));
+}
+
+/** Botón fijo para escribirle al restaurante; `raised` lo sube sobre la barra «Ver pedido» */
+export function StoreWhatsAppButton({
+  contact,
+  raised,
+  hiddenOnMobile,
+}: {
+  contact?: StoreContact;
+  raised: boolean;
+  hiddenOnMobile: boolean;
+}) {
+  if (!contact?.whatsapp) return null;
+  return (
+    <a
+      href={whatsappLink(contact)}
+      {...EXTERNAL}
+      aria-label="Escribir al restaurante por WhatsApp"
+      className={`fixed left-4 z-20 min-h-[52px] items-center gap-2 rounded-full bg-[#0B7A5B] px-5 text-sm font-bold text-white shadow-lg hover:bg-[#096349] lg:bottom-4 lg:flex ${
+        raised ? 'bottom-20' : 'bottom-4'
+      } ${hiddenOnMobile ? 'hidden' : 'flex'}`}
+    >
+      <MessageCircle className="h-5 w-5" aria-hidden="true" />
+      WhatsApp
+    </a>
+  );
 }
 
 /** Franja superior: teléfono, facturación y redes */
@@ -110,7 +140,7 @@ export function StoreFooter({
             </a>
           )}
           {contact?.whatsapp && (
-            <a href={whatsappLink(contact.whatsapp)} {...EXTERNAL} className={LINK}>
+            <a href={whatsappLink(contact)} {...EXTERNAL} className={LINK}>
               <MessageCircle className="h-4 w-4" aria-hidden="true" />
               WhatsApp {contact.whatsapp}
             </a>

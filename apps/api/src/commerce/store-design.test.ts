@@ -112,6 +112,8 @@ describe('Diseño de la tienda con IA', () => {
     const save = (body: object) => call('put', '/contact').send(body);
     const res = await save({
       phone: '669 100 0000',
+      whatsapp: '669 200 0000',
+      whatsappMessage: ' Hola, quiero pedir ',
       instagram: '@brisa.mx',
       facebook: 'facebook.com/brisa',
       invoiceUrl: 'http://facturas.brisa.mx/portal',
@@ -121,7 +123,11 @@ describe('Diseño de la tienda con IA', () => {
       facebook: 'https://facebook.com/brisa',
     });
     const store = await publicStore();
-    expect(store.config.contact.phone).toBe('669 100 0000');
+    expect(store.config.contact).toMatchObject({
+      phone: '669 100 0000',
+      whatsapp: '669 200 0000',
+      whatsappMessage: 'Hola, quiero pedir',
+    });
     expect(store.invoiceUrl).toBe('https://facturas.brisa.mx/portal');
     await save({ facebook: 'https://facebook.com.otro.mx/x' }).expect(400);
     await save({ invoiceUrl: 'javascript:alert(1)' }).expect(400);

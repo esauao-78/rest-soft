@@ -47,7 +47,7 @@ import {
 } from '@/lib/restia-app';
 import { cartSuggestions, rebuildCart } from '@/lib/store-cart';
 import { STORE_TITLES, storeThemeStyle } from '@/lib/store-theme';
-import { StoreFooter, StoreTopBar } from '@/components/store/StoreContactInfo';
+import { StoreFooter, StoreTopBar, StoreWhatsAppButton } from '@/components/store/StoreContactInfo';
 import {
   CartGift,
   CartSuggestions,
@@ -954,6 +954,12 @@ export default function TiendaPublicaPage() {
         invoiceUrl={invoiceUrl}
         clubUrl={`/mi-club${query}`}
         bookingUrl={`/reservar${query}`}
+      />
+
+      <StoreWhatsAppButton
+        contact={config?.contact}
+        raised={totalUnits > 0 && !cartInView}
+        hiddenOnMobile={cartInView}
       />
 
       {totalUnits > 0 && !cartInView && (

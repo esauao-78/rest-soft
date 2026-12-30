@@ -177,6 +177,7 @@ export class StoreDesignService {
     config.contact = {
       phone: readPhone(input.phone, 'teléfono'),
       whatsapp: readPhone(input.whatsapp, 'WhatsApp'),
+      whatsappMessage: clean(input.whatsappMessage, 200),
       address: clean(input.address, 200),
       facebook: readLink(input.facebook, 'Facebook', 'facebook.com'),
       instagram: readLink(input.instagram, 'Instagram', 'instagram.com'),
