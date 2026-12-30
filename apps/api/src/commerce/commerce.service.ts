@@ -15,6 +15,8 @@ import {
   orderStage,
   resolveProductBasePriceCents,
   storeDiscount,
+  isGiftChoice,
+  isGiftItem,
   storePendingGift,
   promoFieldsOf,
   getProductPriceRangeCents,
@@ -28,6 +30,8 @@ import {
   type StorefrontPaymentMethod,
   type StorefrontPaymentMethodsInfo,
   findDeliveryZone,
+  DEFAULT_PREP_MINUTES,
+  type GeoPoint,
   type StorefrontQuoteResponse,
   type TableQrSession,
 } from '@mesa-norte/contracts';
@@ -61,6 +65,8 @@ export interface StorefrontCheckoutInput extends StorefrontQuoteInput {
   customerPhone: string;
   loyaltyCardCode?: string;
   address?: string;
+  /** Punto que marcó en el mapa */
+  location?: GeoPoint | null;
   notes?: string;
   paymentMethod?: StorefrontPaymentMethod;
   scheduledFor?: string | null;
@@ -339,11 +345,26 @@ export class CommerceService {
     const gift =
       input.fulfillment === 'mesa' ? null : storePendingGift(lines, this.activePromotions(config));
     // Un regalo que no se vende en línea no se puede agregar al carrito
-    const giftProduct = gift && products.find((p) => p.id === gift.productId);
+    const giftName =
+      gift &&
+      (isGiftChoice(gift.gift)
+        ? products.some((p) => isGiftItem(gift.gift, { ...p, productId: p.id })) &&
+          (gift.gift.name ?? 'un producto')
+        : products.find((p) => p.id === gift.gift.productId)?.name);
     const promo = {
       discountCents: discount.cents,
       discountLabel: discount.label,
-      pendingGift: gift && giftProduct ? { ...gift, name: giftProduct.name } : null,
+      pendingGift: 
+        gift && giftName
+          ? {
+              productId: gift.gift.productId,
+              categories: gift.gift.categories,
+              subcategories: gift.gift.subcategories,
+              name: giftName,
+              label: gift.label,
+              quantity: gift.quantity,
+            }
+          : null,
     };
     const productsCents = subtotalServerCents - discount.cents;
 
@@ -524,6 +545,9 @@ export class CommerceService {
             : input.fulfillment === 'domicilio'
               ? `${input.address ?? ''} (CP ${input.zipCode ?? ''})`.trim()
               : 'Recolección en sucursal',
+          ...(input.fulfillment === 'domicilio' && input.location
+            ? { location: input.location }
+            : {}),
         },
         items: input.items.map((item, idx) =>
           idx === 0 && noteParts.length > 0
@@ -545,6 +569,13 @@ export class CommerceService {
     );
     // El cliente aceptó un total con envío: la cuenta debe cobrar lo mismo
     created.order.deliveryFeeCents ??= quote.deliveryFeeCents;
+    const zone =
+      input.fulfillment === 'domicilio'
+        ? findDeliveryZone(config.deliveryZones, (input.zipCode ?? '').trim())
+        : null;
+    if (zone?.etaMinutes && created.order.delivery) {
+      created.order.delivery.estimatedMinutes ??= zone.etaMinutes;
+    }
     created.order.campaign ??= campaignOf(db, config.branchId, input.campaign);
     const existingToken = ensureTrackingToken(db, created.order, prepaid?.trackingToken);
     this.store.persistAndAudit();
@@ -652,6 +683,11 @@ export class CommerceService {
     );
     const pin = trip?.pinRequired ? db.deliveryPinSecretsByTripId?.[trip.id] : undefined;
     const minutes = order.delivery?.estimatedMinutes;
+    const tickets = (db.kdsTicketsByBranch[mapping.branchId] ?? []).filter(
+      (t) => t.orderId === order.id && t.status !== 'cancelado',
+    );
+    const prepMinutes =
+      db.logisticsPoliciesByBranch?.[mapping.branchId]?.prepMinutes ?? DEFAULT_PREP_MINUTES;
 
     return {
       folio: order.folio,
@@ -659,6 +695,12 @@ export class CommerceService {
       businessName:
         db.organizations.find((o) => o.id === order.organizationId)?.name ?? 'Restaurante',
       createdAt: order.createdAt,
+      /** Hora a la que cocina debería terminar */
+      readyBy: new Date(Date.parse(order.createdAt) + prepMinutes * 60_000).toISOString(),
+      readyAt:
+        tickets.length > 0 && tickets.every((t) => t.readyAt)
+          ? tickets.map((t) => t.readyAt!).sort().at(-1)!
+          : null,
       dispatchedAt: order.delivery?.dispatchedAt ?? null,
       deliveredAt: order.delivery?.deliveredAt ?? null,
       estimatedAt: minutes

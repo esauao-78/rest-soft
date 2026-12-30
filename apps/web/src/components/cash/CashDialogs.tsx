@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   CASH_MOVEMENT_LABELS,
   calculatePersistedOrderTotalCents,
@@ -9,6 +10,7 @@ import {
   type CashMovementType,
   type CashRegisterConfig,
   type CashSessionView,
+  type DriverCashSummary,
   type SalesHistoryResponse,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
@@ -229,6 +231,7 @@ export function CloseCashDialog({
   const [cash, setCash] = useState('');
   const [note, setNote] = useState('');
   const [open, setOpen] = useState<{ count: number; cents: number } | null>(null);
+  const [owing, setOwing] = useState<DriverCashSummary[]>([]);
   useEffect(() => {
     let active = true;
     // Es solo un aviso: si falla, la caja se puede cerrar igual
@@ -243,6 +246,10 @@ export function CloseCashDialog({
           });
         }
       })
+      .catch(() => undefined);
+    apiClient
+      .listDriverCash(branchId)
+      .then(({ drivers }) => active && setOwing(drivers))
       .catch(() => undefined);
     return () => {
       active = false;
@@ -284,6 +291,15 @@ export function CloseCashDialog({
           {open.count === 1 ? 'Queda 1 cuenta' : `Quedan ${open.count} cuentas`} sin cobrar por{' '}
           {formatMxn(open.cents)}. Cóbralas o cancélalas en Caja; si cierras así, mañana seguirán
           pendientes.
+        </Notice>
+      )}
+      {owing.length > 0 && (
+        <Notice kind="warn">
+          Falta que entreguen el dinero de sus pedidos:{' '}
+          {owing.map((d) => `${d.driverName} (${formatMxn(d.cashCents)} en efectivo)`).join(', ')}.{' '}
+          <Link href="/operacion/recepcion?ver=corte" className="font-bold underline">
+            Hacer su corte
+          </Link>
         </Notice>
       )}
       {session.totals.cashTipsCents !== 0 && (

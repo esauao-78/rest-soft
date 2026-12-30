@@ -21,6 +21,7 @@ import { CopilotService } from './copilot/copilot.service';
 import { CashService } from './cash/cash.service';
 import { SalesHistoryService } from './cash/sales-history.service';
 import { DeliveryLogisticsService } from './delivery/delivery-logistics.service';
+import { DriverRunService } from './delivery/driver-run.service';
 import { CommerceService } from './commerce/commerce.service';
 import { StoreDesignService } from './commerce/store-design.service';
 import { StoreDirectoryService } from './commerce/store-directory.service';
@@ -93,6 +94,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     OrdersService,
     CashService,
     DeliveryLogisticsService,
+    DriverRunService,
     PrintingService,
     InventoryService,
     StockCountsService,

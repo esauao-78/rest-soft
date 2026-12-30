@@ -1,3 +1,5 @@
+import type { GeoPoint } from '@mesa-norte/contracts';
+
 /** Datos del cliente en la app de restaurantes: solo se guardan en su propio celular */
 
 export interface AppProfile {
@@ -5,6 +7,8 @@ export interface AppProfile {
   phone: string;
   address: string;
   zip: string;
+  /** Punto de entrega que marcó en el mapa */
+  location?: GeoPoint | null;
 }
 
 export interface AppOrder {

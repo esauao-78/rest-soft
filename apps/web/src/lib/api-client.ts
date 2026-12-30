@@ -1,4 +1,12 @@
 import type {
+  DeliveryTripRecord,
+  DriverCashSummary,
+  DriverRun,
+  DriverSettlementRecord,
+  GeoPoint,
+  LiveDelivery,
+  LogisticsBranchPolicy,
+  OrderServiceReviewRecord,
   AiVoiceOption,
   CopilotState,
   CouponCheck,
@@ -390,11 +398,21 @@ export async function apiFetch<T>(
   return json as T;
 }
 
+export interface LogisticsOverview {
+  policy: LogisticsBranchPolicy;
+  orders: PersistedOrder[];
+  trips: DeliveryTripRecord[];
+  settlements: DriverSettlementRecord[];
+  reviews: OrderServiceReviewRecord[];
+}
+
 interface StorefrontCheckoutPayload {
   fulfillment: 'domicilio' | 'recoleccion' | 'mesa';
   tableNumber?: number;
   zipCode?: string;
   address?: string;
+  /** Punto que el cliente marcó en el mapa */
+  location?: GeoPoint;
   notes?: string;
   paymentMethod?: StorefrontPaymentMethod;
   customerName: string;
@@ -821,6 +839,87 @@ export const apiClient = {
     return apiFetch<{ order: PersistedOrder }>(
       `/branches/${encodeURIComponent(branchId)}/orders/${encodeURIComponent(orderId)}/discount`,
       { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  getDriverRun(branchId: string) {
+    return apiFetch<DriverRun>(`/branches/${encodeURIComponent(branchId)}/driver/run`);
+  },
+
+  sendDriverLocation(
+    branchId: string,
+    point: { lat: number; lng: number; accuracyMeters: number },
+  ) {
+    return apiFetch<{ active: number }>(
+      `/branches/${encodeURIComponent(branchId)}/driver/location`,
+      { method: 'POST', body: JSON.stringify(point) },
+    );
+  },
+
+  /** Acomoda las entregas; con `firstTripId` esa va al principio */
+  arrangeDriverRoute(branchId: string, firstTripId?: string) {
+    return apiFetch<DriverRun>(`/branches/${encodeURIComponent(branchId)}/driver/route`, {
+      method: 'POST',
+      body: JSON.stringify({ firstTripId }),
+    });
+  },
+
+  setTripDestination(branchId: string, tripId: string, point: GeoPoint) {
+    return apiFetch<{ saved: boolean }>(
+      `/branches/${encodeURIComponent(branchId)}/driver/trips/${encodeURIComponent(tripId)}/destination`,
+      { method: 'POST', body: JSON.stringify(point) },
+    );
+  },
+
+  deliverTrip(
+    branchId: string,
+    tripId: string,
+    payload: { pin?: string; paymentMethod?: PaymentMethod },
+  ) {
+    return apiFetch(
+      `/branches/${encodeURIComponent(branchId)}/logistics/trips/${encodeURIComponent(tripId)}/deliver`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  getLogistics(branchId: string) {
+    return apiFetch<LogisticsOverview>(
+      `/branches/${encodeURIComponent(branchId)}/logistics/overview`,
+    );
+  },
+
+  updateLogisticsPolicy(branchId: string, payload: Partial<LogisticsBranchPolicy>) {
+    return apiFetch<{ policy: LogisticsBranchPolicy }>(
+      `/branches/${encodeURIComponent(branchId)}/logistics/policy`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
+  /** Dinero de entregas que todavía no llega a caja */
+  listDriverCash(branchId: string) {
+    return apiFetch<{ drivers: DriverCashSummary[] }>(
+      `/branches/${encodeURIComponent(branchId)}/driver-cash`,
+    );
+  },
+
+  closeDriverCut(
+    branchId: string,
+    payload: {
+      driverUserId: string;
+      cashSessionId: string;
+      openingFundCents: number;
+      declaredCashCents: number;
+      orders: Array<{ orderId: string; method: PaymentMethod; amountCents: number }>;
+    },
+    idempotencyKey: string,
+  ) {
+    return apiFetch<{ settlement: DriverSettlementRecord }>(
+      `/branches/${encodeURIComponent(branchId)}/driver-cash/cuts`,
+      {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify(payload),
+      },
     );
   },
 
@@ -2060,6 +2159,11 @@ export const apiClient = {
         estimatedAt?: string | null;
         deliveryPin?: string | null;
         totalCents?: number;
+        readyBy?: string;
+        readyAt?: string | null;
+        dispatchedAt?: string | null;
+        deliveredAt?: string | null;
+        live?: LiveDelivery | null;
       };
     }>(`/public/track/${encodeURIComponent(trackingToken)}`);
   },

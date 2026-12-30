@@ -54,6 +54,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
       { href: '/administracion/facturacion', label: 'Facturación', views: ['caja', 'pagos_cfdi'] },
       { href: '/ventas?ver=movimientos', label: 'Movimientos de caja', views: ['caja'] },
       { href: '/ventas?ver=arqueos', label: 'Arqueos de caja', views: ['caja'] },
+      { href: '/operacion/recepcion?ver=corte', label: 'Corte de repartidores', views: ['caja'] },
       { href: '/ventas?ver=propinas', label: 'Propinas', views: ['caja'] },
       { href: '/ventas?ver=descuentos', label: 'Descuentos', views: ['caja'] },
     ],

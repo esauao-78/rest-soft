@@ -2,6 +2,7 @@ import { calculateDiscountCents, type AppliedBenefit } from './index';
 import type { PaymentMethod } from './cash';
 import type { OrderCoupon } from './coupons';
 import type { SalesChannel } from './catalog';
+import type { DeliveryPoint } from './v4-logistics';
 
 export type OrderChannel =
   | 'mesa'
@@ -133,6 +134,8 @@ export interface OrderCustomerInfo {
   address?: string;
   /** La misma dirección por partes, para poder editarla */
   addressParts?: OrderAddressParts;
+  /** Punto que el cliente marcó en el mapa */
+  location?: DeliveryPoint;
 }
 
 export interface OrderAddressParts {

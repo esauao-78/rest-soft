@@ -66,7 +66,7 @@ describe('App de restaurantes', () => {
     });
     render(<RestaurantesPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Mis pedidos' }));
-    expect(await screen.findByText('En preparación')).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Avance del pedido' })).toBeTruthy();
     fireEvent.click(screen.getByText(/Borrar mis datos/));
     await waitFor(() => expect(screen.queryByText('Sushi Uno')).toBeNull());
     expect(window.localStorage.length).toBe(0);

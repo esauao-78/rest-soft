@@ -1,4 +1,5 @@
 import type { StoreDesign } from './store-design';
+import type { PromotionGift } from './index';
 import type { StoreListing } from './store-directory';
 
 export interface DeliveryZoneConfig {
@@ -217,7 +218,13 @@ export interface StorefrontQuoteResponse {
   discountCents?: number;
   discountLabel?: string | null;
   /** Regalo ganado que todavía no está en el pedido */
-  pendingGift?: { productId: string; name: string; label: string; quantity: number } | null;
+  pendingGift?:
+    | (Pick<PromotionGift, 'productId' | 'categories' | 'subcategories'> & {
+        name: string;
+        label: string;
+        quantity: number;
+      })
+    | null;
   totalServerCents: number;
   meetsMinimum: boolean;
   unavailableProducts: string[];

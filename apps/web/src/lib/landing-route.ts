@@ -29,6 +29,9 @@ const KITCHEN_MONITORS = ['/cocina-kds', '/barra-kds'];
 export function landingRoute(
   session: Pick<SessionContext, 'role' | 'allowedViews' | 'operationalProfile'>,
 ): string | null {
+  if (session.role === 'delivery' || session.operationalProfile?.profileKey === 'repartidor') {
+    return '/repartidor';
+  }
   const views = resolveMemberAllowedViews(session.role, session.allowedViews);
   if (views.includes('mesas')) return VIEW_TO_ROUTE.mesas;
   const profile = session.operationalProfile;

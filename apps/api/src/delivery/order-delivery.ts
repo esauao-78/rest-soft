@@ -1,6 +1,7 @@
 import * as crypto from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
 import {
+  cleanPoint,
   formatOrderAddress,
   type DeliveryDriverOption,
   type OrderCustomerInfo,
@@ -115,6 +116,7 @@ export function cleanCustomer(input: OrderCustomerInfo | null | undefined): Orde
     interior: String(input.addressParts.interior ?? '').trim().slice(0, 20),
     neighborhood: String(input.addressParts.neighborhood ?? '').trim().slice(0, 80),
   };
+  const location = cleanPoint(input.location);
   return {
     name,
     ...(typeof input.customerId === 'string' && input.customerId
@@ -123,6 +125,7 @@ export function cleanCustomer(input: OrderCustomerInfo | null | undefined): Orde
     phone: input.phone?.trim(),
     address: parts?.street ? formatOrderAddress(parts) : input.address?.trim(),
     ...(parts?.street ? { addressParts: parts } : {}),
+    ...(location ? { location } : {}),
   };
 }
 

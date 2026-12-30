@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import {
   formatMxn,
+  isGiftChoice,
+  isGiftItem,
   promotionRequiresManager,
   type CatalogCategory,
   type CatalogProduct,
@@ -12,7 +14,12 @@ import {
 } from '@mesa-norte/contracts';
 import { DateInputMx } from '@/components/common/DateInputMx';
 import { describeScope, lowestGiftProfit } from '@/lib/promotion-scope';
-import { PromotionScopePicker, scopeModeOf, type ScopeMode } from './PromotionScopePicker';
+import {
+  CategoryScopeList,
+  PromotionScopePicker,
+  scopeModeOf,
+  type ScopeMode,
+} from './PromotionScopePicker';
 
 const WEEKDAY_LABELS = [
   { day: 1, short: 'L', name: 'Lunes' },
@@ -65,6 +72,14 @@ export function PromotionForm({
   const [buyQty, setBuyQty] = useState(String(promo?.buyQty ?? 3));
   const [payQty, setPayQty] = useState(String(promo?.payQty ?? 2));
   const [giftId, setGiftId] = useState(promo?.gift?.productId ?? '');
+  const [giftByCategory, setGiftByCategory] = useState(
+    Boolean(promo?.gift && isGiftChoice(promo.gift)),
+  );
+  const [giftScope, setGiftScope] = useState<Required<PromotionScope>>({
+    applicableCategories: promo?.gift?.categories ?? [],
+    applicableSubcategories: promo?.gift?.subcategories ?? [],
+    applicableProductIds: [],
+  });
   const [giftBuyQty, setGiftBuyQty] = useState(String(promo?.gift?.buyQty ?? 1));
   const [schedule, setSchedule] = useState<PromotionScheduleMode>(promo?.scheduleMode ?? 'always');
   const [days, setDays] = useState<number[]>(promo?.daysOfWeek ?? []);
@@ -87,15 +102,33 @@ export function PromotionForm({
     applicableProductIds: scopeMode === 'productos' ? scopeValue.applicableProductIds : [],
   };
   const scopeText = describeScope(scope, categories, products);
-  const gift = products.find((p) => p.id === giftId);
+  const giftTarget = giftByCategory
+    ? {
+        productId: '',
+        categories: giftScope.applicableCategories,
+        subcategories: giftScope.applicableSubcategories,
+      }
+    : { productId: giftId };
+  const giftReady = giftByCategory ? isGiftChoice(giftTarget) : Boolean(giftId);
+  const gifts = giftReady
+    ? products.filter((p) => isGiftItem(giftTarget, { ...p, productId: p.id }))
+    : [];
+  const giftName = giftByCategory
+    ? `un producto de ${describeScope(giftScope, categories, products) ?? ''}`
+    : (gifts[0]?.name ?? '');
   const pieces = Math.min(50, Math.max(1, Math.floor(Number(giftBuyQty)) || 1));
 
   const benefit = (): Partial<DemoPromotion> | string => {
     if (mode === 'regalo') {
-      if (!gift) return 'Elige el producto que se regala.';
+      if (!giftReady) {
+        return giftByCategory
+          ? 'Elige la categoría o subcategoría que se regala.'
+          : 'Elige el producto que se regala.';
+      }
+      if (gifts.length === 0) return 'No hay productos que se puedan regalar en lo que elegiste.';
       return {
-        gift: { productId: gift.id, buyQty: pieces },
-        description: `En la compra de ${pieces > 1 ? `${pieces} de ` : ''}${scopeText ?? 'cualquier producto'}, gratis ${gift.name}.`,
+        gift: { ...giftTarget, buyQty: pieces },
+        description: `En la compra de ${pieces > 1 ? `${pieces} de ` : ''}${scopeText ?? 'cualquier producto'}, gratis ${giftName}.`,
       };
     }
     if (mode === 'percent' || mode === 'fixed') {
@@ -234,12 +267,47 @@ export function PromotionForm({
                 className="h-11 w-20 rounded-lg border border-[#DFE5E8] px-2.5 text-sm font-normal"
               />
             </label>
-            <label className="block text-xs font-bold text-[#103D40]">
-              Producto que se regala
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-[#103D40]">¿Qué se regala?</p>
+              <div role="group" aria-label="¿Qué se regala?" className="flex flex-wrap gap-1.5">
+                {[
+                  [false, 'Un producto'],
+                  [true, 'Cualquiera de una categoría'],
+                ].map(([byCategory, text]) => (
+                  <button
+                    key={String(text)}
+                    type="button"
+                    aria-pressed={giftByCategory === byCategory}
+                    onClick={() => setGiftByCategory(byCategory === true)}
+                    className={`min-h-[40px] rounded-lg px-3 text-xs font-bold ${
+                      giftByCategory === byCategory
+                        ? 'bg-[#103D40] text-white'
+                        : 'border border-[#DFE5E8] bg-white text-[#48606A] hover:bg-[#F6F7F9]'
+                    }`}
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {giftByCategory ? (
+              <>
+                <CategoryScopeList
+                  value={giftScope}
+                  onChange={setGiftScope}
+                  categories={categories}
+                  products={products}
+                />
+                <p className="text-xs text-[#48606A]">
+                  El cliente elige cuál. Si en la cuenta hay varios, sale gratis el más barato.
+                </p>
+              </>
+            ) : (
               <select
+                aria-label="Producto que se regala"
                 value={giftId}
                 onChange={(e) => setGiftId(e.target.value)}
-                className={`${INPUT} mt-1 font-normal`}
+                className={INPUT}
               >
                 <option value="">Elige un producto…</option>
                 {categories.map((c) => {
@@ -257,10 +325,10 @@ export function PromotionForm({
                   );
                 })}
               </select>
-            </label>
-            {gift && (
+            )}
+            {gifts.length > 0 && (
               <GiftSummary
-                gift={gift}
+                gifts={gifts}
                 buyQty={pieces}
                 scope={scope}
                 products={products}
@@ -384,18 +452,23 @@ export function PromotionForm({
 
 /** Lo que deja la venta después de pagar también el costo del regalo */
 function GiftSummary({
-  gift,
+  gifts,
   buyQty,
   scope,
   products,
   costOf,
 }: {
-  gift: CatalogProduct;
+  gifts: readonly CatalogProduct[];
   buyQty: number;
   scope: PromotionScope;
   products: readonly CatalogProduct[];
   costOf: (product: CatalogProduct) => number | null;
 }) {
+  // Con varios posibles, la cuenta se hace con el que más te cuesta
+  const gift = gifts.reduce((a, b) => ((costOf(b) ?? 0) > (costOf(a) ?? 0) ? b : a));
+  const several = gifts.length > 1;
+  const withoutCost = gifts.filter((p) => costOf(p) === null).length;
+  const withoutStock = gifts.filter((p) => !p.trackStock && !p.isCombo);
   const profit = lowestGiftProfit(scope, gift, buyQty, products, costOf);
   return (
     <div className="space-y-2 rounded-lg bg-[#F6F7F9] p-3 text-xs">
@@ -408,7 +481,9 @@ function GiftSummary({
           <dd className="text-right">{formatMxn(profit.priceCents)}</dd>
           <dt className="text-[#48606A]">Su costo</dt>
           <dd className="text-right text-[#48606A]">−{formatMxn(profit.costCents)}</dd>
-          <dt className="text-[#48606A]">Costo del regalo</dt>
+          <dt className="text-[#48606A]">
+            Costo del regalo{several && ` más caro (${gift.name})`}
+          </dt>
           <dd className="text-right text-[#48606A]">−{formatMxn(profit.giftCostCents)}</dd>
           <dt className="font-bold">Te queda, como mínimo</dt>
           <dd
@@ -419,17 +494,24 @@ function GiftSummary({
         </dl>
       ) : (
         <p className="font-semibold text-[#8C4300]">
-          Captura el costo o la receta de {gift.name} y de lo que participa para ver cuánto te queda.
+          Captura el costo o la receta de {several ? 'lo que se regala' : gift.name} y de lo que participa para ver cuánto te queda.
+        </p>
+      )}
+      {profit && withoutCost > 0 && (
+        <p className="font-semibold text-[#8C4300]">
+          Hay {withoutCost} producto(s) de regalo sin costo capturado; no entran en esta cuenta.
         </p>
       )}
       <p className="text-[#48606A]">
-        No necesitas darlo de alta en cero: {gift.name} se agrega a la cuenta y sale gratis. Su costo
+        No necesitas darlo de alta en cero: {several ? 'el producto elegido' : gift.name} se agrega a la cuenta y sale gratis. Su costo
         se suma al de esa venta, no lo registres como gasto.
       </p>
-      {!gift.trackStock && !gift.isCombo && (
+      {withoutStock.length > 0 && (
         <p className="font-semibold text-[#8C4300]">
-          {gift.name} no controla stock. Activa «Controlar stock» en su ficha para descontar sus
-          ingredientes.
+          {withoutStock.length === 1
+            ? `${withoutStock[0]!.name} no controla stock.`
+            : `${withoutStock.length} productos de regalo no controlan stock.`}{' '}
+          Activa «Controlar stock» en su ficha para descontar sus ingredientes.
         </p>
       )}
     </div>

@@ -425,6 +425,11 @@ export class OrdersService {
     const isDelivery = order.channel === 'domicilio';
     // Todo se valida antes de guardar
     const customer = input.customer !== undefined ? cleanCustomer(input.customer) : order.customer;
+    // Editar el teléfono no borra el punto del mapa; cambiar la dirección sí
+    if (customer && !customer.location && customer.address === order.customer?.address) {
+      const { location } = order.customer ?? {};
+      if (location) customer.location = location;
+    }
     if (isDelivery && !customer?.address) {
       throw new BadRequestException('Escribe el nombre y la dirección de entrega.');
     }
@@ -456,6 +461,14 @@ export class OrdersService {
       (t) => t.orderId === order.id && t.stage === 'en_entrega',
     );
     if (trip && delivery?.driverId) {
+      if (trip.driverUserId !== delivery.driverId) {
+        trip.lastLocation = null;
+        trip.routed = false;
+      }
+      if (customer?.address && customer.address !== trip.customerAddress) {
+        trip.destination = customer.location ?? null;
+        trip.routed = false;
+      }
       trip.driverUserId = delivery.driverId;
       trip.driverName = delivery.driverName ?? trip.driverName;
       trip.customerAddress = customer?.address ?? trip.customerAddress;
@@ -960,6 +973,7 @@ export class OrdersService {
     for (const trip of this.store.getRawDatabase().deliveryTripsByBranch?.[branchId] ?? []) {
       if (trip.orderId !== order.id || trip.stage === 'entregado') continue;
       trip.stage = 'incidencia';
+      trip.lastLocation = null;
       trip.incidentReason = `Pedido cancelado: ${reason}`;
       trip.updatedAt = now;
     }

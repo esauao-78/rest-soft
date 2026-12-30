@@ -4,6 +4,7 @@ import {
   promotionRequiresManager,
   type DemoPromotion,
   type OrderItem,
+  type PromotionGift,
   type PromotionScope,
 } from './index';
 import { benefitOfPromotion, pendingGifts, promotionIncludes } from './promotion-rules';
@@ -111,10 +112,10 @@ export function storeDiscount(
 export function storePendingGift(
   lines: readonly StoreOfferLine[],
   offers: readonly Offer[],
-): { productId: string; label: string; quantity: number } | null {
+): { gift: PromotionGift; label: string; quantity: number } | null {
   for (const offer of offers) {
     const quantity = pendingGifts(itemsOf(lines), offer);
-    if (quantity > 0) return { productId: offer.gift!.productId, label: offer.label, quantity };
+    if (quantity > 0) return { gift: offer.gift!, label: offer.label, quantity };
   }
   return null;
 }

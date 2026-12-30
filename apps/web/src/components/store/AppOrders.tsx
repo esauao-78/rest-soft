@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ORDER_STAGE_LABELS } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
-import { trackingStage } from '@/components/orders/OrderProgress';
+import { OrderSteps, trackingEta, trackingStage } from '@/components/orders/OrderProgress';
 import { forgetCustomer, readOrders, type AppOrder } from '@/lib/restia-app';
 
 type Tracking = Awaited<ReturnType<typeof apiClient.trackPublicOrder>>['tracking'];
 
-const REFRESH_MS = 20_000;
+const REFRESH_MS = 15_000;
 /** Los pedidos viejos ya no cambian: no hace falta consultarlos cada vez */
 const LIVE_MS = 24 * 60 * 60_000;
 
@@ -86,6 +86,14 @@ export function AppOrders({ onBrowse }: { onBrowse: () => void }) {
                       : 'Consultando…'}
                 </span>
               </div>
+              {tracking && isLive(order) && trackingStage(tracking) !== 'cancelado' && (
+                <div className="mt-4 space-y-3">
+                  {trackingEta(tracking) && (
+                    <p className="font-bold text-[#0B6640]">{trackingEta(tracking)}</p>
+                  )}
+                  <OrderSteps tracking={tracking} />
+                </div>
+              )}
               {tracking && (
                 <p className="mt-2">
                   {tracking.items.map((i) => `${i.quantity} ${i.name}`).join(', ')}
@@ -96,7 +104,7 @@ export function AppOrders({ onBrowse }: { onBrowse: () => void }) {
                 href={`/seguimiento?p=${encodeURIComponent(order.token)}`}
                 className="mr-2 mt-3 inline-flex min-h-[44px] items-center rounded-xl bg-[#103D40] px-4 font-bold text-white"
               >
-                Ver avance
+                {tracking?.live?.driver ? 'Ver en el mapa' : 'Ver avance'}
               </Link>
               <Link
                 href={`/tienda?slug=${encodeURIComponent(order.slug)}&app=1${order.lines ? `&repetir=${encodeURIComponent(order.token)}` : ''}`}

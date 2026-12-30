@@ -32,6 +32,7 @@ import type {
   DemoCoupon,
   DemoPromotion,
   FloorState,
+  GeoPoint,
   KdsStationKind,
   KdsTicketStatus,
   MembershipRole,
@@ -39,6 +40,7 @@ import type {
   OnboardingState,
   OrderChannel,
   OrderStage,
+  PaymentMethod,
   SalesChannel,
   SessionContext,
   StoreDesign,
@@ -83,6 +85,7 @@ import {
   type RefundOrderInput,
 } from '../cash/cash.service';
 import { DeliveryLogisticsService } from '../delivery/delivery-logistics.service';
+import { DriverRunService, type DriverCutInput } from '../delivery/driver-run.service';
 import {
   CommerceService,
   type StorefrontCartItemInput,
@@ -283,6 +286,7 @@ export class ApiController {
     @Inject(KdsService) private readonly kds: KdsService,
     @Inject(CashService) private readonly cash: CashService,
     @Inject(DeliveryLogisticsService) private readonly logistics: DeliveryLogisticsService,
+    @Inject(DriverRunService) private readonly driverRun: DriverRunService,
     @Inject(PrintingService) private readonly printing: PrintingService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(FinanceService) private readonly finance: FinanceService,
@@ -3150,13 +3154,16 @@ export class ApiController {
   }
 
   @Get('public/track/:trackingToken')
-  trackPublicOrder(
+  async trackPublicOrder(
     @Param('trackingToken') trackingToken: string,
     @Req() req: RequestWithId,
   ) {
     return {
       requestId: req.requestId ?? 'req-sf-track',
-      tracking: this.commerce.trackPublicOrder(trackingToken),
+      tracking: {
+        ...this.commerce.trackPublicOrder(trackingToken),
+        live: await this.driverRun.liveDelivery(trackingToken),
+      },
     };
   }
 
@@ -6432,7 +6439,7 @@ export class ApiController {
   updateLogisticsPolicy(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
-    @Body() body: { requireDeliveryPin?: boolean; maxPinAttempts?: number; allowMultiStopRoutes?: boolean; shadowEtaEnabled?: boolean },
+    @Body() body: { requireDeliveryPin?: boolean; maxPinAttempts?: number; allowMultiStopRoutes?: boolean; shadowEtaEnabled?: boolean; origin?: GeoPoint | null; prepMinutes?: number },
     @Req() req: RequestWithId,
   ) {
     const session = this.requireSession(authHeader);
@@ -6458,27 +6465,12 @@ export class ApiController {
     };
   }
 
-  @Post('branches/:branchId/logistics/trips/:tripId/location')
-  recordTripLocation(
-    @Headers('authorization') authHeader: string | undefined,
-    @Param('branchId') branchId: string,
-    @Param('tripId') tripId: string,
-    @Body() body: { lat: number; lng: number; accuracyMeters?: number; seq: number; measuredAt?: string },
-    @Req() req: RequestWithId,
-  ) {
-    const session = this.requireSession(authHeader);
-    return {
-      requestId: req.requestId ?? 'req-log-loc',
-      trip: this.logistics.recordDriverLocation(session, branchId, tripId, body),
-    };
-  }
-
   @Post('branches/:branchId/logistics/trips/:tripId/deliver')
   confirmTripDelivery(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
     @Param('tripId') tripId: string,
-    @Body() body: { pin?: string; supervisorOverrideReason?: string },
+    @Body() body: { pin?: string; supervisorOverrideReason?: string; paymentMethod?: PaymentMethod },
     @Req() req: RequestWithId,
   ) {
     const session = this.requireSession(authHeader);
@@ -6488,61 +6480,72 @@ export class ApiController {
     };
   }
 
-  @Post('branches/:branchId/logistics/routes')
-  createDeliveryRoute(
+  // ── App del repartidor y corte de su dinero ──
+
+  @Get('branches/:branchId/driver/run')
+  getDriverRun(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
-    @Body() body: { driverUserId: string; driverName: string; tripIds: string[] },
-    @Req() req: RequestWithId,
   ) {
-    const session = this.requireSession(authHeader);
-    return {
-      requestId: req.requestId ?? 'req-log-route',
-      route: this.logistics.createMultiStopRoute(session, branchId, body),
-    };
+    return this.driverRun.getRun(this.requireSession(authHeader), branchId);
   }
 
-  @Get('public/logistics/track/:branchId/:orderId')
-  getPublicTripTracking(
-    @Param('branchId') branchId: string,
-    @Param('orderId') orderId: string,
-    @Req() req: RequestWithId,
-  ) {
-    return {
-      requestId: req.requestId ?? 'req-log-trk',
-      tracking: this.logistics.getClientTripView(branchId, orderId),
-    };
-  }
-
-  @Post('branches/:branchId/logistics/settlements')
-  closeDriverSettlement(
+  @Post('branches/:branchId/driver/location')
+  recordDriverLocation(
     @Headers('authorization') authHeader: string | undefined,
     @Param('branchId') branchId: string,
-    @Body()
-    body: {
-      driverUserId: string;
-      driverName: string;
-      shiftDate: string;
-      openingFundCents: number;
-      cashCollectedCents: number;
-      cardCollectedCents?: number;
-      transferCollectedCents?: number;
-      prepaidOrdersCents?: number;
-      cashRefundsCents?: number;
-      authorizedExpensesCents?: number;
-      priorRemittancesCents?: number;
-      tipsCents?: number;
-      commissionCents?: number;
-      declaredCashCents: number;
-      idempotencyKey: string;
-    },
-    @Req() req: RequestWithId,
+    @Body() body: { lat: number; lng: number; accuracyMeters?: number },
+  ) {
+    return this.driverRun.recordLocation(this.requireSession(authHeader), branchId, body);
+  }
+
+  @Post('branches/:branchId/driver/route')
+  arrangeDriverRoute(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: { firstTripId?: string },
+  ) {
+    return this.driverRun.arrange(this.requireSession(authHeader), branchId, body?.firstTripId);
+  }
+
+  @Post('branches/:branchId/driver/trips/:tripId/destination')
+  setTripDestination(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
+    @Param('tripId') tripId: string,
+    @Body() body: { lat: number; lng: number },
+  ) {
+    return this.driverRun.setDestination(this.requireSession(authHeader), branchId, tripId, body);
+  }
+
+  @Get('branches/:branchId/driver-cash')
+  listDriverCash(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('branchId') branchId: string,
   ) {
     const session = this.requireSession(authHeader);
-    return {
-      requestId: req.requestId ?? 'req-log-stl',
-      ...this.logistics.closeDriverSettlement(session, branchId, body),
-    };
+    this.assertBranchAccess(session, branchId);
+    this.auth.assertOperationalAction(session, 'caja.cobrar');
+    return { drivers: this.driverRun.listCash(session.organization.id, branchId) };
+  }
+
+  @Post('branches/:branchId/driver-cash/cuts')
+  closeDriverCut(
+    @Headers('authorization') authHeader: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Param('branchId') branchId: string,
+    @Body() body: DriverCutInput,
+  ) {
+    const session = this.requireSession(authHeader);
+    this.assertBranchAccess(session, branchId);
+    this.auth.assertOperationalAction(session, 'caja.cobrar');
+    return this.driverRun.closeCut(
+      session.organization.id,
+      branchId,
+      body,
+      this.toActor(session),
+      idempotencyKey,
+    );
   }
 
   @Post('public/logistics/review/:branchId/:orderId')

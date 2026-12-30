@@ -279,7 +279,7 @@ export class CopilotFactsService {
           ...(p.applicableProductIds ?? []).map((id) => productName.get(id)),
         ].filter(Boolean),
         descuento: p.gift
-          ? `Gratis ${productName.get(p.gift.productId) ?? 'un producto'} por cada ${p.gift.buyQty}`
+          ? `Gratis ${p.gift.name ?? productName.get(p.gift.productId) ?? 'un producto'} por cada ${p.gift.buyQty}`
           : p.percent
           ? `${p.percent} %`
           : p.fixedCents

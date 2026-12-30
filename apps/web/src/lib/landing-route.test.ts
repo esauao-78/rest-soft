@@ -40,7 +40,7 @@ describe('landingRoute', () => {
   });
 
   it('conserva la llegada de los demás puestos', () => {
-    const at = (role: 'owner' | 'waiter' | 'accounting') =>
+    const at = (role: 'owner' | 'waiter' | 'accounting' | 'delivery') =>
       landingRoute({
         role,
         allowedViews: undefined,
@@ -48,6 +48,7 @@ describe('landingRoute', () => {
       });
     expect(at('owner')).toBe('/operacion/mesas');
     expect(at('waiter')).toBe('/operacion/mesas');
+    expect(at('delivery')).toBe('/repartidor');
     expect(at('accounting')).toBe('/administracion/finanzas');
   });
 });

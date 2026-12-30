@@ -151,6 +151,48 @@ describe('Promociones por categoría y con producto de regalo', () => {
     expect(await quote([agua, 1], [sushi, 1])).toMatchObject({ discountCents: 0, pendingGift: null });
   });
 
+  it('el regalo puede ser cualquiera de una categoría o subcategoría', async () => {
+    const drinks = (
+      await send('post', '/catalog/categories', {
+        name: 'Refrescantes',
+        subcategories: [{ name: 'Aguas' }],
+      }).expect(201)
+    ).body.category;
+    const drink = (name: string, basePriceCents: number, subcategory?: string) =>
+      product({ name, basePriceCents, categoryId: drinks.id, subcategory });
+    const soda = await drink('Refresco', 5_000);
+    const jamaica = await drink('Jamaica', 3_000, 'Aguas');
+    const gift = (extra: object) =>
+      promo({ gift: { productId: '', buyQty: 1, ...extra }, applicableCategories: [ramen.categoryId] });
+
+    await save(gift({ categories: [drinks.id] })).expect(200);
+    const pending = (await quote([ramen, 1])).pendingGift;
+    expect(pending).toMatchObject({ name: 'un producto de Refrescantes', quantity: 1 });
+    expect(pending.categories).toEqual([drinks.id]);
+    // Con dos bebidas y un ramen sale gratis la más barata
+    expect(await quote([ramen, 1], [soda, 1], [jamaica, 1])).toMatchObject({
+      discountCents: 3_000,
+      pendingGift: null,
+    });
+    expect(await quote([ramen, 2], [soda, 1], [jamaica, 1])).toMatchObject({ discountCents: 8_000 });
+    expect(await quote([ramen, 1], [sushi, 1])).toMatchObject({ discountCents: 0 });
+    const sale = await order([ramen, 1], [soda, 1]);
+    await pay(sale.id, 18_000, 5_000).expect(201);
+    const refused = await send('delete', `/catalog/categories/${drinks.id}`);
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+
+    await save(gift({ subcategories: ['Aguas'] })).expect(200);
+    expect(await quote([ramen, 1], [soda, 1])).toMatchObject({
+      discountCents: 0,
+      pendingGift: { name: 'un producto de Aguas' },
+    });
+    // Compra uno y llévate otro de la misma categoría
+    await save(gift({ categories: [ramen.categoryId] })).expect(200);
+    expect(await quote([ramen, 1])).toMatchObject({ discountCents: 0, pendingGift: { quantity: 1 } });
+    expect(await quote([ramen, 2])).toMatchObject({ discountCents: 18_000, pendingGift: null });
+    await save(gift({ categories: ['no-existe'] })).expect(400);
+  });
+
   it('en la mesa la promoción conserva a qué productos aplica', async () => {
     const benefit = promo({
       gift: { productId: sushi.id, buyQty: 1 },

@@ -1020,6 +1020,15 @@ export class CashService {
     return { registerName: session.registerName };
   }
 
+  /** Lo que falta por cobrar de un pedido */
+  balanceCents(order: PersistedOrder): number {
+    if (order.elaborationStatus === 'cancelado' || isOrderSettled(order)) return 0;
+    return Math.max(
+      0,
+      calculatePersistedOrderTotalCents(order) - this.netPaidCents(order.branchId, order.id),
+    );
+  }
+
   private netPaidCents(branchId: string, orderId: string): number {
     const db = this.store.getRawDatabase();
     const paid = (db.paymentsByBranch[branchId] ?? [])

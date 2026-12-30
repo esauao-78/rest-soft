@@ -69,6 +69,8 @@ function sameBenefit(
     (a.buyQty ?? null) === (b.buyQty ?? null) &&
     (a.payQty ?? null) === (b.payQty ?? null) &&
     (a.gift?.productId ?? null) === (b.gift?.productId ?? null) &&
+    listed(a.gift?.categories) === listed(b.gift?.categories) &&
+    listed(a.gift?.subcategories) === listed(b.gift?.subcategories) &&
     (a.gift?.buyQty ?? null) === (b.gift?.buyQty ?? null) &&
     listed(a.applicableCategories) === listed(b.applicableCategories) &&
     listed(a.applicableProductIds) === listed(b.applicableProductIds) &&
@@ -1104,7 +1106,10 @@ export class TenantStoreService {
     const removed = before.filter((name) => !renamed.has(name) && !kept.has(name));
     const promotions = this.promotionsOf(organizationId);
     for (const promo of promotions) {
-      const used = (promo.applicableSubcategories ?? []).find((s) => removed.includes(key(s)));
+      const used = [
+        ...(promo.applicableSubcategories ?? []),
+        ...(promo.gift?.subcategories ?? []),
+      ].find((s) => removed.includes(key(s)));
       if (used) {
         return `La promoción «${promo.label}» usa la subcategoría «${used}». Quítala primero de la promoción.`;
       }
@@ -1118,9 +1123,11 @@ export class TenantStoreService {
       else if (removed.includes(current)) product.subcategory = null;
     }
     for (const promo of promotions) {
-      promo.applicableSubcategories = promo.applicableSubcategories?.map((s) =>
-        before.includes(key(s)) ? (renamed.get(key(s)) ?? s) : s,
-      );
+      const rename = (s: string) => (before.includes(key(s)) ? (renamed.get(key(s)) ?? s) : s);
+      promo.applicableSubcategories = promo.applicableSubcategories?.map(rename);
+      if (promo.gift?.subcategories) {
+        promo.gift.subcategories = promo.gift.subcategories.map(rename);
+      }
     }
     return null;
   }
@@ -1205,8 +1212,9 @@ export class TenantStoreService {
         error: `«${category.name}» tiene ${used} producto(s). Cámbialos de categoría antes de eliminarla.`,
       };
     }
-    const promo = this.promotionsOf(organizationId).find((p) =>
-      p.applicableCategories?.includes(categoryId),
+    const promo = this.promotionsOf(organizationId).find(
+      (p) =>
+        p.applicableCategories?.includes(categoryId) || p.gift?.categories?.includes(categoryId),
     );
     if (promo) {
       return {

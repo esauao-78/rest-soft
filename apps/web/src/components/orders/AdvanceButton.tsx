@@ -7,6 +7,8 @@ import { apiClient } from '@/lib/api-client';
 import { BUTTON, Field, FormDialog, INPUT, Notice } from '@/components/suite/kit';
 import type { OrderDesk } from './desk';
 
+type AdvanceDesk = Pick<OrderDesk, 'branchId' | 'drivers'>;
+
 /** Siguiente paso del pedido, o null si ya terminó */
 export function nextStage(order: PersistedOrder): { stage: OrderStage; label: string } | null {
   switch (orderStage(order)) {
@@ -41,7 +43,7 @@ export function AdvanceButton({
   onDone,
   onError,
 }: {
-  desk: OrderDesk;
+  desk: AdvanceDesk;
   order: PersistedOrder;
   /** Solo la flecha, para las tablas */
   compact?: boolean;
@@ -125,7 +127,7 @@ function AskDialog({
   onSubmit,
 }: {
   kind: 'driver' | 'pin';
-  desk: OrderDesk;
+  desk: AdvanceDesk;
   order: PersistedOrder;
   onClose: () => void;
   onSubmit: (extra: { driverId?: string; pin?: string }) => Promise<void>;

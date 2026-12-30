@@ -12,6 +12,7 @@ import {
   BOT_RESUME_HOURS,
   canReceivePromos,
   formatMxn,
+  isGiftChoice,
   ORDER_STAGE_LABELS,
   orderStage,
   storeOpenState,
@@ -1115,9 +1116,11 @@ export class AiWhatsappService {
           : '';
     const promoLine = discount > 0 ? `\n• ${promo?.discountLabel}: -${formatMxn(discount)}` : '';
     const gift = promo?.pendingGift;
-    const giftLine = gift
-      ? `\n\nPor «${gift.label}» te toca gratis: ${gift.quantity}× ${gift.name}. Si lo quieres, responde «agrega ${gift.name}».`
-      : '';
+    const giftLine = !gift
+      ? ''
+      : isGiftChoice(gift)
+        ? `\n\nPor «${gift.label}» te toca gratis ${gift.name}${gift.quantity > 1 ? ` (${gift.quantity} piezas)` : ''}. Dime cuál quieres y lo agrego.`
+        : `\n\nPor «${gift.label}» te toca gratis: ${gift.quantity}× ${gift.name}. Si lo quieres, responde «agrega ${gift.name}».`;
     const summary = `Tu pedido:\n${lines}${promoLine}${shipping > 0 ? `\n• Envío: ${formatMxn(shipping)}` : ''}\nTotal: ${formatMxn(conv.draftTotalCents)}${where}${giftLine}`;
     return pending.length > 0
       ? `${intro}${summary}\n\n${pending.join('\n')}`
@@ -1293,7 +1296,11 @@ export class AiWhatsappService {
       ? this.commerce.activePromotions(storefront).map((p) => ({
           nombre: p.label,
           descripcion: p.description,
-          ...(p.gift ? { regaloProductId: p.gift.productId } : {}),
+          ...(p.gift
+            ? isGiftChoice(p.gift)
+              ? { regalo: p.gift.name }
+              : { regaloProductId: p.gift.productId }
+            : {}),
         }))
       : [];
     const lastOrder = conv.confirmedOrderId

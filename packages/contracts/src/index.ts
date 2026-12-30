@@ -70,9 +70,16 @@ export interface PromotionScope {
   applicableProductIds?: string[];
 }
 
-/** En la compra de lo que participa, una pieza de este producto sale gratis */
+/** En la compra de lo que participa, una pieza sale gratis */
 export interface PromotionGift {
+  /** Vacío cuando el cliente elige dentro de categorías */
   productId: string;
+  /** Id de las categorías de las que puede elegir */
+  categories?: string[];
+  /** Nombre de las subcategorías de las que puede elegir */
+  subcategories?: string[];
+  /** Cómo se le dice al regalo cuando se elige de categorías */
+  name?: string;
   /** Un regalo por cada tantas piezas compradas */
   buyQty: number;
 }

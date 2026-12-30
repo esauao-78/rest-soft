@@ -25,19 +25,13 @@ const MODES: Array<[ScopeMode, string]> = [
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Qué productos participan en la promoción: todo el menú, categorías o productos sueltos */
-export function PromotionScopePicker({
-  title,
-  mode,
-  onMode,
+/** Categorías completas o solo algunas de sus subcategorías */
+export function CategoryScopeList({
   value,
   onChange,
   categories,
   products,
 }: {
-  title: string;
-  mode: ScopeMode;
-  onMode: (mode: ScopeMode) => void;
   value: Required<PromotionScope>;
   onChange: (value: Required<PromotionScope>) => void;
   categories: readonly CatalogCategory[];
@@ -82,6 +76,83 @@ export function PromotionScopePicker({
     }`;
 
   return (
+    <ul className="divide-y divide-[#EDF1F3] rounded-lg border border-[#DFE5E8]">
+      {groups.map(({ category, options }) => {
+        const all = whole.includes(category.id);
+        return (
+          <li key={category.id} className="px-3 py-1">
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm font-semibold">
+              <input
+                type="checkbox"
+                checked={all}
+                onChange={() => toggleCategory(category.id, options)}
+                className="h-5 w-5 shrink-0 accent-[#103D40]"
+              />
+              {category.name}
+            </label>
+            {options.length > 0 && (
+              <div
+                role="group"
+                aria-label={`Subcategorías de ${category.name}`}
+                className="flex flex-wrap gap-1.5 pb-2 pl-8"
+              >
+                {options.map((sub) => {
+                  const on = all || subs.some((s) => same(s, sub));
+                  return (
+                    <button
+                      key={sub}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleSub(category.id, options, sub)}
+                      className={chip(on)}
+                    >
+                      {sub}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </li>
+        );
+      })}
+      {orphans.length > 0 && (
+        <li className="flex flex-wrap items-center gap-1.5 px-3 py-2">
+          {orphans.map((sub) => (
+            <button
+              key={sub}
+              type="button"
+              aria-pressed
+              onClick={() => toggleSub('', [], sub)}
+              className={chip(true)}
+            >
+              {sub}
+            </button>
+          ))}
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** Qué productos participan en la promoción: todo el menú, categorías o productos sueltos */
+export function PromotionScopePicker({
+  title,
+  mode,
+  onMode,
+  value,
+  onChange,
+  categories,
+  products,
+}: {
+  title: string;
+  mode: ScopeMode;
+  onMode: (mode: ScopeMode) => void;
+  value: Required<PromotionScope>;
+  onChange: (value: Required<PromotionScope>) => void;
+  categories: readonly CatalogCategory[];
+  products: readonly CatalogProduct[];
+}) {
+  return (
     <div className="space-y-2">
       <p className="text-xs font-bold text-[#103D40]">{title}</p>
       <div role="group" aria-label={title} className="flex flex-wrap gap-1.5">
@@ -109,61 +180,17 @@ export function PromotionScopePicker({
       )}
 
       {mode === 'categoria' && (
-        <ul className="divide-y divide-[#EDF1F3] rounded-lg border border-[#DFE5E8]">
-          {groups.map(({ category, options }) => {
-            const all = whole.includes(category.id);
-            return (
-              <li key={category.id} className="px-3 py-1">
-                <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm font-semibold">
-                  <input
-                    type="checkbox"
-                    checked={all}
-                    onChange={() => toggleCategory(category.id, options)}
-                    className="h-5 w-5 shrink-0 accent-[#103D40]"
-                  />
-                  {category.name}
-                </label>
-                {options.length > 0 && (
-                  <div
-                    role="group"
-                    aria-label={`Subcategorías de ${category.name}`}
-                    className="flex flex-wrap gap-1.5 pb-2 pl-8"
-                  >
-                    {options.map((sub) => {
-                      const on = all || subs.some((s) => same(s, sub));
-                      return (
-                        <button
-                          key={sub}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() => toggleSub(category.id, options, sub)}
-                          className={chip(on)}
-                        >
-                          {sub}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-          {orphans.length > 0 && (
-            <li className="flex flex-wrap items-center gap-1.5 px-3 py-2">
-              {orphans.map((sub) => (
-                <button
-                  key={sub}
-                  type="button"
-                  aria-pressed
-                  onClick={() => toggleSub('', [], sub)}
-                  className={chip(true)}
-                >
-                  {sub}
-                </button>
-              ))}
-            </li>
-          )}
-        </ul>
+        <>
+          <CategoryScopeList
+            value={value}
+            onChange={onChange}
+            categories={categories}
+            products={products}
+          />
+          <p className="text-xs text-[#48606A]">
+            También participan los productos que agregues después a esas categorías.
+          </p>
+        </>
       )}
 
       {mode === 'productos' && (

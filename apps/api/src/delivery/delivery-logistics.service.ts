@@ -8,15 +8,16 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import {
+  cleanPoint,
+  DELIVERY_PAYMENT_METHODS,
   ORDER_STAGE_LABELS,
   orderStage,
   type DeliveryDriverOption,
   type OrderStage,
+  type PaymentMethod,
   type PersistedOrder,
-  type DeliveryRouteRecord,
   type DeliveryTripRecord,
   type DriverRecommendation,
-  type DriverSettlementRecord,
   type LogisticsBranchPolicy,
   type OrderServiceReviewRecord,
   type PushNotificationInboxItem,
@@ -224,6 +225,10 @@ export class DeliveryLogisticsService {
     const { db, policies, trips, routes, settlements, reviews, cases, inbox } =
       this.ensureCollections();
     const orgId = session.organization.id;
+    // El repartidor tiene su propia pantalla; aquí hay datos de otros clientes
+    if (session.role === 'delivery' || session.operationalProfile?.profileKey === 'repartidor') {
+      throw new ForbiddenException('Usa la app del repartidor.');
+    }
 
     const policy: LogisticsBranchPolicy = policies[branchId] ?? {
       branchId,
@@ -286,6 +291,11 @@ export class DeliveryLogisticsService {
         typeof input.shadowEtaEnabled === 'boolean'
           ? input.shadowEtaEnabled
           : (prev?.shadowEtaEnabled ?? true),
+      origin: input.origin !== undefined ? cleanPoint(input.origin) : (prev?.origin ?? null),
+      prepMinutes:
+        Number.isInteger(input.prepMinutes) && input.prepMinutes! > 0 && input.prepMinutes! <= 240
+          ? input.prepMinutes
+          : prev?.prepMinutes,
       updatedAt: new Date().toISOString(),
     };
     policies[branchId] = next;
@@ -391,7 +401,15 @@ export class DeliveryLogisticsService {
       driverName: input.driverName.trim() || 'Repartidor',
       stage: 'en_entrega',
       routeId: null,
-      stopIndex: 0,
+      // Al final de lo que ya lleva; su app acomoda la ruta
+      stopIndex: Math.max(
+        -1,
+        ...existingList
+          .filter((t) => t.driverUserId === input.driverUserId && t.stage === 'en_entrega')
+          .map((t) => t.stopIndex),
+      ) + 1,
+      routed: false,
+      destination: order.customer?.location ?? null,
       customerAddress: order.customer?.address ?? 'Domicilio del cliente',
       dispatchedBy: session.user.fullName,
       dispatchedAt: now,
@@ -439,143 +457,17 @@ export class DeliveryLogisticsService {
     return { trip, clientPinPreview: plainPin };
   }
 
-  /** Fase 69C · Recibir ubicación GPS solo del repartidor vigente en viaje activo */
-  recordDriverLocation(
-    session: SessionContext,
-    branchId: string,
-    tripId: string,
-    input: { lat: number; lng: number; accuracyMeters?: number; seq: number; measuredAt?: string },
-  ): DeliveryTripRecord {
-    this.assertBranch(session, branchId);
-    const { trips } = this.ensureCollections();
-    const trip = (trips[branchId] ?? []).find(
-      (t) => t.id === tripId && t.organizationId === session.organization.id,
-    );
-    if (!trip) throw new NotFoundException('Viaje no encontrado.');
-    if (trip.stage !== 'en_entrega') {
-      throw new ConflictException('El viaje ya no está activo; ubicación rechazada.');
-    }
-    if (
-      session.role !== 'owner' &&
-      session.role !== 'manager' &&
-      trip.driverUserId !== session.user.id
-    ) {
-      throw new ForbiddenException('Solo el repartidor asignado puede enviar ubicación.');
-    }
-    if (trip.lastLocation && input.seq <= trip.lastLocation.seq) {
-      throw new ConflictException('Posición GPS antigua o fuera de orden rechazada.');
-    }
-
-    trip.lastLocation = {
-      lat: Number(input.lat),
-      lng: Number(input.lng),
-      accuracyMeters: Number(input.accuracyMeters ?? 15),
-      measuredAt: input.measuredAt || new Date().toISOString(),
-      seq: input.seq,
-    };
-    trip.updatedAt = new Date().toISOString();
-    this.store.persistAndAudit();
-    return trip;
-  }
-
-  /** Fase 69H · Crear ruta con varias paradas y privacidad estricta por tramo */
-  createMultiStopRoute(
-    session: SessionContext,
-    branchId: string,
-    input: { driverUserId: string; driverName: string; tripIds: string[] },
-  ): DeliveryRouteRecord {
-    this.assertBranch(session, branchId);
-    const { trips, routes } = this.ensureCollections();
-    const orgId = session.organization.id;
-    const branchTrips = trips[branchId] ?? [];
-
-    const selected = input.tripIds
-      .map((id) => branchTrips.find((t) => t.id === id && t.organizationId === orgId))
-      .filter((t): t is DeliveryTripRecord => Boolean(t));
-
-    if (selected.length < 2) {
-      throw new BadRequestException('Selecciona al menos 2 viajes activos para crear una ruta.');
-    }
-
-    const routeId = `route-${Date.now().toString(36)}`;
-    const route: DeliveryRouteRecord = {
-      id: routeId,
-      organizationId: orgId,
-      branchId,
-      driverUserId: input.driverUserId,
-      driverName: input.driverName,
-      status: 'activa',
-      activeStopIndex: 0,
-      stops: selected.map((t, idx) => {
-        t.routeId = routeId;
-        t.stopIndex = idx;
-        return {
-          stopIndex: idx,
-          tripId: t.id,
-          orderId: t.orderId,
-          orderFolio: t.orderFolio,
-          status: idx === 0 ? 'en_curso' : 'pendiente',
-        };
-      }),
-      estimatedDistanceKm: Number((selected.length * 2.4).toFixed(1)),
-      estimatedDurationMin: selected.length * 12,
-      createdAt: new Date().toISOString(),
-    };
-
-    routes[branchId] = [route, ...(routes[branchId] ?? [])];
-    this.store.persistAndAudit({
-      organizationId: orgId,
-      branchId,
-      actorUserId: session.user.id,
-      actorName: session.user.fullName,
-      action: 'logistics.route_created',
-      targetType: 'delivery_route',
-      targetId: routeId,
-      reason: `Ruta multi-parada (${selected.length} paradas) asignada a ${input.driverName}`,
-    });
-    return route;
-  }
-
-  /** Consulta privada del cliente: en rutas multi-parada SOLO el destinatario del tramo actual ve GPS */
-  getClientTripView(branchId: string, orderId: string) {
-    const { trips, routes, pinSecrets } = this.ensureCollections();
-    const trip = (trips[branchId] ?? []).find((t) => t.orderId === orderId);
-    if (!trip) return null;
-
-    let canSeeMap = trip.stage === 'en_entrega';
-    if (canSeeMap && trip.routeId) {
-      const route = (routes[branchId] ?? []).find((r) => r.id === trip.routeId);
-      if (route && route.activeStopIndex !== trip.stopIndex) {
-        canSeeMap = false; // Privacidad 69H: paradas B y C no ven ubicación del tramo A
-      }
-    }
-
-    const secret = pinSecrets[trip.id];
-    return {
-      tripId: trip.id,
-      stage: trip.stage,
-      driverName: trip.driverName,
-      deliveredAt: trip.deliveredAt,
-      canSeeMap,
-      location: canSeeMap ? trip.lastLocation : null,
-      deliveryPin:
-        trip.pinRequired && trip.stage === 'en_entrega' && secret && !secret.consumed
-          ? secret.plainForClientView
-          : null,
-    };
-  }
-
   /** Fase 69D + 69E · Confirmación manual de entrega (idempotente, PIN atómico, borra GPS) */
   confirmDelivery(
     session: SessionContext,
     branchId: string,
     tripId: string,
-    input?: { pin?: string; supervisorOverrideReason?: string },
+    input?: { pin?: string; supervisorOverrideReason?: string; paymentMethod?: PaymentMethod },
     /** Recepción confirma por el repartidor; el código del cliente se sigue pidiendo */
     byReception = false,
   ): { trip: DeliveryTripRecord; duplicateIgnored: boolean } {
     this.assertBranch(session, branchId);
-    const { trips, routes, pinSecrets, policies } = this.ensureCollections();
+    const { trips, pinSecrets, policies } = this.ensureCollections();
     const orgId = session.organization.id;
     const trip = (trips[branchId] ?? []).find(
       (t) => t.id === tripId && t.organizationId === orgId,
@@ -593,6 +485,11 @@ export class DeliveryLogisticsService {
 
     if (trip.stage === 'entregado') {
       return { trip, duplicateIgnored: true };
+    }
+
+    const paymentMethod = DELIVERY_PAYMENT_METHODS.find((m) => m === input?.paymentMethod);
+    if (input?.paymentMethod && !paymentMethod) {
+      throw new BadRequestException('Elige una forma de pago válida.');
     }
 
     if (trip.pinRequired) {
@@ -631,6 +528,7 @@ export class DeliveryLogisticsService {
 
     const now = new Date().toISOString();
     trip.stage = 'entregado';
+    trip.collectedMethod = paymentMethod ?? null;
     trip.deliveredAt = now;
     trip.lastLocation = null; // Borrar coordenadas temporales inmediatamente
     trip.updatedAt = now;
@@ -641,22 +539,6 @@ export class DeliveryLogisticsService {
     if (order && order.elaborationStatus !== 'cancelado') {
       this.markOrderDelivered(order);
       this.kds.notifyOrderChanged(order);
-    }
-
-    // Si pertenece a ruta multi-parada, avanzar al siguiente tramo
-    if (trip.routeId) {
-      const route = (routes[branchId] ?? []).find((r) => r.id === trip.routeId);
-      if (route) {
-        const curStop = route.stops.find((s) => s.tripId === trip.id);
-        if (curStop) curStop.status = 'entregado';
-        const nextStop = route.stops.find((s) => s.status === 'pendiente');
-        if (nextStop) {
-          nextStop.status = 'en_curso';
-          route.activeStopIndex = nextStop.stopIndex;
-        } else {
-          route.status = 'completada';
-        }
-      }
     }
 
     this.pushNotification(
@@ -679,84 +561,6 @@ export class DeliveryLogisticsService {
       reason: `Entrega confirmada para ${trip.orderFolio} (GPS cerrado)`,
     });
     return { trip, duplicateIgnored: false };
-  }
-
-  /** Fase 69I · Liquidación de repartidores y efectivo (idempotente, propinas y comisiones separadas) */
-  closeDriverSettlement(
-    session: SessionContext,
-    branchId: string,
-    input: {
-      driverUserId: string;
-      driverName: string;
-      shiftDate: string;
-      openingFundCents: number;
-      cashCollectedCents: number;
-      cardCollectedCents?: number;
-      transferCollectedCents?: number;
-      prepaidOrdersCents?: number;
-      cashRefundsCents?: number;
-      authorizedExpensesCents?: number;
-      priorRemittancesCents?: number;
-      tipsCents?: number;
-      commissionCents?: number;
-      declaredCashCents: number;
-      idempotencyKey: string;
-    },
-  ): { settlement: DriverSettlementRecord; duplicateIgnored: boolean } {
-    this.assertBranch(session, branchId);
-    const { settlements } = this.ensureCollections();
-    const orgId = session.organization.id;
-    const list = settlements[branchId] ?? [];
-    const existing = list.find((s) => s.idempotencyKey === input.idempotencyKey);
-    if (existing) return { settlement: existing, duplicateIgnored: true };
-
-    const expectedCashCents =
-      Math.round(input.openingFundCents || 0) +
-      Math.round(input.cashCollectedCents || 0) -
-      Math.round(input.cashRefundsCents || 0) -
-      Math.round(input.authorizedExpensesCents || 0) -
-      Math.round(input.priorRemittancesCents || 0);
-    const declaredCashCents = Math.round(input.declaredCashCents || 0);
-    const differenceCents = declaredCashCents - expectedCashCents;
-
-    const record: DriverSettlementRecord = {
-      id: `stl-${Date.now().toString(36)}`,
-      organizationId: orgId,
-      branchId,
-      driverUserId: input.driverUserId,
-      driverName: input.driverName,
-      shiftDate: input.shiftDate || new Date().toISOString().slice(0, 10),
-      openingFundCents: Math.round(input.openingFundCents || 0),
-      cashCollectedCents: Math.round(input.cashCollectedCents || 0),
-      cardCollectedCents: Math.round(input.cardCollectedCents || 0),
-      transferCollectedCents: Math.round(input.transferCollectedCents || 0),
-      prepaidOrdersCents: Math.round(input.prepaidOrdersCents || 0),
-      cashRefundsCents: Math.round(input.cashRefundsCents || 0),
-      authorizedExpensesCents: Math.round(input.authorizedExpensesCents || 0),
-      priorRemittancesCents: Math.round(input.priorRemittancesCents || 0),
-      tipsCents: Math.round(input.tipsCents || 0),
-      commissionCents: Math.round(input.commissionCents || 0),
-      expectedCashCents,
-      declaredCashCents,
-      differenceCents,
-      status: 'cerrado',
-      closedBy: session.user.fullName,
-      closedAt: new Date().toISOString(),
-      idempotencyKey: input.idempotencyKey,
-    };
-
-    settlements[branchId] = [record, ...list];
-    this.store.persistAndAudit({
-      organizationId: orgId,
-      branchId,
-      actorUserId: session.user.id,
-      actorName: session.user.fullName,
-      action: 'logistics.driver_settlement_closed',
-      targetType: 'driver_settlement',
-      targetId: record.id,
-      reason: `Liquidación de ${record.driverName}: esperado $${(expectedCashCents / 100).toFixed(2)}, entregado $${(declaredCashCents / 100).toFixed(2)}, dif $${(differenceCents / 100).toFixed(2)}`,
-    });
-    return { settlement: record, duplicateIgnored: false };
   }
 
   /** Fase 69J · Evaluación de servicio 1–5 estrellas y caso automático por nota baja (idempotente) */

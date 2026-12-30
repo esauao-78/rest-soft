@@ -108,7 +108,7 @@ interface FoundPlace {
   address?: Record<string, string>;
 }
 
-async function askMap(q: string): Promise<FoundPlace[]> {
+export async function askMap(q: string): Promise<FoundPlace[]> {
   const query = new URLSearchParams({
     format: 'jsonv2',
     countrycodes: 'mx',

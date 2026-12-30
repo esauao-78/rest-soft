@@ -1,4 +1,10 @@
-import type { AppliedBenefit, DemoPromotion, OrderItem, PromotionScope } from './index';
+import type {
+  AppliedBenefit,
+  DemoPromotion,
+  OrderItem,
+  PromotionGift,
+  PromotionScope,
+} from './index';
 import type { CatalogProduct } from './catalog';
 
 type ScopedItem = Partial<
@@ -53,51 +59,62 @@ export function benefitOfPromotion(
 
 type GiftOffer = Pick<DemoPromotion, 'gift'> & PromotionScope;
 
-/** Cuántas piezas del regalo salen gratis si la cuenta tuviera `extra` piezas más de él */
-function freeGifts(items: readonly OrderItem[], offer: GiftOffer, extra = 0): number {
-  const { productId, buyQty } = offer.gift!;
-  const perGift = Math.max(1, buyQty);
-  let gifts = extra;
+type GiftTarget = Pick<PromotionGift, 'productId' | 'categories' | 'subcategories'>;
+
+/** El regalo es cualquier producto de ciertas categorías, no uno fijo */
+export const isGiftChoice = (gift: GiftTarget): boolean =>
+  Boolean(gift.categories?.length || gift.subcategories?.length);
+
+export function isGiftItem(gift: GiftTarget, item: ScopedItem): boolean {
+  return isGiftChoice(gift)
+    ? promotionIncludes(
+        { applicableCategories: gift.categories, applicableSubcategories: gift.subcategories },
+        item,
+      )
+    : item.productId === gift.productId;
+}
+
+/**
+ * Cuántas piezas del regalo salen gratis si la cuenta tuviera `extra` piezas más de él.
+ * Salen gratis las más baratas.
+ */
+function freeGifts(items: readonly OrderItem[], offer: GiftOffer, extra = 0) {
+  const gift = offer.gift!;
+  const perGift = Math.max(1, gift.buyQty);
   let bought = 0;
-  // Un regalo que también participa cuenta como compra cuando se paga
-  let giftCounts = false;
+  const pieces: Array<{ cents: number; counts: boolean }> = [];
   for (const item of items) {
-    if (item.productId !== productId) {
-      if (promotionIncludes(offer, item)) bought += item.quantity;
+    // Un regalo que también participa cuenta como compra cuando se paga
+    const counts = promotionIncludes(offer, item);
+    if (!isGiftItem(gift, item)) {
+      if (counts) bought += item.quantity;
       continue;
     }
-    gifts += item.quantity;
-    giftCounts ||= promotionIncludes(offer, item);
+    const cents = Math.max(0, Math.min(item.unitPriceCents, item.minPriceCents ?? item.unitPriceCents));
+    for (let i = 0; i < item.quantity; i += 1) pieces.push({ cents, counts });
   }
-  let free = gifts;
-  while (free > 0 && bought + (giftCounts ? gifts - free : 0) < free * perGift) free -= 1;
-  return free;
+  const extraCounts = pieces.some((p) => p.counts);
+  for (let i = 0; i < extra; i += 1) pieces.push({ cents: 0, counts: extraCounts });
+  pieces.sort((a, b) => a.cents - b.cents);
+
+  let quantity = pieces.length;
+  const paid = () => bought + pieces.slice(quantity).filter((p) => p.counts).length;
+  while (quantity > 0 && paid() < quantity * perGift) quantity -= 1;
+  return { quantity, cents: pieces.slice(0, quantity).reduce((sum, p) => sum + p.cents, 0) };
 }
 
 export function giftDiscount(
   items: readonly OrderItem[],
   offer: GiftOffer,
 ): { cents: number; quantity: number } {
-  if (!offer.gift) return { cents: 0, quantity: 0 };
-  const quantity = freeGifts(items, offer);
-  const cents = items
-    .filter((i) => i.productId === offer.gift!.productId)
-    .flatMap((i) =>
-      Array<number>(i.quantity).fill(
-        Math.max(0, Math.min(i.unitPriceCents, i.minPriceCents ?? i.unitPriceCents)),
-      ),
-    )
-    .sort((a, b) => a - b)
-    .slice(0, quantity)
-    .reduce((sum, price) => sum + price, 0);
-  return { cents, quantity };
+  return offer.gift ? freeGifts(items, offer) : { cents: 0, quantity: 0 };
 }
 
 /** Regalos ganados que faltan en la cuenta */
 export function pendingGifts(items: readonly OrderItem[], offer: GiftOffer): number {
   if (!offer.gift || items.length === 0) return 0;
-  const now = freeGifts(items, offer);
+  const now = freeGifts(items, offer).quantity;
   let pending = 0;
-  while (pending < 50 && freeGifts(items, offer, pending + 1) >= now + pending + 1) pending += 1;
+  while (pending < 50 && freeGifts(items, offer, pending + 1).quantity >= now + pending + 1) pending += 1;
   return pending;
 }

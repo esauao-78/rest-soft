@@ -15,10 +15,13 @@ import {
 } from 'lucide-react';
 import {
   bestPercentOffer,
+  cleanPoint,
   formatMxn,
+  isGiftItem,
   type CatalogCategory,
   type CatalogProduct,
   type DemoPromotion,
+  type GeoPoint,
   type StoreOpenState,
   type StorefrontConfig,
   type StorefrontPaymentMethod,
@@ -55,6 +58,8 @@ import {
   StoreReorder,
 } from '@/components/store/StoreExtras';
 import { StoreHero } from '@/components/store/StoreHero';
+import { LocationPicker } from '@/components/maps/LocationPicker';
+import { zipCenter } from '@/lib/geocode';
 import { StoreMenu } from '@/components/store/StoreMenu';
 import { needsChoice, StoreProductCard } from '@/components/store/StoreProductCard';
 import { OrderProgress, useTracking } from '@/components/orders/OrderProgress';
@@ -102,6 +107,9 @@ export default function TiendaPublicaPage() {
   const [fulfillment, setFulfillment] = useState<'domicilio' | 'recoleccion' | 'mesa'>('recoleccion');
   const [zipCode, setZipCode] = useState('');
   const [address, setAddress] = useState('');
+  const [location, setLocation] = useState<GeoPoint | null>(null);
+  const [zipPoint, setZipPoint] = useState<GeoPoint | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const [notes, setNotes] = useState('');
   const [chosenMethod, setPaymentMethod] =
     useState<StorefrontPaymentMethod>('efectivo_entrega');
@@ -167,6 +175,7 @@ export default function TiendaPublicaPage() {
       setCustomerPhone(profile.phone);
       setAddress(profile.address);
       setZipCode(profile.zip);
+      setLocation(cleanPoint(profile.location));
     }
     if (Number.isInteger(urlMesa) && urlMesa > 0) {
       setTableNumber(urlMesa);
@@ -323,6 +332,18 @@ export default function TiendaPublicaPage() {
     [detailedCartItems],
   );
 
+  // El mapa abre cerca del domicilio
+  useEffect(() => {
+    if (!mapOpen) return;
+    let active = true;
+    zipCenter(zipCode.trim())
+      .then((point) => active && setZipPoint(point))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [mapOpen, zipCode]);
+
   // Recotizar automáticamente cuando cambie el carrito o modalidad
   useEffect(() => {
     if (!storeSlug || cartItems.length === 0) {
@@ -423,6 +444,7 @@ export default function TiendaPublicaPage() {
         tableNumber: tableNumber ?? undefined,
         zipCode,
         address,
+        location: fulfillment === 'domicilio' && location ? location : undefined,
         notes: notes.trim() || undefined,
         paymentMethod,
         customerName: customerName.trim() || (tableNumber ? `Mesa #${tableNumber}` : ''),
@@ -435,7 +457,7 @@ export default function TiendaPublicaPage() {
         saveProfile({
           name: customerName.trim(),
           phone: customerPhone.trim(),
-          ...(fulfillment === 'domicilio' ? { address: address.trim(), zip: zipCode.trim() } : {}),
+          ...(fulfillment === 'domicilio' ? { address: address.trim(), zip: zipCode.trim(), location } : {}),
         });
       }
       if (paymentMethod === 'mercadopago') {
@@ -470,7 +492,10 @@ export default function TiendaPublicaPage() {
     }
   };
 
-  const giftProduct = products.find((p) => p.id === quote?.pendingGift?.productId);
+  const pendingGift = quote?.pendingGift;
+  const giftProducts = pendingGift
+    ? products.filter((p) => p.available && isGiftItem(pendingGift, { ...p, productId: p.id }))
+    : [];
   const displayTotalCents = quote?.totalServerCents ?? localSubtotalCents;
   const deliveryFeeCents =
     fulfillment === 'domicilio' && quote ? quote.deliveryFeeCents : 0;
@@ -706,12 +731,13 @@ export default function TiendaPublicaPage() {
                       ))}
                     </ul>
 
-                    {giftProduct && (
+                    {pendingGift && giftProducts.length > 0 && (
                       <CartGift
-                        label={quote!.pendingGift!.label}
-                        quantity={quote!.pendingGift!.quantity}
-                        product={giftProduct}
-                        onAdd={() => handleAddProductClick(giftProduct)}
+                        label={pendingGift.label}
+                        quantity={pendingGift.quantity}
+                        name={pendingGift.name}
+                        products={giftProducts}
+                        onAdd={handleAddProductClick}
                       />
                     )}
 
@@ -797,7 +823,10 @@ export default function TiendaPublicaPage() {
                       <input
                         type="text"
                         value={zipCode}
-                        onChange={(e) => setZipCode(e.target.value)}
+                        onChange={(e) => {
+                          setZipCode(e.target.value);
+                          setLocation(null);
+                        }}
                         required
                         inputMode="numeric"
                         aria-label="Código postal"
@@ -815,12 +844,37 @@ export default function TiendaPublicaPage() {
                     <input
                       type="text"
                       value={address}
-                      onChange={(e) => setAddress(e.target.value)}
+                      onChange={(e) => {
+                        setAddress(e.target.value);
+                        setLocation(null);
+                      }}
                       required
                       aria-label="Dirección de entrega"
                       placeholder="Dirección de entrega (calle, número, colonia)"
                       className="h-10 w-full rounded-lg border border-[#DFE5E8] px-3 text-xs"
                     />
+                    <button
+                      type="button"
+                      aria-expanded={mapOpen}
+                      onClick={() => setMapOpen((shown) => !shown)}
+                      className="flex min-h-[44px] w-full items-center gap-2 rounded-lg border border-[#C3CDD2] bg-white px-3 text-left text-sm font-semibold"
+                    >
+                      <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      {location ? 'Punto de entrega marcado' : 'Marca tu casa en el mapa (opcional)'}
+                    </button>
+                    {mapOpen && (
+                      <>
+                        <LocationPicker
+                          value={location}
+                          onChange={setLocation}
+                          center={zipPoint}
+                          label="Mapa para marcar tu domicilio"
+                        />
+                        <p className="text-xs text-[#48606A]">
+                          Toca el mapa o mueve el marcador. El repartidor llega directo a ese punto.
+                        </p>
+                      </>
+                    )}
                   </div>
                 )}
 

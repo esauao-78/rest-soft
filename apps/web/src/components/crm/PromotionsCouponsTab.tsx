@@ -186,7 +186,7 @@ export function PromotionsCouponsTab({ branchId, canEdit, onNotice, onError }: P
                     <p className="text-[11px] text-[#48606A]">{p.description}</p>
                     <p className="mt-0.5 font-mono text-[10px] font-bold text-[#BD400D]">
                       {p.gift
-                        ? `Gratis: ${products.find((x) => x.id === p.gift!.productId)?.name ?? 'producto eliminado'} por cada ${p.gift.buyQty}`
+                        ? `Gratis: ${p.gift.name ?? products.find((x) => x.id === p.gift!.productId)?.name ?? 'producto eliminado'} por cada ${p.gift.buyQty}`
                         : p.buyQty && p.payQty
                         ? `${p.buyQty}x${p.payQty} · Lleva ${p.buyQty}, paga ${p.payQty} (el más barato gratis)`
                         : typeof p.percent === 'number'

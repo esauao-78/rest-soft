@@ -187,7 +187,7 @@ export const OPERATIONAL_PROFILE_DEFAULTS: Record<
   },
   repartidor: {
     profileKey: 'repartidor',
-    homeRoute: '/operacion/reparto',
+    homeRoute: '/repartidor',
     allowedActions: ['reparto.entregar'],
     strictWorkspaceMode: true,
   },
@@ -245,9 +245,11 @@ export function resolveOperationalProfile(
   const retired = !OPERATIONAL_PROFILE_DEFAULTS[requested];
   const key = retired ? 'mantenimiento' : requested;
   const base = OPERATIONAL_PROFILE_DEFAULTS[key];
+  // Antes el repartidor llegaba a la administración de la tienda
+  const oldHome = key === 'repartidor' && custom?.homeRoute === '/operacion/reparto';
   return {
     profileKey: key,
-    homeRoute: (!retired && custom?.homeRoute?.trim()) || base.homeRoute,
+    homeRoute: (!retired && !oldHome && custom?.homeRoute?.trim()) || base.homeRoute,
     allowedZones: Array.isArray(custom?.allowedZones) ? custom.allowedZones : [],
     allowedStations: Array.isArray(custom?.allowedStations) ? custom.allowedStations : [],
     allowedActions:

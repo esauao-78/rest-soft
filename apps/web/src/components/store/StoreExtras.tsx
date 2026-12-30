@@ -62,37 +62,62 @@ export function StoreReorder({
   );
 }
 
-/** El cliente ya ganó un regalo: se agrega con un toque y sale gratis */
+/** El cliente ya ganó un regalo: lo agrega con un toque, o elige cuál, y sale gratis */
 export function CartGift({
   label,
-  product,
+  name,
+  products,
   quantity,
   onAdd,
 }: {
   label: string;
-  product: CatalogProduct;
+  name: string;
+  products: readonly CatalogProduct[];
   quantity: number;
-  onAdd: () => void;
+  onAdd: (product: CatalogProduct) => void;
 }) {
+  const only = products.length === 1 ? products[0]! : null;
   return (
     <section
       aria-label="Tu regalo"
-      className="flex items-center gap-3 rounded-xl bg-[var(--sf-accent)] p-3 text-[var(--sf-on-accent)]"
+      className="space-y-2 rounded-xl bg-[var(--sf-accent)] p-3 text-[var(--sf-on-accent)]"
     >
-      <Gift className="h-6 w-6 shrink-0" aria-hidden="true" />
-      <p className="min-w-0 flex-1 break-words text-sm">
-        <span className="block font-extrabold">
-          Te falta tu regalo: {quantity} × {product.name}
-        </span>
-        {label}
-      </p>
-      <button
-        type="button"
-        onClick={onAdd}
-        className="min-h-[44px] shrink-0 rounded-xl bg-white px-4 text-sm font-bold text-[var(--sf-ink)]"
-      >
-        Agregar gratis
-      </button>
+      <div className="flex items-center gap-3">
+        <Gift className="h-6 w-6 shrink-0" aria-hidden="true" />
+        <p className="min-w-0 flex-1 break-words text-sm">
+          <span className="block font-extrabold">
+            {only
+              ? `Te falta tu regalo: ${quantity} × ${only.name}`
+              : `Elige tu regalo: ${quantity > 1 ? `${quantity} × ` : ''}${name}`}
+          </span>
+          {label}
+        </p>
+        {only && (
+          <button
+            type="button"
+            onClick={() => onAdd(only)}
+            className="min-h-[44px] shrink-0 rounded-xl bg-white px-4 text-sm font-bold text-[var(--sf-ink)]"
+          >
+            Agregar gratis
+          </button>
+        )}
+      </div>
+      {!only && (
+        <ul className="max-h-64 space-y-1.5 overflow-y-auto">
+          {products.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                onClick={() => onAdd(p)}
+                className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl bg-white px-3 text-left text-sm font-bold text-[var(--sf-ink)]"
+              >
+                <span className="min-w-0 break-words">{p.name}</span>
+                <span className="shrink-0 text-xs">Agregar gratis</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

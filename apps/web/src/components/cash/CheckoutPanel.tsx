@@ -231,10 +231,11 @@ export function CheckoutPanel({
 
   /** Regalos ganados que nadie agregó a la cuenta */
   const missingGifts = activePromos.flatMap(({ promo }) => {
-    const gift = products.find((p) => p.id === promo.gift?.productId);
-    if (!gift || !promo.autoApply || order.paymentStatus !== 'pendiente') return [];
+    const name =
+      promo.gift?.name ?? products.find((p) => p.id === promo.gift?.productId)?.name;
+    if (!name || !promo.autoApply || order.paymentStatus !== 'pendiente') return [];
     const quantity = pendingGifts(toPromoItems(order, products), promo);
-    return quantity > 0 ? [`${promo.label}: ${quantity} × ${gift.name}`] : [];
+    return quantity > 0 ? [`${promo.label}: ${quantity} × ${name}`] : [];
   });
 
   const [discountMxn, setDiscountMxn] = useState(autoPromo ? centsToInput(autoPromo.cents) : '');

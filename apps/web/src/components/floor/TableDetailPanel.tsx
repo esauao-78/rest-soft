@@ -168,9 +168,10 @@ export function TableDetailPanel({
     const chosen =
       table.appliedBenefit?.label === promo.label || (!table.appliedBenefit && promo.autoApply);
     const product = catalog.find((c) => c.id === promo.gift?.productId);
-    if (!chosen || !product || !isPromotionActiveOnDate(promo)) return [];
+    const name = promo.gift?.name ?? product?.name;
+    if (!chosen || !name || !isPromotionActiveOnDate(promo)) return [];
     const quantity = pendingGifts(table.orderItems, promo);
-    return quantity > 0 ? [{ promo, quantity, product }] : [];
+    return quantity > 0 ? [{ promo, quantity, product, name }] : [];
   });
 
   const startCustomizeOrAdd = (prod: ProductCatalogItem) => {
@@ -911,21 +912,23 @@ export function TableDetailPanel({
                 </div>
               )}
 
-              {giftNotices.map(({ promo, quantity, product }) => (
+              {giftNotices.map(({ promo, quantity, product, name }) => (
                 <div
                   key={promo.id}
                   className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#F5C26B] bg-[#FFFBEB] px-3 py-2 text-xs"
                 >
                   <p className="min-w-0 font-semibold text-[#8C4300]">
-                    {promo.label}: falta agregar {quantity} × {product.name} de regalo.
+                    {promo.label}: falta agregar {quantity} × {name} de regalo.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => startCustomizeOrAdd(product)}
-                    className="min-h-[36px] shrink-0 rounded-lg bg-[#BD400D] px-2.5 font-semibold text-white hover:bg-[#9F350A]"
-                  >
-                    Agregar regalo
-                  </button>
+                  {product && (
+                    <button
+                      type="button"
+                      onClick={() => startCustomizeOrAdd(product)}
+                      className="min-h-[36px] shrink-0 rounded-lg bg-[#BD400D] px-2.5 font-semibold text-white hover:bg-[#9F350A]"
+                    >
+                      Agregar regalo
+                    </button>
+                  )}
                 </div>
               ))}
 
