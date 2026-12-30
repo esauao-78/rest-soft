@@ -40,6 +40,7 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { prepareImage } from '@/lib/prepare-image';
 import { ComboFields } from './ComboFields';
+import { ComboRealProfit } from './ComboRealProfit';
 import { SubcategoryField } from './SubcategoryField';
 import {
   SaleFields,
@@ -154,6 +155,7 @@ export function ProductEditorView({
   const [invIngredients, setInvIngredients] = useState<InventoryIngredient[]>([]);
   const [invSubRecipes, setInvSubRecipes] = useState<SubRecipe[]>([]);
   const [costingOverview, setCostingOverview] = useState<CostingOverviewResponse | null>(null);
+  const [costingError, setCostingError] = useState<string | null>(null);
   const [selectedScenarioKey, setSelectedScenarioKey] = useState<'bajo' | 'base' | 'alto'>('base');
   const [loadingCosting, setLoadingCosting] = useState(true);
 
@@ -181,6 +183,7 @@ export function ProductEditorView({
         setCostingOverview(costRes.value);
       } else {
         setCostingOverview(null);
+        setCostingError(costRes.reason instanceof Error ? costRes.reason.message : null);
       }
       setLoadingCosting(false);
     });
@@ -1156,6 +1159,21 @@ export function ProductEditorView({
                 priceCents={pesosToCents(basePricePesos)}
                 platformCents={pesosToCents(platformPricePesos)}
               />
+              {costFromCombo && (
+                <ComboRealProfit
+                  budget={costingOverview?.budget ?? null}
+                  loading={loadingCosting}
+                  error={costingError}
+                  scenario={selectedScenarioKey}
+                  onScenario={setSelectedScenarioKey}
+                  productId={product.id}
+                  priceCents={pesosToCents(basePricePesos)}
+                  costCents={comboLines.reduce((sum, line) => {
+                    const part = allProducts.find((p) => p.id === line.productId);
+                    return sum + (part ? (unitCostCents(part, allProducts, recipes) ?? 0) : 0) * line.quantity;
+                  }, 0)}
+                />
+              )}
               <ComboStations lines={comboLines} products={allProducts} prepAreas={prepAreas} />
               <button
                 type="button"

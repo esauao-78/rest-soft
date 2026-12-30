@@ -114,21 +114,21 @@ export function ComboFields({
         <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-xl bg-[#F6F7F9] p-3 text-sm tabular-nums">
           <dt className="text-[#48606A]">Por separado se venden en</dt>
           <dd className="text-right">{formatMxn(separateCents)}</dd>
-          <dt className="font-bold">Costo total del combo</dt>
+          <dt className="font-bold">Costo de ingredientes</dt>
           <dd className="text-right font-bold">{formatMxn(costCents)}</dd>
           {priceCents > 0 ? (
             <>
-              <dt className="font-bold">Utilidad</dt>
+              <dt className="font-bold">Utilidad antes de gastos</dt>
               <dd
                 className={`text-right font-bold ${margin && margin.marginCents < 0 ? 'text-[#9B1C1C]' : 'text-[#0B6640]'}`}
               >
                 {formatMxn(margin?.marginCents ?? 0)}
               </dd>
-              <dt className="font-bold">Margen</dt>
+              <dt className="font-bold">Margen antes de gastos</dt>
               <dd className="text-right font-bold">{percent(margin?.marginPercent)}</dd>
               {platform && (
                 <>
-                  <dt className="text-[#48606A]">En plataformas</dt>
+                  <dt className="text-[#48606A]">En plataformas, antes de comisión</dt>
                   <dd className="text-right text-[#48606A]">
                     {formatMxn(platform.marginCents)} ({percent(platform.marginPercent)})
                   </dd>

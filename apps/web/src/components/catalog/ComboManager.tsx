@@ -92,7 +92,7 @@ export function ComboManager({
           <strong>{formatMxn(priceOf(p))}</strong>
           {margin(p) && (
             <span className="block text-xs text-[#48606A] md:hidden">
-              Utilidad {money(margin(p)?.marginCents)} ({percent(margin(p)?.marginPercent)})
+              Antes de gastos: {money(margin(p)?.marginCents)} ({percent(margin(p)?.marginPercent)})
             </span>
           )}
         </>
@@ -100,7 +100,7 @@ export function ComboManager({
       right: true,
     },
     {
-      label: 'Utilidad',
+      label: 'Utilidad antes de gastos',
       value: (p) => pesos(margin(p)?.marginCents),
       render: (p) => money(margin(p)?.marginCents),
       right: true,
