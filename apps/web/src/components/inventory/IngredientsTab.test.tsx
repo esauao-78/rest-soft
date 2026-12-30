@@ -4,6 +4,7 @@ import type { InventoryIngredient, SubRecipe } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
 import { IngredientsTab } from './IngredientsTab';
 import { SubRecipesTab } from './SubRecipesTab';
+import { IngredientPicker } from './IngredientPicker';
 
 const shrimp = {
   id: 'i1',
@@ -88,6 +89,46 @@ describe('Categorías de ingredientes', () => {
         'b',
         expect.objectContaining({ name: 'Pulpo', category: 'Mariscos' }),
       ),
+    );
+  });
+});
+
+describe('Elegir varios ingredientes', () => {
+  it('agrega los marcados con su cantidad y no repite los que ya están', async () => {
+    const rice = { ...shrimp, id: 'i2', name: 'Arroz' };
+    const salt = { ...shrimp, id: 'i3', name: 'Sal' };
+    const onAdd = vi.fn();
+    render(
+      <IngredientPicker
+        ingredients={[shrimp, rice, salt]}
+        used={[{ kind: 'ingredient', refId: 'i3' }]}
+        onAdd={onAdd}
+        onClose={() => undefined}
+      />,
+    );
+    const box = (name: RegExp) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+    expect(box(/Sal/).disabled).toBe(true);
+    fireEvent.click(box(new RegExp(shrimp.name)));
+    fireEvent.change(screen.getByLabelText(`Cantidad de ${shrimp.name}`), {
+      target: { value: '0,5' },
+    });
+    fireEvent.change(screen.getByLabelText(`Unidad de ${shrimp.name}`), {
+      target: { value: 'kg' },
+    });
+    // Buscar otro no desmarca el anterior
+    const search = screen.getByLabelText('Buscar ingrediente');
+    fireEvent.change(search, { target: { value: 'arroz' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar 2' }));
+    await screen.findByText('Escribe la cantidad de Arroz.');
+    expect(onAdd).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Cantidad de Arroz'), { target: { value: '120' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar 2' }));
+    await waitFor(() =>
+      expect(onAdd).toHaveBeenCalledWith([
+        { kind: 'ingredient', refId: 'i1', quantity: '0.5', unit: 'kg' },
+        { kind: 'ingredient', refId: 'i2', quantity: '120', unit: 'g' },
+      ]),
     );
   });
 });

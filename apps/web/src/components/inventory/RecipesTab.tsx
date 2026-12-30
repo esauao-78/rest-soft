@@ -15,6 +15,7 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { groupByCategory, subRecipeCostCents } from '@/lib/recipes';
 import { Notice } from '@/components/suite/kit';
+import { IngredientPicker, PickSeveralButton } from './IngredientPicker';
 
 interface Props {
   branchId: string;
@@ -55,6 +56,7 @@ export function RecipesTab({
   const [recLineQty, setRecLineQty] = useState('');
   const [recLineUnit, setRecLineUnit] = useState<InventoryInputUnit>('g');
 
+  const [picking, setPicking] = useState(false);
   const [recipeSearch, setRecipeSearch] = useState('');
   const [expandedRecipeIds, setExpandedRecipeIds] = useState<string[]>([]);
   useEffect(() => {
@@ -245,6 +247,21 @@ export function RecipesTab({
           {notice}
         </Notice>
       )}
+      {picking && (
+        <IngredientPicker
+          ingredients={ingredients}
+          subRecipes={subRecipes}
+          used={recLines}
+          onClose={() => setPicking(false)}
+          onAdd={(lines) => {
+            setError(null);
+            setRecLines((prev) => [
+              ...prev,
+              ...lines.map(({ quantity, ...line }) => ({ ...line, quantityInput: quantity })),
+            ]);
+          }}
+        />
+      )}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
           <form
             onSubmit={(e) => void handleSaveRecipe(e)}
@@ -302,8 +319,14 @@ export function RecipesTab({
             </div>
 
             <div className="rounded-lg border border-[#DFE5E8] bg-[#F6F7F9] p-3">
-              <div className="mb-1.5 text-[11px] font-bold text-[#162A32]">
-                Agregar insumos o subrecetas requeridos para 1 porción:
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#162A32]">
+                  Agregar insumos o subrecetas requeridos para 1 porción:
+                </span>
+                <PickSeveralButton
+                  onClick={() => setPicking(true)}
+                  disabled={ingredients.length === 0 && subRecipes.length === 0}
+                />
               </div>
               <div className="grid grid-cols-12 gap-1.5">
                 <select

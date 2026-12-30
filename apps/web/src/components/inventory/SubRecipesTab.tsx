@@ -15,6 +15,7 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { groupByCategory, subRecipeCostCents } from '@/lib/recipes';
 import { Notice } from '@/components/suite/kit';
+import { IngredientPicker, PickSeveralButton } from './IngredientPicker';
 
 /** Lo que se prepara de antemano y se usa como insumo en las recetas */
 export function SubRecipesTab({
@@ -32,6 +33,7 @@ export function SubRecipesTab({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editingSubRecipeId, setEditingSubRecipeId] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const [subRecipeSearch, setSubRecipeSearch] = useState('');
   const [expandedSubRecipeIds, setExpandedSubRecipeIds] = useState<string[]>([]);
   const [subName, setSubName] = useState('');
@@ -189,6 +191,24 @@ export function SubRecipesTab({
           {notice}
         </Notice>
       )}
+      {picking && (
+        <IngredientPicker
+          ingredients={ingredients}
+          used={subLines.map((l) => ({ kind: 'ingredient', refId: l.ingredientId }))}
+          onClose={() => setPicking(false)}
+          onAdd={(lines) => {
+            setError(null);
+            setSubLines((prev) => [
+              ...prev,
+              ...lines.map((l) => ({
+                ingredientId: l.refId,
+                quantityInput: l.quantity,
+                unit: l.unit,
+              })),
+            ]);
+          }}
+        />
+      )}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
             <form
               onSubmit={(e) => void handleSaveSubRecipe(e)}
@@ -267,6 +287,13 @@ export function SubRecipesTab({
                 </label>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#162A32]">Ingredientes que lleva:</span>
+                <PickSeveralButton
+                  onClick={() => setPicking(true)}
+                  disabled={ingredients.length === 0}
+                />
+              </div>
               <div className="grid grid-cols-12 gap-1.5">
                 <select
                   value={subLineIngId}

@@ -33,6 +33,7 @@ import {
   Toolbar,
   type Column,
 } from '@/components/suite/kit';
+import { IngredientPicker, PickSeveralButton } from '@/components/inventory/IngredientPicker';
 
 interface SheetsData {
   branchId: string;
@@ -377,7 +378,7 @@ function SheetEditor({
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'column' | 'leave' | null>(null);
+  const [dialog, setDialog] = useState<'column' | 'leave' | 'pick' | null>(null);
   const [factor, setFactor] = useState('');
 
   /** Todo cambio pasa por aquí para avisar antes de salir sin guardar */
@@ -677,6 +678,10 @@ function SheetEditor({
               <Plus className="h-4 w-4" aria-hidden="true" />
               Ingrediente
             </button>
+            <PickSeveralButton
+              onClick={() => setDialog('pick')}
+              disabled={ingredients.length === 0 && subRecipes.length === 0}
+            />
             {lines.length > 0 && columns.length < 8 && (
               <button type="button" onClick={() => setDialog('column')} className={BUTTON.plain}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
@@ -821,6 +826,26 @@ function SheetEditor({
           </button>
         </div>
       </form>
+      {dialog === 'pick' && (
+        <IngredientPicker
+          ingredients={ingredients}
+          subRecipes={subRecipes}
+          used={resolved.map(({ info }) => info)}
+          onClose={() => setDialog(null)}
+          onAdd={(picked) =>
+            editLines([
+              // Los renglones que se quedaron sin ingrediente ya no hacen falta
+              ...lines.filter((l) => l.source),
+              ...picked.map((l) => ({
+                key: nextKey.current++,
+                source: `${l.kind === 'ingredient' ? 'ing' : 'sub'}:${l.refId}`,
+                quantity: l.quantity,
+                unit: l.unit,
+              })),
+            ])
+          }
+        />
+      )}
       {dialog === 'column' && (
         <FormDialog
           title="Agregar columna"
