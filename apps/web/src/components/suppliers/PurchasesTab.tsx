@@ -115,7 +115,9 @@ export function PurchasesTab({
                         formatMxn(item.lineTotalCents),
                       ] as const,
                   ),
+                  (current.taxCents ?? 0) > 0 && ['IVA', formatMxn(current.taxCents ?? 0)],
                   ['Total', formatMxn(current.totalCents)],
+                  current.cfdiUuid ? ['Folio fiscal', current.cfdiUuid] : null,
                   current.type === 'compra' && ['Por pagar', formatMxn(pendingOf(current))],
                 ]}
               />
@@ -249,6 +251,7 @@ function PurchaseDialog({
   const [lines, setLines] = useState<DraftLine[]>([
     { key: 0, ingredientId: '', quantity: '', unit: 'kg', cost: '' },
   ]);
+  const [tax, setTax] = useState('');
   const byId = new Map(ingredients.map((i) => [i.id, i]));
   const patch = (key: number, change: Partial<DraftLine>) =>
     setLines(lines.map((l) => (l.key === key ? { ...l, ...change } : l)));
@@ -257,6 +260,8 @@ function PurchaseDialog({
     const inMajor = line.unit === 'g' || line.unit === 'ml' ? quantity / 1000 : quantity;
     return Math.round(inMajor * (parseMoney(line.cost) ?? 0));
   };
+  const subtotal = sumBy(lines, lineTotal);
+  const taxCents = tax.trim() ? parseMoney(tax) : 0;
   const sorted = [...ingredients].sort((a, b) => a.name.localeCompare(b.name, 'es'));
 
   return (
@@ -276,6 +281,7 @@ function PurchaseDialog({
             unitCostPerMajorCents: requireMoney(parseMoney(line.cost), `el costo de ${name}`),
           };
         });
+        if (taxCents === null) throw new Error('Escribe el IVA de la factura.');
         const { purchase } = await apiClient.recordPurchase(
           branchId,
           {
@@ -284,6 +290,7 @@ function PurchaseDialog({
             invoiceRef: invoice.trim() || 'S/F',
             ...(type === 'compra' ? { paymentMode: mode } : {}),
             ...(type === 'compra' && mode === 'credito' ? { dueDate } : {}),
+            ...(taxCents > 0 ? { taxCents } : {}),
             items,
           },
           attemptKey.current,
@@ -427,8 +434,32 @@ function PurchaseDialog({
             <Plus className="h-4 w-4" aria-hidden="true" />
             Otro insumo
           </button>
-          <p className="text-base font-bold">Total {formatMxn(sumBy(lines, lineTotal))}</p>
         </div>
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1 basis-48">
+          <Field
+            label="IVA de la factura (opcional)"
+            hint="Si lo escribes, los costos de arriba van sin IVA. Casi todos los alimentos no llevan."
+          >
+            <input
+              inputMode="decimal"
+              value={tax}
+              onChange={(e) => setTax(e.target.value)}
+              placeholder="0.00"
+              className={INPUT}
+            />
+          </Field>
+        </div>
+        <button
+          type="button"
+          disabled={subtotal === 0}
+          onClick={() => setTax((Math.round(subtotal * 0.16) / 100).toFixed(2))}
+          className={BUTTON.plain}
+        >
+          Calcular 16 %
+        </button>
+        <p className="ml-auto text-base font-bold">Total {formatMxn(subtotal + (taxCents ?? 0))}</p>
       </div>
       {type === 'compra' && (
         <>

@@ -5,15 +5,27 @@ import {
   Injectable,
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
-import type {
-  AccountingExportTarget,
-  BudgetLineRecord,
-  ExternalFirmGrant,
-  SessionContext,
+import {
+  addDays,
+  addMonths,
+  type AccountingExportTarget,
+  type BudgetLineRecord,
+  type ExternalFirmGrant,
+  type SessionContext,
 } from '@mesa-norte/contracts';
+import { TreasuryService } from '../finance/treasury.service';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { AccountingService } from './accounting.service';
 import { FixedAssetsService } from './fixed-assets.service';
+
+const XML_ENTITIES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+};
+const xml = (value: string) => value.replace(/[&<>"']/g, (char) => XML_ENTITIES[char]!);
 
 @Injectable()
 export class AccountingSuiteV3Service {
@@ -21,6 +33,7 @@ export class AccountingSuiteV3Service {
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
     @Inject(AccountingService) private readonly accounting: AccountingService,
     @Inject(FixedAssetsService) private readonly assets: FixedAssetsService,
+    @Inject(TreasuryService) private readonly treasury: TreasuryService,
   ) {}
 
   private assertAccess(session: SessionContext): void {
@@ -54,7 +67,7 @@ export class AccountingSuiteV3Service {
       organizationId: session.organization.id,
       entityRfc: ov.entityRfc,
       assets: this.assets.listAssets(session),
-      budgets,
+      budgets: budgets.map((b) => this.withActual(session, b)),
       firmGrants,
       annex24Ready: ov.accounts.length > 0,
     };
@@ -65,56 +78,97 @@ export class AccountingSuiteV3Service {
     session: SessionContext,
     kind: 'catalogo' | 'balanza' | 'polizas',
     entityId?: string,
-    periodLabel = '2026-12',
+    periodLabel = this.treasury.today(session.organization.id).slice(0, 7),
   ): { fileName: string; xml: string } {
     this.assertAccess(session);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodLabel)) {
+      throw new BadRequestException('Elige el mes que vas a exportar.');
+    }
     const [year, month] = periodLabel.split('-');
+    const dates = { dateFrom: `${periodLabel}-01`, dateTo: addDays(`${addMonths(periodLabel, 1)}-01`, -1) };
     const ov = this.accounting.getOverview(session, entityId);
     const rfc = ov.entityRfc || 'XAXX010101000';
+    const money = (cents: number) => (cents / 100).toFixed(2);
+    const document = (prefix: string, root: string, schema: string, extra: string, body: string) => {
+      const space = `http://www.sat.gob.mx/esquemas/ContabilidadE/1_3/${schema}`;
+      return [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        `<${prefix}:${root} xmlns:${prefix}="${space}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="${space} ${space}/${schema}_1_3.xsd" Version="1.3" RFC="${xml(rfc)}" Mes="${month}" Anio="${year}"${extra}>`,
+        body,
+        `</${prefix}:${root}>`,
+      ].join('\n');
+    };
 
     if (kind === 'catalogo') {
       const nodes = ov.accounts
         .map(
           (a) =>
-            `  <catalogocuentas:Ctas CodAgrup="${a.satGroupCode}" NumCta="${a.code}" Desc="${a.name.replace(/"/g, '')}" Nivel="${a.level}" Natur="${a.nature === 'deudora' ? 'D' : 'A'}"/>`,
+            `  <catalogocuentas:Ctas CodAgrup="${xml(a.satGroupCode)}" NumCta="${xml(a.code)}" Desc="${xml(a.name)}"${a.parentCode ? ` SubCtaDe="${xml(a.parentCode)}"` : ''} Nivel="${a.level}" Natur="${a.nature === 'deudora' ? 'D' : 'A'}"/>`,
         )
         .join('\n');
       return {
         fileName: `${rfc}${year}${month}CT.xml`,
-        xml: `<?xml version="1.0" encoding="UTF-8"?>\n<catalogocuentas:Catalogo Version="1.3" RFC="${rfc}" Mes="${month}" Anio="${year}">\n${nodes}\n</catalogocuentas:Catalogo>`,
+        xml: document('catalogocuentas', 'Catalogo', 'CatalogoCuentas', '', nodes),
       };
     }
 
     if (kind === 'balanza') {
-      const tb = this.accounting.getTrialBalance(session, { entityId });
-      const nodes = tb.rows
-        .filter((r) => r.isPostable)
-        .map(
+      const nodes = this.accounting
+        .getTrialBalance(session, { entityId, ...dates })
+        .rows.map(
           (r) =>
-            `  <BCE:Ctas NumCta="${r.accountCode}" SaldoIni="${(r.openingNetCents / 100).toFixed(2)}" Debe="${(r.periodDebitCents / 100).toFixed(2)}" Haber="${(r.periodCreditCents / 100).toFixed(2)}" SaldoFin="${(r.endingNetCents / 100).toFixed(2)}"/>`,
+            `  <BCE:Ctas NumCta="${xml(r.accountCode)}" SaldoIni="${money(r.openingNetCents)}" Debe="${money(r.periodDebitCents)}" Haber="${money(r.periodCreditCents)}" SaldoFin="${money(r.endingNetCents)}"/>`,
         )
         .join('\n');
       return {
         fileName: `${rfc}${year}${month}BN.xml`,
-        xml: `<?xml version="1.0" encoding="UTF-8"?>\n<BCE:Balanza Version="1.3" RFC="${rfc}" Mes="${month}" Anio="${year}" TipoEnvio="N">\n${nodes}\n</BCE:Balanza>`,
+        xml: document('BCE', 'Balanza', 'BalanzaComprobacion', ' TipoEnvio="N"', nodes),
       };
     }
 
-    const journals = this.accounting.getJournalsOverview(session, entityId);
-    const nodes = journals.entries
-      .filter(
+    const nodes = this.accounting
+      .getJournalsOverview(session, entityId)
+      .entries.filter(
         (e) =>
           (e.status === 'contabilizado' || e.status === 'revertido') &&
-          e.entryDate.startsWith(`${year}-${month}`),
+          e.entryDate.startsWith(periodLabel),
       )
-      .map(
-        (e) => `  <PLZ:Poliza NumUnIdenPol="${e.folio}" Fecha="${e.entryDate}" Concepto="${e.concept.replace(/["<>]/g, '').replace(/&/g, '&amp;')}"/>`,
+      .map((e) =>
+        [
+          `  <PLZ:Poliza NumUnIdenPol="${xml(e.folio)}" Fecha="${e.entryDate}" Concepto="${xml(e.concept.slice(0, 300))}">`,
+          ...e.lines.map((l) => {
+            const uuid = l.cfdiUuid ?? e.cfdiUuid;
+            const open = `    <PLZ:Transaccion NumCta="${xml(l.accountCode)}" DesCta="${xml(l.accountName.slice(0, 100))}" Concepto="${xml(l.description.slice(0, 200))}" Debe="${money(l.debitCents)}" Haber="${money(l.creditCents)}"`;
+            return uuid && l.thirdPartyRfc
+              ? `${open}><PLZ:CompNal UUID_CFDI="${xml(uuid)}" RFC="${xml(l.thirdPartyRfc)}" MontoTotal="${money(e.totalDebitCents)}"/></PLZ:Transaccion>`
+              : `${open}/>`;
+          }),
+          '  </PLZ:Poliza>',
+        ].join('\n'),
       )
       .join('\n');
     return {
       fileName: `${rfc}${year}${month}PL.xml`,
-      xml: `<?xml version="1.0" encoding="UTF-8"?>\n<PLZ:Polizas Version="1.3" RFC="${rfc}" Mes="${month}" Anio="${year}" TipoSolicitud="AF">\n${nodes}\n</PLZ:Polizas>`,
+      xml: document('PLZ', 'Polizas', 'PolizasPeriodo', ' TipoSolicitud="AF"', nodes),
     };
+  }
+
+  /** Lo gastado sale de las pólizas; un centro de costos solo cuenta su sucursal */
+  private withActual(session: SessionContext, budget: BudgetLineRecord): BudgetLineRecord {
+    if (!/^\d{4}-\d{2}$/.test(budget.periodLabel)) return budget;
+    const center = (
+      this.store.getRawDatabase().accountingCostCentersByOrg?.[session.organization.id] ?? []
+    ).find((c) => c.code === budget.costCenterCode);
+    const ledger = this.accounting.getBooksOverview(session, {
+      accountCode: budget.accountCode,
+      dateFrom: `${budget.periodLabel}-01`,
+      dateTo: `${budget.periodLabel}-31`,
+      ...(center ? { branchId: center.branchId } : {}),
+    }).generalLedger[0];
+    if (!ledger) return budget;
+    const net = ledger.periodDebitCents - ledger.periodCreditCents;
+    const actualCents = ledger.nature === 'deudora' ? net : -net + 0;
+    return { ...budget, actualCents, varianceCents: budget.budgetedCents - actualCents };
   }
 
   // Fase 45 · Presupuestos y centros de costos
@@ -137,9 +191,15 @@ export class AccountingSuiteV3Service {
       varianceCents: budgetedCents - actualCents,
       createdAt: new Date().toISOString(),
     };
-    budgets.unshift(budget);
+    const others = budgets.filter(
+      (b) =>
+        b.costCenterCode !== budget.costCenterCode ||
+        b.periodLabel !== budget.periodLabel ||
+        b.accountCode !== budget.accountCode,
+    );
+    budgets.splice(0, budgets.length, budget, ...others);
     this.store.persistAndAudit();
-    return { budget };
+    return { budget: this.withActual(session, budget) };
   }
 
   // Fase 47 · Portal de despachos (solo lectura por empresa/RFC)

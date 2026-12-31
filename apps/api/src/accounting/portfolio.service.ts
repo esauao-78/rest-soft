@@ -14,6 +14,9 @@ import type {
   PortfolioUnappliedPayment,
   SessionContext,
 } from '@mesa-norte/contracts';
+import { expenseDateOf } from '../finance/operation-entries';
+import { TreasuryService } from '../finance/treasury.service';
+import { localDate } from '../finance/bank-ledger';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface CreatePortfolioDocumentInput {
@@ -62,6 +65,7 @@ function addAging(buckets: PortfolioAgingBuckets, doc: PortfolioAccountDocument,
 export class PortfolioService {
   constructor(
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
+    @Inject(TreasuryService) private readonly treasury: TreasuryService,
   ) {}
 
   private assertAccess(session: SessionContext): void {
@@ -88,14 +92,101 @@ export class PortfolioService {
     };
   }
 
+  /** Lo que de verdad se debe y nos deben: ventas a cuenta, compras a crédito y gastos sin pagar */
+  private operationDocuments(session: SessionContext, today: string): PortfolioAccountDocument[] {
+    const db = this.store.getRawDatabase();
+    const orgId = session.organization.id;
+    const suppliers = db.suppliersByOrg[orgId] ?? [];
+    const document = (
+      data: Pick<
+        PortfolioAccountDocument,
+        'id' | 'direction' | 'counterpartyName' | 'reference' | 'issueDate' | 'dueDate' | 'originalAmountCents' | 'source'
+      > &
+        Partial<PortfolioAccountDocument>,
+    ): PortfolioAccountDocument => {
+      const paid = data.paidAmountCents ?? 0;
+      return {
+        organizationId: orgId,
+        counterpartyRfc:
+          suppliers.find((s) => s.name.toLowerCase() === data.counterpartyName.toLowerCase())?.rfc ?? '',
+        creditNotesCents: 0,
+        creditLimitCents: null,
+        fiscalUuid: null,
+        createdBy: 'Restia (automático)',
+        createdAt: `${data.issueDate}T12:00:00.000Z`,
+        ...data,
+        paidAmountCents: paid,
+        balanceCents: data.originalAmountCents - paid,
+        status: data.dueDate < today ? 'vencida' : paid > 0 ? 'parcial' : 'abierta',
+      };
+    };
+    const documents = this.treasury
+      .receivables(
+        orgId,
+        session.allowedBranches.map((b) => b.id),
+      )
+      .rows.filter((r) => r.channel === 'cliente' && r.status === 'por_cobrar')
+      .map((r) => {
+        const [name = '', ...rest] = r.reference.split(' · ');
+        return document({
+          id: r.id,
+          direction: 'cxc',
+          source: 'cliente',
+          counterpartyName: name,
+          reference: rest.join(' · '),
+          issueDate: r.date,
+          dueDate: r.dueDate,
+          originalAmountCents: r.grossCents,
+        });
+      });
+    for (const branch of session.allowedBranches) {
+      const purchases = new Map((db.purchasesByBranch[branch.id] ?? []).map((p) => [p.id, p]));
+      for (const r of db.arApByBranch[branch.id] ?? []) {
+        if (r.kind !== 'por_pagar' || r.amountCents <= r.settledCents) continue;
+        documents.push(
+          document({
+            id: r.id,
+            direction: 'cxp',
+            source: r.purchaseId ? 'compra' : 'por_pagar',
+            counterpartyName: r.counterparty,
+            reference: purchases.get(r.purchaseId ?? '')?.invoiceRef ?? r.description,
+            issueDate: localDate(r.createdAt, branch.timezone),
+            dueDate: r.dueDate,
+            originalAmountCents: r.amountCents,
+            paidAmountCents: r.settledCents,
+            fiscalUuid: purchases.get(r.purchaseId ?? '')?.cfdiUuid ?? null,
+          }),
+        );
+      }
+      for (const e of db.expensesByBranch[branch.id] ?? []) {
+        if (e.status === 'pagado') continue;
+        documents.push(
+          document({
+            id: e.id,
+            direction: 'cxp',
+            source: 'gasto',
+            counterpartyName: e.supplierName || e.description,
+            reference: e.description,
+            issueDate: expenseDateOf(e, branch.timezone),
+            dueDate: e.dueDate,
+            originalAmountCents: e.amountCents,
+            fiscalUuid: e.cfdiUuid ?? null,
+          }),
+        );
+      }
+    }
+    return documents.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  }
+
   getOverview(
     session: SessionContext,
     requestId = 'req-port-ov',
   ): PortfolioOverviewResponse {
     this.assertAccess(session);
     const orgId = session.organization.id;
-    const { documents, unapplied } = this.ensureCollections(orgId);
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const { documents: captured, unapplied } = this.ensureCollections(orgId);
+    const todayIso = this.treasury.today(orgId);
+    const documents = [...this.operationDocuments(session, todayIso), ...captured];
     const agingCxc = emptyBuckets();
     const agingCxp = emptyBuckets();
 

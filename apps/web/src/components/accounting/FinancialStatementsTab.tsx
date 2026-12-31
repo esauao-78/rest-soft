@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatMxn, type FinancialStatementsResponse } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { todayIso } from '@/lib/suite';
 import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
 
 interface Props {
@@ -13,8 +14,8 @@ interface Props {
 
 export function FinancialStatementsTab({ entityId, onNotice, onError }: Props) {
   const [data, setData] = useState<FinancialStatementsResponse | null>(null);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateFrom, setDateFrom] = useState(() => `${todayIso().slice(0, 4)}-01-01`);
+  const [dateTo, setDateTo] = useState(() => todayIso());
   const [markReviewed, setMarkReviewed] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -190,7 +191,7 @@ export function FinancialStatementsTab({ entityId, onNotice, onError }: Props) {
             </div>
             <div className="flex justify-between">
               <span>Costo de ventas</span>
-              <span className="font-mono">-{formatMxn(is.totalCostsCents)}</span>
+              <span className="font-mono">{formatMxn(-is.totalCostsCents || 0)}</span>
             </div>
             <div className="flex justify-between border-t border-[#DFE5E8] pt-1 font-semibold">
               <span>Utilidad bruta</span>
@@ -198,7 +199,7 @@ export function FinancialStatementsTab({ entityId, onNotice, onError }: Props) {
             </div>
             <div className="flex justify-between">
               <span>Gastos de operación</span>
-              <span className="font-mono">-{formatMxn(is.totalExpensesCents)}</span>
+              <span className="font-mono">{formatMxn(-is.totalExpensesCents || 0)}</span>
             </div>
             <div className="flex justify-between border-t-2 border-[#103D40] pt-1 font-bold text-[#103D40]">
               <span>Resultado neto</span>

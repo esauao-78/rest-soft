@@ -110,6 +110,8 @@ export interface RecordPurchaseInput {
   paymentMode?: 'contado' | 'credito';
   dueDate?: string;
   paidCents?: number;
+  /** IVA de la factura; se suma a los renglones, que van sin IVA */
+  taxCents?: number;
   items: Array<{
     ingredientId: string;
     quantityInput: number;
@@ -1103,6 +1105,10 @@ export class InventoryService {
           throw new BadRequestException('Agrega al menos un ingrediente a la compra.');
         }
 
+        const taxCents = Number(input.taxCents ?? 0);
+        if (!Number.isSafeInteger(taxCents) || taxCents < 0) {
+          throw new BadRequestException('Revisa el IVA de la factura.');
+        }
         const ingredients = db.ingredientsByBranch[branchId] ?? [];
         const lines: PurchaseLineItem[] = [];
         let totalCents = 0;
@@ -1174,6 +1180,7 @@ export class InventoryService {
           });
         }
 
+        totalCents += taxCents;
         const paidCents =
           input.type === 'compra' && input.paymentMode === 'contado'
             ? totalCents
@@ -1204,6 +1211,7 @@ export class InventoryService {
           invoiceRef: input.invoiceRef.trim() || 'S/F',
           items: lines,
           totalCents,
+          ...(taxCents > 0 ? { taxCents } : {}),
           paidCents,
           createdBy: actor.fullName,
           createdAt: nowIso,
@@ -1816,6 +1824,7 @@ export class InventoryService {
             type: 'merma_cancelacion',
             deltaOnHandBase: 0,
             deltaReservedBase: 0,
+            wastedBaseQty: reqQty,
             unitCostPerMajorCents: ing.avgCostPerMajorUnitCents,
             reference: input.orderFolio,
             reason:

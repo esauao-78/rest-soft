@@ -743,13 +743,13 @@ export function HrOperationsTabs({
                               per.id,
                             );
                             onNotice(
-                              `Conciliado con Finanzas una sola vez. SUA: ${r.suaSummaryText}`,
+                              `Nómina en Gastos: el pago a empleados y los impuestos quedaron pendientes de pagar. SUA: ${r.suaSummaryText}`,
                             );
                             await refresh();
                           }}
                           className="rounded-lg bg-[#0B6640] px-2.5 py-1 text-[11px] font-bold text-white"
                         >
-                          Conciliar Finanzas + SUA
+                          Pasar a Gastos y contabilidad
                         </button>
                       )}
                   </div>

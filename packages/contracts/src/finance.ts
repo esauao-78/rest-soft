@@ -52,6 +52,10 @@ export interface ExpenseRecord {
   taxCents?: number;
   paidOn?: string | null;
   paymentMethod?: PaymentMethod | null;
+  /** Folio fiscal de la factura del proveedor */
+  cfdiUuid?: string | null;
+  /** Parte de la nómina: se debe a los empleados, al SAT e IMSS, o ya se había entregado */
+  payrollPart?: 'neto' | 'impuestos' | 'anticipos';
   /** Pagado con efectivo de este turno de caja */
   cashSessionId?: string | null;
 }

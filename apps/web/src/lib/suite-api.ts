@@ -1,5 +1,6 @@
 import type {
   AccountReconciliation,
+  AccountingInvoicesResponse,
   AccountingSyncResult,
   AutomationsState,
   BankAccountRecord,
@@ -35,6 +36,7 @@ import type {
   FormResponse,
   FormsState,
   FormSubmitted,
+  InvoiceMatch,
   MonthlyStatement,
   OtherTransactionCategory,
   OtherTransactionRecord,
@@ -301,6 +303,25 @@ export const suiteApi = {
     ),
   deleteReconciliation: (branchId: string, reconciliationId: string) =>
     send('DELETE', branchId, `/finance/reconciliations/${id(reconciliationId)}`),
+  accountingInvoices: (month: string) =>
+    apiFetch<AccountingInvoicesResponse>(`/accounting/invoices?month=${month}`),
+  linkInvoice: (recordId: string, target: Pick<InvoiceMatch, 'kind' | 'id'>) =>
+    apiFetch(`/accounting/invoices/${id(recordId)}/link`, {
+      method: 'POST',
+      body: JSON.stringify({ kind: target.kind, id: target.id }),
+    }),
+  unlinkInvoice: (recordId: string) =>
+    apiFetch(`/accounting/invoices/${id(recordId)}/unlink`, { method: 'POST' }),
+  createInvoiceExpense: (recordId: string, categoryId: string) =>
+    apiFetch(`/accounting/invoices/${id(recordId)}/expense`, {
+      method: 'POST',
+      body: JSON.stringify({ categoryId }),
+    }),
+  depreciateAll: (periodLabel: string) =>
+    apiFetch<{ months: number; assets: number }>('/accounting/assets/depreciate-all', {
+      method: 'POST',
+      body: JSON.stringify({ periodLabel }),
+    }),
   syncAccounting: (branchId: string) =>
     send<AccountingSyncResult>('POST', branchId, '/finance/accounting-sync'),
 

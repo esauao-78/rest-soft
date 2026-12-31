@@ -3066,7 +3066,7 @@ describe('Fase 02 · API /api/v1 Aislamiento multiempresa, roles y revocación',
       .get('/api/v1/branches/branch-brisa-centro/finance/overview')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
-    expect(finFinal.body.expenses.length).toBe(expCountBeforeTips + 1);
+    expect(finFinal.body.expenses.length).toBe(expCountBeforeTips + 3);
   });
 
   it('Fase 22 · Portal del empleado: step-up independiente, bloqueo en tablet compartida, aislamiento de recibos, logout y baja con entrega documental', async () => {

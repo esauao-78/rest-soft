@@ -37,6 +37,8 @@ export interface TaxWorkpaperRecord {
   creditOperationTotalCents: number;
   creditPartialPaidCents: number;
   creditDifferenceCents: number;
+  /** true = los importes salieron de las pólizas del mes */
+  fromLedger?: boolean;
   ruleSource: string;
   blockedReason: string | null;
   approvedBy: string | null;

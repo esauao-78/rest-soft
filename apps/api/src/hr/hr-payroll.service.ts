@@ -8,9 +8,11 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import {
+  addMonths,
   calculateMexicanPayrollReceipt,
   createDefaultMxFiscalParameters,
   distributeTipPoolDeterministic,
+  type ExpenseRecord,
   type HrLoanAdvanceRecord,
   type HrMxFiscalParameters,
   type HrPayrollCfdiRecord,
@@ -683,26 +685,57 @@ export class HrPayrollService {
 
     const now = new Date().toISOString();
     const expenseId = `exp-nom-${period.id}`;
-    db.expensesByBranch[branchId] = [
+    const label = `${period.startDate} a ${period.endDate}`;
+    const obligationsCents = period.totalWithholdingsCents + period.totalEmployerBurdenCents;
+    const advancesCents = period.totalPayrollCostCents - period.totalNetPayCents - obligationsCents;
+    const parts = [
       {
         id: expenseId,
-        organizationId: orgId,
-        branchId,
-        category: 'nomina',
-        description: `Póliza Nómina ${period.startDate} a ${period.endDate} (Neto + Retenciones + Cargas Patronales)`,
-        amountCents: period.totalPayrollCostCents,
+        payrollPart: 'neto',
+        categoryId: 'expcat-sueldos',
+        description: `Nómina ${label} · pago a empleados`,
+        amountCents: period.totalNetPayCents,
         dueDate: period.endDate,
-        status: 'pagado',
-        isRecurring: false,
-        recurrencePeriod: null,
-        isOperating: true,
-        privateReceiptRef: `poliza:${period.id}`,
-        bankAccountId: null,
-        createdBy: session.user.fullName,
-        createdAt: now,
       },
-      ...(db.expensesByBranch[branchId] ?? []),
-    ];
+      {
+        id: `${expenseId}-imp`,
+        payrollPart: 'impuestos',
+        categoryId: 'expcat-imss',
+        description: `Nómina ${label} · ISR, IMSS, Infonavit e impuesto estatal`,
+        amountCents: obligationsCents,
+        // Se enteran a más tardar el 17 del mes siguiente
+        dueDate: `${addMonths(period.endDate.slice(0, 7), 1)}-17`,
+      },
+      {
+        // Ya se entregaron antes: no se vuelven a pagar
+        id: `${expenseId}-ant`,
+        payrollPart: 'anticipos',
+        categoryId: 'expcat-sueldos',
+        description: `Nómina ${label} · anticipos descontados`,
+        amountCents: advancesCents,
+        dueDate: period.endDate,
+      },
+    ] as const;
+    const created = parts
+      .filter((part) => part.amountCents > 0)
+      .map(
+        (part): ExpenseRecord => ({
+          ...part,
+          organizationId: orgId,
+          branchId,
+          category: 'nomina',
+          expenseDate: period.endDate,
+          status: part.payrollPart === 'anticipos' ? 'pagado' : 'pendiente',
+          isRecurring: false,
+          recurrencePeriod: null,
+          isOperating: true,
+          privateReceiptRef: `poliza:${period.id}`,
+          bankAccountId: null,
+          createdBy: session.user.fullName,
+          createdAt: now,
+        }),
+      );
+    db.expensesByBranch[branchId] = [...created, ...(db.expensesByBranch[branchId] ?? [])];
 
     period.reconciledToFinance = true;
     period.financeExpenseId = expenseId;

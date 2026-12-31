@@ -27,6 +27,8 @@ export interface FixedAssetRecord {
   fiscalAnnualRateDecimal: number; // ej. 0.10 o 0.25
   accumulatedAccountingDepCents: number;
   accumulatedFiscalDedCents: number;
+  /** Cómo entra a la contabilidad; sin valor = la compra ya está en Otras transacciones */
+  acquisition?: 'ya_registrada' | 'ya_lo_tenia';
   status: FixedAssetStatus;
   disposedAt: string | null;
   depreciationHistory: FixedAssetDepreciationRun[];

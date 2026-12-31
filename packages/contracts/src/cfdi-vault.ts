@@ -34,6 +34,8 @@ export interface CfdiVaultRecord {
   satStatus: 'vigente' | 'cancelado' | 'desconocido';
   classification: CfdiVaultClassification;
   linkedPurchaseRef: string | null;
+  /** Compra o gasto que ampara esta factura */
+  linkedTo?: { kind: 'compra' | 'gasto'; id: string } | null;
   linkedExpensePreventedDuplicate: boolean;
   linkedInventoryPreventedDuplicate: boolean;
   linkedIvaPreventedDuplicate: boolean;

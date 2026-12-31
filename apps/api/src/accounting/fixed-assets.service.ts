@@ -6,11 +6,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
-import type {
-  FixedAssetOwnership,
-  FixedAssetRecord,
-  SessionContext,
+import {
+  addMonths,
+  isIsoDate,
+  type FixedAssetOwnership,
+  type FixedAssetRecord,
+  type SessionContext,
 } from '@mesa-norte/contracts';
+import { localDate } from '../finance/bank-ledger';
 import { TenantStoreService } from '../store/tenant-store.service';
 
 export interface CreateFixedAssetInput {
@@ -23,7 +26,10 @@ export interface CreateFixedAssetInput {
   residualValueCents?: number;
   usefulLifeMonths: number;
   fiscalAnnualRateDecimal?: number;
+  acquisition?: 'ya_registrada' | 'ya_lo_tenia';
 }
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 @Injectable()
 export class FixedAssetsService {
@@ -59,6 +65,12 @@ export class FixedAssetsService {
   ): { asset: FixedAssetRecord } {
     this.assertAccess(session);
     const assets = this.ensureAssets(session.organization.id);
+    if (!(input.code ?? '').trim() || !(input.name ?? '').trim()) {
+      throw new BadRequestException('Escribe la clave y el nombre del equipo.');
+    }
+    if (!isIsoDate(input.inServiceDate)) {
+      throw new BadRequestException('Elige desde cuándo se usa el equipo.');
+    }
     // Regla Fase 40: un equipo arrendado nunca se capitaliza automáticamente
     const isLeased = input.ownership === 'arrendado';
     const costCents = isLeased ? 0 : Math.max(0, Math.round(Number(input.costCents || 0)));
@@ -77,6 +89,7 @@ export class FixedAssetsService {
       residualValueCents: isLeased ? 0 : Math.max(0, Math.round(Number(input.residualValueCents || 0))),
       usefulLifeMonths,
       fiscalAnnualRateDecimal: Number(input.fiscalAnnualRateDecimal ?? 0.1),
+      acquisition: input.acquisition === 'ya_lo_tenia' ? 'ya_lo_tenia' : 'ya_registrada',
       accumulatedAccountingDepCents: 0,
       accumulatedFiscalDedCents: 0,
       status: 'activo',
@@ -118,12 +131,22 @@ export class FixedAssetsService {
     if (!asset.capitalized) {
       return { asset, skipped: true, reason: 'Activo arrendado / no capitalizado: no se deprecia.' };
     }
+    if (!MONTH.test(periodLabel ?? '')) throw new BadRequestException('Elige el mes a depreciar.');
+    if (periodLabel > this.currentMonth(session)) {
+      throw new BadRequestException('Ese mes todavía no llega.');
+    }
+    if (periodLabel < asset.inServiceDate.slice(0, 7)) {
+      return { asset, skipped: true, reason: 'En ese mes el equipo todavía no se usaba.' };
+    }
     if (asset.depreciationHistory.some((h) => h.periodLabel === periodLabel)) {
       return { asset, skipped: true, reason: `El periodo ${periodLabel} ya fue depreciado (idempotente).` };
     }
 
     const depreciableBase = Math.max(0, asset.costCents - asset.residualValueCents);
     const remaining = Math.max(0, depreciableBase - asset.accumulatedAccountingDepCents);
+    if (remaining === 0) {
+      return { asset, skipped: true, reason: 'El equipo ya está totalmente depreciado.' };
+    }
     const monthlyAccounting = Math.min(
       remaining,
       Math.round(depreciableBase / asset.usefulLifeMonths),
@@ -151,6 +174,34 @@ export class FixedAssetsService {
     });
 
     return { asset, skipped: false };
+  }
+
+  private currentMonth(session: SessionContext): string {
+    const branch = this.store
+      .getRawDatabase()
+      .branches.find((b) => b.organizationId === session.organization.id);
+    return localDate(new Date().toISOString(), branch?.timezone ?? 'America/Mazatlan').slice(0, 7);
+  }
+
+  /** Pone al corriente todo el equipo propio hasta el mes elegido */
+  depreciateAll(session: SessionContext, periodLabel: string): { months: number; assets: number } {
+    this.assertAccess(session);
+    if (!MONTH.test(periodLabel ?? '')) throw new BadRequestException('Elige el mes a depreciar.');
+    if (periodLabel > this.currentMonth(session)) {
+      throw new BadRequestException('Ese mes todavía no llega.');
+    }
+    let months = 0;
+    let assets = 0;
+    for (const asset of this.ensureAssets(session.organization.id)) {
+      if (asset.status !== 'activo' || !asset.capitalized) continue;
+      const before = months;
+      for (let month = asset.inServiceDate.slice(0, 7); month <= periodLabel; month = addMonths(month, 1)) {
+        if (asset.accumulatedAccountingDepCents >= asset.costCents - asset.residualValueCents) break;
+        if (!this.runMonthlyDepreciation(session, asset.id, month).skipped) months += 1;
+      }
+      if (months > before) assets += 1;
+    }
+    return { months, assets };
   }
 
   disposeAsset(

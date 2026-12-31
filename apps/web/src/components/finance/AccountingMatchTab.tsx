@@ -45,11 +45,14 @@ export function AccountingMatchTab({
   loading,
   error,
   onSync,
+  inAccounting = false,
 }: {
   result: AccountingSyncResult | null;
   loading: boolean;
   error: string | null;
   onSync: () => void;
+  /** Ya se está en Contabilidad: no hace falta el enlace */
+  inAccounting?: boolean;
 }) {
   if (error) return <Notice kind="error">{error}</Notice>;
   if (result && !result.available) {
@@ -74,9 +77,11 @@ export function AccountingMatchTab({
           <RefreshCw className="h-4 w-4" aria-hidden="true" />
           {loading ? 'Revisando…' : 'Revisar ahora'}
         </button>
-        <Link href="/administracion/contabilidad" className={BUTTON.plain}>
-          Abrir Contabilidad
-        </Link>
+        {!inAccounting && (
+          <Link href="/administracion/contabilidad" className={BUTTON.plain}>
+            Abrir Contabilidad
+          </Link>
+        )}
       </div>
       {result && (
         <Notice kind={result.matched ? 'ok' : 'warn'}>

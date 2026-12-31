@@ -1511,6 +1511,8 @@ export const apiClient = {
       paymentMode?: 'contado' | 'credito';
       dueDate?: string;
       paidCents?: number;
+      /** IVA de la factura; se suma a los renglones */
+      taxCents?: number;
       items: Array<{
         ingredientId: string;
         quantityInput: number;
@@ -4327,6 +4329,7 @@ export const apiClient = {
     costCents: number;
     residualValueCents?: number;
     usefulLifeMonths: number;
+    acquisition?: FixedAssetRecord['acquisition'];
   }) {
     return apiFetch<{ requestId: string; asset: FixedAssetRecord }>(
       '/accounting/assets',
@@ -4348,9 +4351,8 @@ export const apiClient = {
     );
   },
 
-  exportAnnex24Xml(kind: 'catalogo' | 'balanza' | 'polizas', entityId?: string, periodLabel = '2026-12') {
-    const sp = new URLSearchParams({ kind, periodLabel });
-    if (entityId) sp.set('entityId', entityId);
+  exportAnnex24Xml(kind: 'catalogo' | 'balanza' | 'polizas', entityId: string, periodLabel: string) {
+    const sp = new URLSearchParams({ kind, periodLabel, entityId });
     return apiFetch<{ requestId: string; fileName: string; xml: string }>(
       `/accounting/annex24/xml?${sp.toString()}`,
     );

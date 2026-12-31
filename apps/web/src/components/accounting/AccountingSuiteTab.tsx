@@ -3,7 +3,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatMxn, type AccountingSuiteOverviewResponse } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { parseMoney, todayIso } from '@/lib/suite';
+import { suiteApi } from '@/lib/suite-api';
 import { formatDateMx } from '@/components/common/DateInputMx';
+import { BUTTON, Badge, DateField, Field, FilterSelect, INPUT } from '@/components/suite/kit';
+import { currentMonth, recentMonths } from './months';
+
+const SAT_FILES = [
+  ['catalogo', 'Catálogo'],
+  ['balanza', 'Balanza'],
+  ['polizas', 'Pólizas'],
+] as const;
 
 interface Props {
   entityId: string;
@@ -17,8 +27,13 @@ export function AccountingSuiteTab({ entityId, onNotice, onError }: Props) {
 
   const [assetCode, setAssetCode] = useState('');
   const [assetName, setAssetName] = useState('');
-  const [assetCostMxn, setAssetCostMxn] = useState('');
-  const [assetMonths, setAssetMonths] = useState('60');
+  const [assetCost, setAssetCost] = useState('');
+  const [assetMonths, setAssetMonths] = useState('120');
+  const [assetDate, setAssetDate] = useState(() => todayIso());
+  const [acquisition, setAcquisition] = useState<'ya_lo_tenia' | 'ya_registrada'>('ya_lo_tenia');
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [month, setMonth] = useState(currentMonth);
+  const [satMonth, setSatMonth] = useState(currentMonth);
   const [aiQuestion, setAiQuestion] = useState('¿Cuál es mi efectivo y resultado actual?');
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);
 
@@ -35,6 +50,18 @@ export function AccountingSuiteTab({ entityId, onNotice, onError }: Props) {
     void refresh();
   }, [refresh]);
 
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await work();
+      await refresh();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'No se pudo completar.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!data) return null;
 
   const downloadText = (fileName: string, content: string, mime = 'text/plain;charset=utf-8') => {
@@ -49,109 +76,173 @@ export function AccountingSuiteTab({ entityId, onNotice, onError }: Props) {
 
   return (
     <div className="space-y-4 text-xs">
-      {/* Fase 40 · Activos fijos y depreciaciones */}
       <form
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
-          setBusy(true);
-          try {
+          void run(async () => {
+            const costCents = parseMoney(assetCost);
+            if (!costCents) throw new Error('Escribe lo que costó el equipo.');
             await apiClient.createFixedAsset({
               code: assetCode,
               name: assetName,
               ownership: 'propio',
-              inServiceDate: '2026-01-01',
-              costCents: Math.round((Number.parseFloat(assetCostMxn) || 0) * 100),
-              usefulLifeMonths: Number.parseInt(assetMonths, 10) || 60,
+              inServiceDate: assetDate,
+              costCents,
+              usefulLifeMonths: Number.parseInt(assetMonths, 10),
+              acquisition,
             });
-            onNotice(`Activo ${assetCode} registrado.`);
-            await refresh();
-          } catch (err) {
-            onError(err instanceof Error ? err.message : 'Error al registrar activo.');
-          } finally {
-            setBusy(false);
-          }
+            setAssetCode('');
+            setAssetName('');
+            setAssetCost('');
+            onNotice(`${assetName} registrado. Ya puedes depreciarlo.`);
+          });
         }}
-        className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2"
+        className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4"
       >
-        <h3 className="text-sm font-bold text-[#103D40]">
-          Activos fijos y depreciaciones
-        </h3>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <input value={assetCode} onChange={(e) => setAssetCode(e.target.value)} className="h-9 rounded-lg border border-[#DFE5E8] px-2.5" placeholder="Código" />
-          <input value={assetName} onChange={(e) => setAssetName(e.target.value)} className="h-9 rounded-lg border border-[#DFE5E8] px-2.5 sm:col-span-2" placeholder="Nombre" />
-          <input type="number" value={assetCostMxn} onChange={(e) => setAssetCostMxn(e.target.value)} className="h-9 rounded-lg border border-[#DFE5E8] px-2.5" placeholder="Costo $" />
-          <input type="number" value={assetMonths} onChange={(e) => setAssetMonths(e.target.value)} className="h-9 rounded-lg border border-[#DFE5E8] px-2.5" placeholder="Meses" />
+        <h2 className="text-sm font-bold text-[#103D40]">Equipo y depreciación</h2>
+        <p className="text-sm text-[#48606A]">
+          Hornos, refrigeradores, mobiliario. Cada mes depreciado crea su póliza al cerrar el mes y se
+          resta en tu estado de resultados.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="Clave">
+            <input required value={assetCode} onChange={(e) => setAssetCode(e.target.value)} className={INPUT} placeholder="HORNO-1" />
+          </Field>
+          <Field label="Equipo">
+            <input required value={assetName} onChange={(e) => setAssetName(e.target.value)} className={INPUT} placeholder="Horno de convección" />
+          </Field>
+          <Field label="Costo sin IVA">
+            <input required inputMode="decimal" value={assetCost} onChange={(e) => setAssetCost(e.target.value)} className={INPUT} placeholder="0.00" />
+          </Field>
+          <Field label="Meses de vida útil" hint="120 = 10 años">
+            <input required type="number" min="1" value={assetMonths} onChange={(e) => setAssetMonths(e.target.value)} className={INPUT} />
+          </Field>
+          <DateField label="Se usa desde" value={assetDate} onChange={setAssetDate} />
+          <Field label="¿Cómo entró?">
+            <select value={acquisition} onChange={(e) => setAcquisition(e.target.value as typeof acquisition)} className={INPUT}>
+              <option value="ya_lo_tenia">Ya lo tenía: agrégalo a la contabilidad</option>
+              <option value="ya_registrada">Su compra ya está en Otras transacciones</option>
+            </select>
+          </Field>
         </div>
-        <button type="submit" disabled={busy} className="rounded-lg bg-[#103D40] px-4 py-2 font-bold text-white">
-          + Alta activo fijo
+        <button type="submit" disabled={busy} className={BUTTON.dark}>
+          Agregar equipo
         </button>
-        {data.assets.length > 0 && (
-          <div className="space-y-1 border-t border-[#F0F2F4] pt-2 text-[11px]">
-            {data.assets.map((a) => (
-              <div key={a.id} className="flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  <strong>{a.code}</strong> · {a.name} ({a.status}) · Costo {formatMxn(a.costCents)} · Dep. acum. {formatMxn(a.accumulatedAccountingDepCents)} · Alta {formatDateMx(a.inServiceDate)}
-                </span>
-                {a.status === 'activo' && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      try {
-                        const r = await apiClient.depreciateFixedAsset(a.id, '2026-12');
-                        onNotice(r.skipped ? r.reason ?? 'Omitido' : `Depreciación 2026-12 ejecutada.`);
-                        await refresh();
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                    className="rounded border border-[#103D40] px-2 py-0.5 text-[10px] font-bold text-[#103D40]"
-                  >
-                    Depreciar 12/2026
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
       </form>
 
-      {/* Fase 44 · Anexo 24 SAT y Fase 49 · Intercambio contable */}
+      {data.assets.length > 0 && (
+        <section className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <FilterSelect label="Depreciar hasta" value={month} onChange={setMonth} options={recentMonths()} all={null} />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const { months, assets } = await suiteApi.depreciateAll(month);
+                  onNotice(
+                    months === 0
+                      ? 'Todo tu equipo ya estaba al corriente.'
+                      : `Se registraron ${months} ${months === 1 ? 'mes' : 'meses'} de depreciación en ${assets} ${assets === 1 ? 'equipo' : 'equipos'}.`,
+                  );
+                })
+              }
+              className={BUTTON.primary}
+            >
+              Poner al corriente
+            </button>
+          </div>
+          <ul className="divide-y divide-[#EDF1F3] text-sm">
+            {data.assets.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="min-w-0">
+                  <strong>{a.name}</strong> · {a.code}
+                  <span className="block text-xs text-[#48606A]">
+                    Costo {formatMxn(a.costCents)} · Depreciado {formatMxn(a.accumulatedAccountingDepCents)} ·
+                    Desde {formatDateMx(a.inServiceDate)}
+                  </span>
+                </span>
+                {a.status !== 'activo' ? (
+                  <Badge tone="muted">{a.status === 'vendido' ? 'Vendido' : 'Dado de baja'}</Badge>
+                ) : confirming === a.id ? (
+                  <span className="flex flex-wrap gap-2">
+                    {(['baja', 'vendido'] as const).map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            await apiClient.disposeFixedAsset(a.id, status);
+                            setConfirming(null);
+                            onNotice(`${a.name} salió de tu equipo.`);
+                          })
+                        }
+                        className={BUTTON.danger}
+                      >
+                        {status === 'baja' ? 'Se descompuso' : 'Se vendió'}
+                      </button>
+                    ))}
+                    <button type="button" onClick={() => setConfirming(null)} className={BUTTON.plain}>
+                      Cancelar
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" onClick={() => setConfirming(a.id)} className={BUTTON.plain}>
+                    Dar de baja
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2">
-          <h3 className="text-sm font-bold text-[#103D40]">Contabilidad electrónica Anexo 24</h3>
+        <div className="space-y-3 rounded-xl border border-[#DFE5E8] bg-white p-4">
+          <h2 className="text-sm font-bold text-[#103D40]">Contabilidad electrónica (SAT)</h2>
+          <p className="text-sm text-[#48606A]">
+            Archivos XML del Anexo 24. Tu contador los valida y los envía; en las pólizas agrega el
+            número de orden o trámite que pida el SAT.
+          </p>
+          <FilterSelect label="Mes" value={satMonth} onChange={setSatMonth} options={recentMonths()} all={null} />
           <div className="flex flex-wrap gap-2">
-            {(['catalogo', 'balanza', 'polizas'] as const).map((kind) => (
+            {SAT_FILES.map(([kind, label]) => (
               <button
                 key={kind}
                 type="button"
-                onClick={async () => {
-                  const res = await apiClient.exportAnnex24Xml(kind, entityId, '2026-12');
-                  downloadText(res.fileName, res.xml, 'application/xml');
-                  onNotice(`XML Anexo 24 generado: ${res.fileName}`);
-                }}
-                className="rounded-lg border border-[#103D40] px-3 py-1.5 font-bold text-[#103D40] capitalize"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const res = await apiClient.exportAnnex24Xml(kind, entityId, satMonth);
+                    downloadText(res.fileName, res.xml, 'application/xml');
+                    onNotice(`Se descargó ${res.fileName}.`);
+                  })
+                }
+                className={BUTTON.plain}
               >
-                XML {kind}
+                {label}
               </button>
             ))}
           </div>
         </div>
 
         <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2">
-          <h3 className="text-sm font-bold text-[#103D40]">Intercambio contable</h3>
+          <h3 className="text-sm font-bold text-[#103D40]">Pasar a otro programa contable</h3>
           <div className="flex flex-wrap gap-2">
             {(['contpaqi', 'coi', 'librepaq', 'alegra'] as const).map((target) => (
               <button
                 key={target}
                 type="button"
-                onClick={async () => {
-                  const res = await apiClient.exportAccountingSoftware(target, entityId);
-                  downloadText(res.fileName, res.content, 'text/csv');
-                  onNotice(`Exportado para ${target.toUpperCase()}: ${res.fileName}`);
-                }}
-                className="rounded-lg border border-[#DFE5E8] bg-[#F8FAFB] px-3 py-1.5 font-bold text-[#103D40] uppercase"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const res = await apiClient.exportAccountingSoftware(target, entityId);
+                    downloadText(res.fileName, res.content, 'text/csv');
+                    onNotice(`Se descargó ${res.fileName}.`);
+                  })
+                }
+                className={`${BUTTON.plain} uppercase`}
               >
                 {target}
               </button>
@@ -160,9 +251,8 @@ export function AccountingSuiteTab({ entityId, onNotice, onError }: Props) {
         </div>
       </div>
 
-      {/* Fase 48 · Contador IA solo lectura */}
       <div className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2">
-        <h3 className="text-sm font-bold text-[#103D40]">Contador IA — Solo lectura</h3>
+        <h3 className="text-sm font-bold text-[#103D40]">Pregunta por tus números</h3>
         <div className="flex gap-2">
           <input
             value={aiQuestion}
@@ -171,10 +261,13 @@ export function AccountingSuiteTab({ entityId, onNotice, onError }: Props) {
           />
           <button
             type="button"
-            onClick={async () => {
-              const res = await apiClient.askAccountingAiReadOnly(aiQuestion, entityId);
-              setAiAnswer(res.answer);
-            }}
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                const res = await apiClient.askAccountingAiReadOnly(aiQuestion, entityId);
+                setAiAnswer(res.answer);
+              })
+            }
             className="h-9 rounded-lg bg-[#BD400D] px-4 font-bold text-white"
           >
             Consultar

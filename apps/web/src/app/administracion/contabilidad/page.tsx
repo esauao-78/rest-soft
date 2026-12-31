@@ -1,12 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import {
-  AlertCircle,
-  BookOpen,
-  CheckCircle2,
-  RefreshCw,
-} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { RefreshCw } from 'lucide-react';
 import {
   formatMxn,
   type AccountNature,
@@ -14,27 +10,60 @@ import {
   type AccountingOverviewResponse,
   type OpeningBalanceValidationResult,
 } from '@mesa-norte/contracts';
-import { apiClient, getStoredBranchId, getStoredToken } from '@/lib/api-client';
+import { apiClient } from '@/lib/api-client';
 import { suiteApi } from '@/lib/suite-api';
 import { JournalEntriesTab } from '@/components/accounting/JournalEntriesTab';
 import { AccountingBooksTab } from '@/components/accounting/AccountingBooksTab';
 import { TrialBalanceTab } from '@/components/accounting/TrialBalanceTab';
 import { FinancialStatementsTab } from '@/components/accounting/FinancialStatementsTab';
-import { BankReconciliationTab } from '@/components/accounting/BankReconciliationTab';
+import { InvoicesTab } from '@/components/accounting/InvoicesTab';
 import { TaxWorkpapersTab } from '@/components/accounting/TaxWorkpapersTab';
 import { PortfolioTab } from '@/components/accounting/PortfolioTab';
 import { AccountingSuiteTab } from '@/components/accounting/AccountingSuiteTab';
-import { DateInputMx, formatDateMx } from '@/components/common/DateInputMx';
-import { ModuleNav } from '@/components/suite/ModuleNav';
+import { monthLabel } from '@/components/accounting/months';
+import { DateInputMx } from '@/components/common/DateInputMx';
+import { AccountingMatchTab } from '@/components/finance/AccountingMatchTab';
+import { useBranchSession, useResource, useUrlTab } from '@/components/suite/hooks';
+import {
+  BUTTON,
+  Badge,
+  FilterSelect,
+  HEADER_LINK,
+  Notice,
+  SuiteShell,
+  Tabs,
+} from '@/components/suite/kit';
 
 const SAMPLE_OPENING_CSV = `codigo,cargo,abono,rfc,auxiliar
 102.01,60000,0,,Banco inicial
 115.01,40000,0,,Inventario inicial
 301.01,0,100000,,Capital social`;
 
+const TABS = [
+  ['resumen', 'Resumen'],
+  ['polizas', 'Pólizas'],
+  ['facturas', 'Facturas'],
+  ['cartera', 'Por cobrar y pagar'],
+  ['estados', 'Estados financieros'],
+  ['balanza', 'Balanza'],
+  ['libros', 'Diario y mayor'],
+  ['impuestos', 'Impuestos'],
+  ['suite', 'Equipo y archivos SAT'],
+  ['catalogo', 'Catálogo'],
+  ['apertura', 'Saldos iniciales'],
+  ['periodos', 'Cierre de meses'],
+] as const;
+
 export default function ContabilidadPage() {
   const [overview, setOverview] = useState<AccountingOverviewResponse | null>(null);
-  const [activeTab, setActiveTab] = useState<'catalogo' | 'polizas' | 'libros' | 'balanza' | 'estados' | 'bancos' | 'cartera' | 'impuestos' | 'suite' | 'apertura' | 'periodos'>('catalogo');
+  const { branchId, label, error: sessionError } = useBranchSession();
+  const sync = useResource(branchId, () => suiteApi.syncAccounting(branchId!));
+  const [activeTab, setActiveTab] = useUrlTab(
+    TABS.map(([key]) => key),
+    'resumen',
+  );
+  const [version, setVersion] = useState(0);
+  const [year, setYear] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -48,140 +77,119 @@ export default function ContabilidadPage() {
 
   // Apertura CSV
   const [cutoffDate, setCutoffDate] = useState(() => `${new Date().toISOString().slice(0, 8)}01`);
-  const [csvText, setCsvText] = useState(SAMPLE_OPENING_CSV);
+  const [csvText, setCsvText] = useState('');
   const [preview, setPreview] = useState<OpeningBalanceValidationResult | null>(null);
 
   const loadAll = useCallback(async () => {
-    setError(null);
     try {
-      const res = await apiClient.getAccountingOverview();
-      setOverview(res);
+      setOverview(await apiClient.getAccountingOverview());
+      setVersion((v) => v + 1);
     } catch (err) {
       setOverview(null);
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Activa contabilidad.asistida o contabilidad.integral en /plataforma.',
-      );
+      setError(err instanceof Error ? err.message : 'No se pudo abrir Contabilidad.');
     }
   }, []);
 
+  // Primero trae las pólizas de lo que se vendió y gastó; si falla, igual abre lo que ya hay
+  const refresh = async () => {
+    setError(null);
+    await sync.reload();
+    await loadAll();
+  };
+  const synced = !sync.loading && (sync.data !== null || sync.error !== null);
+  const available = sync.data?.available !== false;
+  const opened = useRef(false);
   useEffect(() => {
-    if (!getStoredToken()) return;
-    // Primero trae las pólizas de lo que se vendió y gastó; si falla, igual abre lo que ya hay
-    const branchId = getStoredBranchId();
-    void (branchId ? suiteApi.syncAccounting(branchId).catch(() => null) : Promise.resolve()).then(
-      loadAll,
-    );
-  }, [loadAll]);
+    if (!synced || !available || opened.current) return;
+    opened.current = true;
+    void loadAll();
+  }, [synced, available, loadAll]);
+
+  const years = [...new Set((overview?.periods ?? []).map((p) => p.label.slice(0, 4)))].sort().reverse();
+  const shownYear = years.includes(year) ? year : (years[0] ?? '');
+  /** Guarda, avisa y vuelve a leer; el error se queda a la vista */
+  const save = async (work: () => Promise<unknown>, message: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+      setNotice(message);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] text-[#162A32]">
-      <header className="flex min-h-16 items-center justify-between gap-3 bg-[#103D40] px-4 py-2 text-white">
-        <div className="flex items-center gap-3">
-          <ModuleNav />
-          <div>
-            <h1 className="flex items-center gap-2 text-base font-bold">
-              <BookOpen className="h-4 w-4 text-amber-300" />
-              <span>Contabilidad · Catálogo y Apertura</span>
-            </h1>
-            {overview && (
-              <p className="text-xs text-white/75">
-                RFC {overview.entityRfc} · Modalidad: {overview.mode} · Catálogo SAT{' '}
-                {overview.satCatalogVersion}
-              </p>
-            )}
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadAll()}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/15 px-3 text-xs font-bold hover:bg-white/25"
-        >
-          <RefreshCw className="h-4 w-4" />
-          <span>Actualizar</span>
-        </button>
-      </header>
-
-      <main className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
-        {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-        {notice && (
-          <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{notice}</span>
-          </div>
-        )}
-
-        {overview && (
-          <>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border border-[#DFE5E8] bg-white p-4">
-                <p className="text-[11px] font-bold text-[#48606A]">Cuentas en catálogo</p>
-                <p className="font-mono text-2xl font-black text-[#103D40]">
-                  {overview.accounts.length}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#DFE5E8] bg-white p-4">
-                <p className="text-[11px] font-bold text-[#48606A]">Centros de costos</p>
-                <p className="font-mono text-2xl font-black text-[#162A32]">
-                  {overview.costCenters.length}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#DFE5E8] bg-white p-4">
-                <p className="text-[11px] font-bold text-[#48606A]">Estado apertura</p>
-                <p className="mt-1 text-sm font-black text-[#103D40]">
-                  {overview.openingCoverageVerified
-                    ? `Verificada (${formatDateMx(overview.openingCutoffDate)})`
-                    : 'Pendiente'}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#DFE5E8] bg-white p-4">
-                <p className="text-[11px] font-bold text-[#48606A]">Estados completos</p>
-                <p className="mt-1 text-sm font-bold">
-                  {overview.canPublishFullStatements ? (
-                    <span className="text-emerald-700">Habilitados</span>
-                  ) : (
-                    <span className="text-amber-700">Bloqueados hasta apertura</span>
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { id: 'catalogo', label: `Catálogo jerárquico (${overview.accounts.length})` },
-                  { id: 'polizas', label: 'Pólizas y Reglas (35)' },
-                  { id: 'libros', label: 'Diario y Mayor (36)' },
-                  { id: 'balanza', label: 'Balanza (41)' },
-                  { id: 'estados', label: 'Estados Financieros (42)' },
-                  { id: 'bancos', label: 'Bancos (38)' },
-                  { id: 'cartera', label: 'Cartera (39)' },
-                  { id: 'impuestos', label: 'Impuestos (43)' },
-                  { id: 'suite', label: 'Activos y Suite (40–50)' },
-                  { id: 'apertura', label: `Apertura CSV (${overview.openingBalances.length})` },
-                  { id: 'periodos', label: `Periodos 2026 (${overview.periods.length})` },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setActiveTab(t.id)}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold ${
-                    activeTab === t.id
-                      ? 'bg-[#103D40] text-white'
-                      : 'border border-[#DFE5E8] bg-white text-[#162A32]'
-                  }`}
-                >
-                  {t.label}
+    <SuiteShell
+      title="Contabilidad"
+      label={overview ? `${label} · RFC ${overview.entityRfc ?? 'sin capturar'}` : label}
+      actions={
+        <>
+          <Link href="/administracion/finanzas?ver=conciliacion" className={HEADER_LINK}>
+            Conciliar bancos
+          </Link>
+          <button type="button" disabled={sync.loading} onClick={() => void refresh()} className={HEADER_LINK}>
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            {sync.loading ? 'Actualizando…' : 'Actualizar'}
+          </button>
+        </>
+      }
+    >
+      {(error ?? sessionError) && (
+        <Notice kind="error" onClose={() => setError(null)}>
+          {error ?? sessionError}
+        </Notice>
+      )}
+      {notice && (
+        <Notice kind="ok" onClose={() => setNotice(null)}>
+          {notice}
+        </Notice>
+      )}
+      <Tabs
+        label="Secciones de contabilidad"
+        tabs={overview ? TABS : TABS.slice(0, 1)}
+        value={overview ? activeTab : 'resumen'}
+        onChange={(next) => {
+          setActiveTab(next);
+          setNotice(null);
+          setError(null);
+        }}
+      />
+      {(!overview || activeTab === 'resumen') && (
+        <AccountingMatchTab
+          inAccounting
+          result={sync.data}
+          loading={sync.loading}
+          error={sync.error}
+          onSync={() => void refresh()}
+        />
+      )}
+      {overview && (
+        // Al terminar de actualizar, cada pestaña vuelve a leer las pólizas nuevas
+        <div key={version} className="space-y-4">
+            {activeTab === 'resumen' && !overview.openingCoverageVerified && (
+              <Notice kind="warn">
+                Faltan tus saldos iniciales: lo que tenías y debías antes de usar Restia. Tu contador
+                puede cargarlos en{' '}
+                <button type="button" onClick={() => setActiveTab('apertura')} className="font-bold underline">
+                  Saldos iniciales
                 </button>
-              ))}
-            </div>
+                .
+              </Notice>
+            )}
+
+            {activeTab === 'facturas' && branchId && (
+              <InvoicesTab
+                branchId={branchId}
+                onDone={async (message) => {
+                  setNotice(message);
+                  await sync.reload();
+                }}
+              />
+            )}
 
             {activeTab === 'catalogo' && (
               <div className="grid gap-5 lg:grid-cols-12">
@@ -298,10 +306,14 @@ export default function ContabilidadPage() {
                           <td className="py-1.5 text-right">
                             <button
                               type="button"
-                              onClick={async () => {
-                                await apiClient.toggleAccountingAccount(a.id, !a.active);
-                                await loadAll();
-                              }}
+                              disabled={busy}
+                              aria-label={`${a.active ? 'Desactivar' : 'Activar'} ${a.name}`}
+                              onClick={() =>
+                                void save(
+                                  () => apiClient.toggleAccountingAccount(a.id, !a.active),
+                                  `${a.name} quedó ${a.active ? 'inactiva' : 'activa'}.`,
+                                )
+                              }
                               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                 a.active
                                   ? 'bg-emerald-100 text-emerald-800'
@@ -322,62 +334,52 @@ export default function ContabilidadPage() {
             {activeTab === 'polizas' && overview.entityId && (
               <JournalEntriesTab
                 entityId={overview.entityId}
-                onNotice={(msg) => setNotice(msg)}
-                onError={(msg) => setError(msg)}
+                onNotice={setNotice}
+                onError={setError}
               />
             )}
 
             {activeTab === 'libros' && overview.entityId && (
               <AccountingBooksTab
                 entityId={overview.entityId}
-                onNotice={(msg) => setNotice(msg)}
-                onError={(msg) => setError(msg)}
+                onNotice={setNotice}
+                onError={setError}
               />
             )}
 
             {activeTab === 'balanza' && overview.entityId && (
               <TrialBalanceTab
                 entityId={overview.entityId}
-                onNotice={(msg) => setNotice(msg)}
-                onError={(msg) => setError(msg)}
+                onNotice={setNotice}
+                onError={setError}
               />
             )}
 
             {activeTab === 'estados' && overview.entityId && (
               <FinancialStatementsTab
                 entityId={overview.entityId}
-                onNotice={(msg) => setNotice(msg)}
-                onError={(msg) => setError(msg)}
-              />
-            )}
-
-            {activeTab === 'bancos' && (
-              <BankReconciliationTab
-                onNotice={(msg) => setNotice(msg)}
-                onError={(msg) => setError(msg)}
+                onNotice={setNotice}
+                onError={setError}
               />
             )}
 
             {activeTab === 'cartera' && (
-              <PortfolioTab
-                onNotice={(msg) => setNotice(msg)}
-                onError={(msg) => setError(msg)}
-              />
+              <PortfolioTab onError={setError} />
             )}
 
             {activeTab === 'impuestos' && (
               <TaxWorkpapersTab
                 entityRfc={overview.entityRfc ?? 'XAXX010101000'}
-                onNotice={(msg) => setNotice(msg)}
-                onError={(msg) => setError(msg)}
+                onNotice={setNotice}
+                onError={setError}
               />
             )}
 
             {activeTab === 'suite' && overview.entityId && (
               <AccountingSuiteTab
                 entityId={overview.entityId}
-                onNotice={(msg) => setNotice(msg)}
-                onError={(msg) => setError(msg)}
+                onNotice={setNotice}
+                onError={setError}
               />
             )}
 
@@ -386,11 +388,11 @@ export default function ContabilidadPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-sm font-bold text-[#103D40]">
-                      Importación de saldos de apertura (CSV)
+                      Saldos iniciales
                     </h2>
                     <p className="text-[#48606A]">
-                      Valida cuadre exacto (rechaza hasta $0.01 de diferencia), cuentas inactivas,
-                      duplicados, RFC cruzado y periodo cerrado.
+                      Lo que tenías y debías a la fecha de corte, una cuenta por renglón: código,
+                      cargo, abono, RFC, auxiliar. Cargos y abonos deben sumar lo mismo.
                     </p>
                   </div>
                   <DateInputMx
@@ -402,6 +404,8 @@ export default function ContabilidadPage() {
                 </div>
                 <textarea
                   rows={6}
+                  aria-label="Saldos iniciales"
+                  placeholder={SAMPLE_OPENING_CSV}
                   value={csvText}
                   onChange={(e) => setCsvText(e.target.value)}
                   className="w-full rounded-xl border border-[#DFE5E8] bg-[#F6F7F9] p-3 font-mono text-xs"
@@ -409,7 +413,7 @@ export default function ContabilidadPage() {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !csvText.trim()}
                     onClick={async () => {
                       setBusy(true);
                       setError(null);
@@ -428,7 +432,7 @@ export default function ContabilidadPage() {
                     }}
                     className="rounded-xl bg-[#103D40] px-4 py-2 font-bold text-white"
                   >
-                    Previsualizar y validar
+                    Revisar
                   </button>
                   <button
                     type="button"
@@ -443,7 +447,7 @@ export default function ContabilidadPage() {
                           csvText,
                         });
                         setPreview(null);
-                        setNotice('Apertura contable validada y aplicada.');
+                        setNotice('Saldos iniciales guardados.');
                         await loadAll();
                       } catch (err) {
                         setError(err instanceof Error ? err.message : 'No se pudo aplicar apertura.');
@@ -453,7 +457,7 @@ export default function ContabilidadPage() {
                     }}
                     className="rounded-xl bg-[#BD400D] px-4 py-2 font-bold text-white disabled:opacity-40"
                   >
-                    Confirmar apertura
+                    Guardar saldos iniciales
                   </button>
                 </div>
 
@@ -483,40 +487,53 @@ export default function ContabilidadPage() {
             )}
 
             {activeTab === 'periodos' && (
-              <div className="grid gap-3 sm:grid-cols-3 md:grid-cols-4">
-                {overview.periods.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between rounded-xl border border-[#DFE5E8] bg-white p-3.5 text-xs"
-                  >
-                    <div>
-                      <p className="font-mono font-bold text-[#103D40]">{p.label}</p>
-                      <p className="text-[11px] text-[#48606A]">{p.status}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await apiClient.setAccountingPeriodStatus(
-                          p.id,
-                          p.status === 'abierto' ? 'cerrado' : 'abierto',
-                        );
-                        await loadAll();
-                      }}
-                      className={`rounded-lg px-2.5 py-1 text-[10px] font-bold ${
-                        p.status === 'abierto'
-                          ? 'bg-amber-100 text-amber-900'
-                          : 'bg-emerald-100 text-emerald-900'
-                      }`}
-                    >
-                      {p.status === 'abierto' ? 'Cerrar' : 'Reabrir'}
-                    </button>
-                  </div>
-                ))}
-              </div>
+              <>
+                <p className="text-sm text-[#48606A]">
+                  Cierra un mes cuando tu contador ya lo revisó: sus pólizas no vuelven a cambiar.
+                </p>
+                <FilterSelect
+                  label="Año"
+                  value={shownYear}
+                  onChange={setYear}
+                  options={years.map((y) => [y, y] as const)}
+                  all={null}
+                />
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {overview.periods
+                    .filter((p) => p.label.startsWith(shownYear))
+                    .sort((a, b) => a.label.localeCompare(b.label))
+                    .map((p) => {
+                      const open = p.status !== 'cerrado';
+                      return (
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#DFE5E8] bg-white p-3"
+                        >
+                          <div className="space-y-1">
+                            <p className="text-sm font-bold first-letter:uppercase">{monthLabel(p.label)}</p>
+                            <Badge tone={open ? 'ok' : 'muted'}>{open ? 'Abierto' : 'Cerrado'}</Badge>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void save(
+                                () => apiClient.setAccountingPeriodStatus(p.id, open ? 'cerrado' : 'abierto'),
+                                `${monthLabel(p.label)} quedó ${open ? 'cerrado' : 'abierto'}.`,
+                              )
+                            }
+                            className={BUTTON.plain}
+                          >
+                            {open ? 'Cerrar' : 'Reabrir'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                </div>
+              </>
             )}
-          </>
-        )}
-      </main>
-    </div>
+        </div>
+      )}
+    </SuiteShell>
   );
 }

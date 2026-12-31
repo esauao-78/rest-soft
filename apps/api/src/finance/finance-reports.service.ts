@@ -6,7 +6,6 @@ import {
   calculatePersistedOrderDiscountCents,
   isIsoDate,
   isOrderSettled,
-  splitIncludedTax,
   type AccountingMatchRow,
   type AccountingSyncResult,
   type CashFlowFrequency,
@@ -396,10 +395,11 @@ export class FinanceReportsService {
     const collected = plus(total(channels), taxes);
     const gross = add('ventas_brutas', 'Ventas brutas', 'suma', plus(collected, discounts));
     // El detalle por canal incluye el IVA para que sume lo mismo que el cliente pagó
+    const channelTotals = total(channels);
     const taxShare = new Map(
       [...channels].map(([name, values]) => [
         name,
-        values.map((v) => v + splitIncludedTax(Math.round(v * 1.16)).taxCents),
+        values.map((v, i) => v + Math.round((v * taxes[i]!) / (channelTotals[i] || 1))),
       ]),
     );
     const roundingGap = minus(collected, ...taxShare.values());
@@ -533,7 +533,7 @@ export class FinanceReportsService {
       { key: 'bancos', label: 'Bancos', accountCodes: ACCOUNT.bank, operationCents: sum(accounts.filter((a) => accountCodeOf(a) === ACCOUNT.bank), (a) => a.balanceCents), ...ledger([ACCOUNT.bank], 1) },
       { key: 'por_depositar', label: 'Tarjetas y transferencias por depositar', accountCodes: ACCOUNT.toSettle, operationCents: sum(receivables.filter((r) => r.channel !== 'cliente'), (r) => r.grossCents), ...ledger([ACCOUNT.toSettle], 1) },
       { key: 'clientes', label: 'Clientes por cobrar', accountCodes: ACCOUNT.customers, operationCents: sum(receivables.filter((r) => r.channel === 'cliente'), (r) => r.grossCents), ...ledger([ACCOUNT.customers], 1) },
-      { key: 'por_pagar', label: 'Proveedores y gastos por pagar', accountCodes: '201.01, 205.02', operationCents: sum(pendingPayables, (r) => r.amountCents - r.settledCents) + sum(pendingExpenses, (e) => e.amountCents) - sum(returns, (r) => r.totalCents), ...ledger([ACCOUNT.suppliers, ACCOUNT.creditors], -1) },
+      { key: 'por_pagar', label: 'Proveedores y gastos por pagar', accountCodes: '201.01, 205.02, 210.01, 216.01', operationCents: sum(pendingPayables, (r) => r.amountCents - r.settledCents) + sum(pendingExpenses, (e) => e.amountCents) - sum(returns, (r) => r.totalCents), ...ledger([ACCOUNT.suppliers, ACCOUNT.creditors, ACCOUNT.payroll, ACCOUNT.payrollTaxes], -1) },
       { key: 'propinas', label: 'Propinas por repartir', accountCodes: ACCOUNT.tips, operationCents: sum(all(db.paymentsByBranch), (p) => p.tipCents) - sum(payouts, (m) => m.amountCents), ...ledger([ACCOUNT.tips], -1) },
     ];
     return rows.map((r) => ({ ...r, differenceCents: r.operationCents - r.accountingCents }));

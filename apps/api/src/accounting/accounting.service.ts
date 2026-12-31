@@ -35,6 +35,7 @@ import type {
   TrialBalanceResponse,
   TrialBalanceRow,
 } from '@mesa-norte/contracts';
+import { localDate } from '../finance/bank-ledger';
 import type { OperationEntry } from '../finance/operation-entries';
 import { SaasBillingService } from '../saas/saas-billing.service';
 import { TenantStoreService } from '../store/tenant-store.service';
@@ -233,8 +234,8 @@ export class AccountingService {
     }
   }
 
-  private assertAccess(session: SessionContext): AccountingMode {
-    if (session.role !== 'owner' && session.role !== 'manager') {
+  assertAccess(session: SessionContext): AccountingMode {
+    if (session.role !== 'owner' && session.role !== 'manager' && session.role !== 'accounting') {
       throw new ForbiddenException(
         'Solo Dueño, Gerente o Contador autorizado pueden acceder a Contabilidad.',
       );
@@ -266,10 +267,111 @@ export class AccountingService {
     };
   }
 
+  private today(session: SessionContext): string {
+    const branch = this.store
+      .getRawDatabase()
+      .branches.find((b) => b.organizationId === session.organization.id);
+    return localDate(new Date().toISOString(), branch?.timezone ?? 'America/Mazatlan');
+  }
+
+  private currentYear(session: SessionContext): number {
+    return Number(this.today(session).slice(0, 4));
+  }
+
+  /** En enero todavía se cierra diciembre: el año anterior queda a la mano */
+  private ensureCurrentYears(session: SessionContext, entityId: string): void {
+    const year = this.currentYear(session);
+    this.ensureEntityBootstrapped(session, entityId, year - 1);
+    this.ensureEntityBootstrapped(session, entityId, year);
+  }
+
+  /** Consecutivo que no se repite aunque se borren borradores */
+  private nextFolioNumber(entries: readonly JournalEntry[]): number {
+    return entries.reduce((max, e) => Math.max(max, Number(/(\d+)$/.exec(e.folio)?.[1] ?? 0)), 0) + 1;
+  }
+
+  /**
+   * Saldo inicial y movimientos de cada cuenta. Lo anterior a `from` entra en el saldo
+   * inicial; ingresos, costos y gastos empiezan en cero cada año y su resultado pasa a
+   * 304.01 Resultados acumulados.
+   */
+  private accountTotals(
+    accounts: readonly AccountingAccount[],
+    entries: readonly JournalEntry[],
+    cutoffDate: string | null,
+    filter: { dateFrom?: string; dateTo?: string },
+  ) {
+    const totals = new Map<string, { openD: number; openC: number; movD: number; movC: number }>();
+    const yearStart = filter.dateFrom ? `${filter.dateFrom.slice(0, 4)}-01-01` : '';
+    const isResult = new Map(
+      accounts.map((a) => [a.code, a.type === 'ingreso' || a.type === 'costo' || a.type === 'gasto']),
+    );
+    const of = (code: string) => {
+      let row = totals.get(code);
+      if (!row) totals.set(code, (row = { openD: 0, openC: 0, movD: 0, movC: 0 }));
+      return row;
+    };
+    const prior = new Map<string, number>();
+    const addPrior = (code: string, date: string, signed: number) => {
+      const target = isResult.get(code) && date < yearStart ? '304.01' : code;
+      prior.set(target, (prior.get(target) ?? 0) + signed);
+    };
+    for (const account of accounts) {
+      if (!account.isPostable) continue;
+      const signed = account.openingDebitCents - account.openingCreditCents;
+      if (isResult.get(account.code) && cutoffDate && cutoffDate < yearStart) {
+        addPrior(account.code, cutoffDate, signed);
+        of(account.code);
+      } else {
+        const row = of(account.code);
+        row.openD += account.openingDebitCents;
+        row.openC += account.openingCreditCents;
+      }
+    }
+    for (const entry of entries) {
+      if (entry.status !== 'contabilizado' && entry.status !== 'revertido') continue;
+      if (filter.dateTo && entry.entryDate > filter.dateTo) continue;
+      const before = Boolean(filter.dateFrom && entry.entryDate < filter.dateFrom);
+      for (const line of entry.lines) {
+        if (before) {
+          addPrior(line.accountCode, entry.entryDate, line.debitCents - line.creditCents);
+        } else {
+          const row = of(line.accountCode);
+          row.movD += line.debitCents;
+          row.movC += line.creditCents;
+        }
+      }
+    }
+    for (const [code, signed] of prior) {
+      const row = of(code);
+      const net = row.openD - row.openC + signed;
+      row.openD = Math.max(0, net);
+      row.openC = Math.max(0, -net);
+    }
+    return totals;
+  }
+
+  private openingCutoff(orgId: string, entityId: string): string | null {
+    return (
+      this.ensureCollections(orgId)
+        .openingBatches.filter((b) => b.entityId === entityId)
+        .map((b) => b.cutoffDate)
+        .sort()
+        .at(-1) ?? null
+    );
+  }
+
+  private assertOpenPeriod(orgId: string, entry: JournalEntry): void {
+    const period = this.ensureCollections(orgId).periods.find((p) => p.id === entry.periodId);
+    if (period?.status === 'cerrado') {
+      throw new ForbiddenException(`El periodo ${period.label} está cerrado. Reábrelo para contabilizar.`);
+    }
+  }
+
   private ensureEntityBootstrapped(
     session: SessionContext,
     entityId: string,
-    year = 2026,
+    year: number,
   ): void {
     const orgId = session.organization.id;
     const { fiscalYears, periods, costCenters, accounts } = this.ensureCollections(orgId);
@@ -367,7 +469,7 @@ export class AccountingService {
     const taxpayer = db.cfdiTaxpayerConfigByBranch?.[firstBranchId];
     return {
       id: `ent-default-${session.organization.id}`,
-      rfc: taxpayer?.issuerRfc || 'XAXX010101000',
+      rfc: db.invoicing?.issuerByBranch[firstBranchId]?.rfc || taxpayer?.issuerRfc || 'XAXX010101000',
     };
   }
 
@@ -379,7 +481,7 @@ export class AccountingService {
     const mode = this.assertAccess(session);
     const orgId = session.organization.id;
     const entity = this.resolveEntity(session, entityIdParam);
-    this.ensureEntityBootstrapped(session, entity.id, 2026);
+    this.ensureCurrentYears(session, entity.id);
 
     const { fiscalYears, periods, costCenters, accounts, openingBatches } =
       this.ensureCollections(orgId);
@@ -416,7 +518,7 @@ export class AccountingService {
     this.assertAccess(session);
     const orgId = session.organization.id;
     const entity = this.resolveEntity(session, input.entityId);
-    this.ensureEntityBootstrapped(session, entity.id, 2026);
+    this.ensureCurrentYears(session, entity.id);
 
     const { accounts } = this.ensureCollections(orgId);
     const code = (input.code ?? '').trim();
@@ -515,7 +617,7 @@ export class AccountingService {
     this.assertAccess(session);
     const orgId = session.organization.id;
     const entity = this.resolveEntity(session, input.entityId);
-    const year = Number.parseInt((input.cutoffDate ?? '').slice(0, 4), 10) || 2026;
+    const year = Number.parseInt((input.cutoffDate ?? '').slice(0, 4), 10) || this.currentYear(session);
     this.ensureEntityBootstrapped(session, entity.id, year);
 
     const { periods, accounts } = this.ensureCollections(orgId);
@@ -705,7 +807,7 @@ export class AccountingService {
   ): AccountingJournalsOverviewResponse {
     this.assertAccess(session);
     const entity = this.resolveEntity(session, entityIdParam);
-    this.ensureEntityBootstrapped(session, entity.id, 2026);
+    this.ensureCurrentYears(session, entity.id);
     const { entries, exceptions } = this.ensureJournalCollections(session.organization.id);
     return {
       requestId,
@@ -723,7 +825,7 @@ export class AccountingService {
     this.assertAccess(session);
     const orgId = session.organization.id;
     const entity = this.resolveEntity(session, input.entityId);
-    const year = Number.parseInt((input.entryDate ?? '').slice(0, 4), 10) || 2026;
+    const year = Number.parseInt((input.entryDate ?? '').slice(0, 4), 10) || this.currentYear(session);
     this.ensureEntityBootstrapped(session, entity.id, year);
 
     const { periods, accounts } = this.ensureCollections(orgId);
@@ -796,7 +898,7 @@ export class AccountingService {
     }
 
     const now = new Date().toISOString();
-    const folio = `${input.type.slice(0, 3).toUpperCase()}-${String(entries.length + 1).padStart(5, '0')}`;
+    const folio = `${input.type.slice(0, 3).toUpperCase()}-${String(this.nextFolioNumber(entries)).padStart(5, '0')}`;
     const entry: JournalEntry = {
       id: `je-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
       folio,
@@ -856,6 +958,7 @@ export class AccountingService {
     if (entry.totalDebitCents !== entry.totalCreditCents) {
       throw new BadRequestException('No se puede contabilizar una póliza descuadrada.');
     }
+    this.assertOpenPeriod(session.organization.id, entry);
     entry.status = 'contabilizado';
     entry.postedBy = session.user.fullName;
     entry.postedAt = new Date().toISOString();
@@ -946,9 +1049,12 @@ export class AccountingService {
       if (existingRev) return { original, reversal: existingRev };
     }
 
+    // Un mes cerrado no se toca: la corrección se registra hoy
+    const closed =
+      this.ensureCollections(orgId).periods.find((p) => p.id === original.periodId)?.status === 'cerrado';
     const revRes = this.createJournalEntry(session, {
       entityId: original.entityId,
-      entryDate: original.entryDate,
+      entryDate: closed ? this.today(session) : original.entryDate,
       type: 'reversion',
       concept: `Reversión de ${original.folio}: ${reason.trim() || 'Ajuste auditado'}`,
       currency: original.currency,
@@ -1005,7 +1111,7 @@ export class AccountingService {
     this.assertAccess(session);
     const orgId = session.organization.id;
     const entity = this.resolveEntity(session, input.entityId);
-    const year = Number.parseInt((input.eventDate ?? '').slice(0, 4), 10) || 2026;
+    const year = Number.parseInt((input.eventDate ?? '').slice(0, 4), 10) || this.currentYear(session);
     this.ensureEntityBootstrapped(session, entity.id, year);
 
     const { entries, exceptions } = this.ensureJournalCollections(orgId);
@@ -1259,6 +1365,8 @@ export class AccountingService {
     const result = { created: 0, updated: 0, reversed: 0, inClosedPeriods: 0, manuallyReversed: 0 };
     const now = new Date().toISOString();
     const added: JournalEntry[] = [];
+    let folioNumber = this.nextFolioNumber(entries);
+    let evidenceChanged = false;
     const toLines = (operation: OperationEntry): JournalEntryLine[] =>
       operation.lines.map((line) => ({
         id: `jel-${crypto.randomUUID()}`,
@@ -1269,8 +1377,8 @@ export class AccountingService {
         creditCents: line.creditCents,
         branchId: operation.branchId,
         costCenterCode: null,
-        thirdPartyRfc: null,
-        cfdiUuid: null,
+        thirdPartyRfc: operation.thirdPartyRfc ?? null,
+        cfdiUuid: operation.cfdiUuid ?? null,
       }));
     const totalOf = (lines: readonly { debitCents: number }[]) =>
       lines.reduce((sum, l) => sum + l.debitCents, 0);
@@ -1279,20 +1387,20 @@ export class AccountingService {
     const add = (
       data: Pick<
         JournalEntry,
-        'type' | 'entryDate' | 'concept' | 'idempotencyKey' | 'originType' | 'originRef' | 'lines' | 'reversalOfEntryId'
+        | 'type' | 'entryDate' | 'concept' | 'idempotencyKey' | 'originType' | 'originRef' | 'lines'
+        | 'reversalOfEntryId' | 'cfdiUuid'
       >,
     ): JournalEntry => {
       const total = totalOf(data.lines);
       const entry: JournalEntry = {
         ...data,
         id: `je-${crypto.randomUUID()}`,
-        folio: `${data.type.slice(0, 3).toUpperCase()}-${String(entries.length + added.length + 1).padStart(5, '0')}`,
+        folio: `${data.type.slice(0, 3).toUpperCase()}-${String(folioNumber++).padStart(5, '0')}`,
         organizationId: orgId,
         entityId: entity.id,
         periodId: periodByLabel.get(data.entryDate.slice(0, 7))!.id,
         status: 'contabilizado',
         currency: 'MXN',
-        cfdiUuid: null,
         ruleApplied: 'sincronizacion',
         evidenceRef: null,
         totalDebitCents: total,
@@ -1315,6 +1423,7 @@ export class AccountingService {
         originType: 'reversion',
         originRef: original.id,
         reversalOfEntryId: original.id,
+        cfdiUuid: original.cfdiUuid,
         lines: original.lines.map((l) => ({
           ...l,
           id: `jel-${crypto.randomUUID()}`,
@@ -1334,6 +1443,17 @@ export class AccountingService {
       const state = posted.get(operation.key);
       const active = state?.active ?? null;
       if (active && signature(active.entryDate, active.lines) === signature(operation.date, operation.lines)) {
+        // La factura solo es comprobante: ligarla no cambia los importes de la póliza
+        const uuid = operation.cfdiUuid ?? null;
+        const rfc = operation.thirdPartyRfc ?? null;
+        if (active.cfdiUuid !== uuid || active.lines.some((l) => (l.thirdPartyRfc ?? null) !== rfc)) {
+          active.cfdiUuid = uuid;
+          for (const line of active.lines) {
+            line.cfdiUuid = uuid;
+            line.thirdPartyRfc = rfc;
+          }
+          evidenceChanged = true;
+        }
         continue;
       }
       if (!active && state?.byHand) {
@@ -1350,6 +1470,7 @@ export class AccountingService {
         if (active.entryDate === today && operation.date === today) {
           active.lines = toLines(operation);
           active.concept = operation.concept;
+          active.cfdiUuid = operation.cfdiUuid ?? null;
           active.totalDebitCents = totalOf(active.lines);
           active.totalCreditCents = active.totalDebitCents;
           active.postedAt = now;
@@ -1367,6 +1488,7 @@ export class AccountingService {
         originType: operation.originType,
         originRef: operation.originRef,
         reversalOfEntryId: null,
+        cfdiUuid: operation.cfdiUuid ?? null,
         lines: toLines(operation),
       });
     }
@@ -1376,7 +1498,7 @@ export class AccountingService {
       else result.inClosedPeriods += 1;
     }
 
-    if (added.length > 0 || result.updated > 0) {
+    if (added.length > 0 || result.updated > 0 || evidenceChanged) {
       entries.unshift(...added.reverse());
       this.store.persistAndAudit({
         organizationId: orgId,
@@ -1441,7 +1563,7 @@ export class AccountingService {
     this.assertAccess(session);
     const orgId = session.organization.id;
     const entity = this.resolveEntity(session, filter.entityId);
-    this.ensureEntityBootstrapped(session, entity.id, 2026);
+    this.ensureCurrentYears(session, entity.id);
 
     const { accounts } = this.ensureCollections(orgId);
     const { entries } = this.ensureJournalCollections(orgId);
@@ -1510,16 +1632,23 @@ export class AccountingService {
       .filter((a) => a.entityId === entity.id && a.isPostable)
       .sort((a, b) => a.code.localeCompare(b.code));
 
+    // Con filtros de sucursal, folio, etc. no hay saldo inicial: solo se ve lo filtrado
+    const isPartial = Boolean(folioQ || rfcQ || uuidQ || branchQ || ccQ);
+    const totals = this.accountTotals(
+      entityAccounts,
+      entityEntries,
+      this.openingCutoff(orgId, entity.id),
+      filter,
+    );
     const generalLedger: GeneralLedgerAccountSummary[] = entityAccounts
       .filter((a) => !acctQ || a.code === acctQ)
       .map((acct) => {
         const lines = dailyJournal.filter((r) => r.accountCode === acct.code);
         const periodDebitCents = lines.reduce((s, r) => s + r.debitCents, 0);
         const periodCreditCents = lines.reduce((s, r) => s + r.creditCents, 0);
-        const openingBalanceCents =
-          acct.nature === 'deudora'
-            ? acct.openingDebitCents - acct.openingCreditCents
-            : acct.openingCreditCents - acct.openingDebitCents;
+        const total = totals.get(acct.code);
+        const openingNet = total && !isPartial ? total.openD - total.openC : 0;
+        const openingBalanceCents = acct.nature === 'deudora' ? openingNet : -openingNet + 0;
         const endingBalanceCents =
           acct.nature === 'deudora'
             ? openingBalanceCents + periodDebitCents - periodCreditCents
@@ -1553,7 +1682,8 @@ export class AccountingService {
         ledgerDebitTotalCents,
         ledgerCreditTotalCents,
         isBalanced:
-          dailyDebitTotalCents === dailyCreditTotalCents &&
+          (Boolean(acctQ || rfcQ || uuidQ || branchQ || ccQ) ||
+            dailyDebitTotalCents === dailyCreditTotalCents) &&
           dailyDebitTotalCents === ledgerDebitTotalCents &&
           dailyCreditTotalCents === ledgerCreditTotalCents,
         pendingExcludedCount,
@@ -1610,7 +1740,7 @@ export class AccountingService {
     this.assertAccess(session);
     const orgId = session.organization.id;
     const entity = this.resolveEntity(session, filter.entityId);
-    this.ensureEntityBootstrapped(session, entity.id, 2026);
+    this.ensureCurrentYears(session, entity.id);
 
     const { accounts } = this.ensureCollections(orgId);
     const { entries } = this.ensureJournalCollections(orgId);
@@ -1619,49 +1749,18 @@ export class AccountingService {
       .filter((a) => a.entityId === entity.id)
       .sort((a, b) => a.code.localeCompare(b.code));
 
-    let draftsExcludedCount = 0;
-    const postedLinesByAccount = new Map<string, { debit: number; credit: number }>();
+    const entityEntries = entries.filter((e) => e.entityId === entity.id);
+    const draftsExcludedCount = entityEntries.filter(
+      (e) => e.status !== 'contabilizado' && e.status !== 'revertido',
+    ).length;
+    const leafMap = this.accountTotals(
+      entityAccounts,
+      entityEntries,
+      this.openingCutoff(orgId, entity.id),
+      filter,
+    );
 
-    for (const entry of entries) {
-      if (entry.entityId !== entity.id) continue;
-      if (entry.status === 'borrador') {
-        draftsExcludedCount += 1;
-        continue;
-      }
-      if (filter.dateFrom && entry.entryDate < filter.dateFrom) continue;
-      if (filter.dateTo && entry.entryDate > filter.dateTo) continue;
-
-      for (const line of entry.lines) {
-        const cur = postedLinesByAccount.get(line.accountCode) ?? { debit: 0, credit: 0 };
-        cur.debit += line.debitCents;
-        cur.credit += line.creditCents;
-        postedLinesByAccount.set(line.accountCode, cur);
-      }
-    }
-
-    // 1. Calcular saldos únicamente en cuentas afectables (hojas)
-    const leafMap = new Map<
-      string,
-      {
-        openD: number;
-        openC: number;
-        movD: number;
-        movC: number;
-      }
-    >();
-
-    for (const acct of entityAccounts) {
-      if (!acct.isPostable) continue;
-      const mov = postedLinesByAccount.get(acct.code) ?? { debit: 0, credit: 0 };
-      leafMap.set(acct.code, {
-        openD: acct.openingDebitCents,
-        openC: acct.openingCreditCents,
-        movD: mov.debit,
-        movC: mov.credit,
-      });
-    }
-
-    // 2. Construir filas (las cuentas padre agregan sus hijas para vista jerárquica, sin duplicar totales)
+    // Construir filas (las cuentas padre agregan sus hijas para vista jerárquica, sin duplicar totales)
     const rows: TrialBalanceRow[] = entityAccounts
       .map((acct) => {
         let openD = 0;
@@ -1726,7 +1825,7 @@ export class AccountingService {
           r.periodCreditCents !== 0,
       );
 
-    // 3. Totales globales solo desde hojas afectables (jamás sumar padres dos veces)
+    // Totales globales solo desde hojas afectables (jamás sumar padres dos veces)
     let openingDebitCents = 0;
     let openingCreditCents = 0;
     let periodDebitCents = 0;
@@ -1824,15 +1923,18 @@ export class AccountingService {
     const tb = this.getTrialBalance(session, filter, requestId);
     const postable = tb.rows.filter((r) => r.isPostable);
 
-    const toLine = (r: TrialBalanceRow, usePeriod = false): FinancialStatementLine => ({
-      accountCode: r.accountCode,
-      accountName: r.accountName,
-      amountCents: usePeriod
-        ? r.nature === 'acreedora'
-          ? r.periodCreditCents - r.periodDebitCents
-          : r.periodDebitCents - r.periodCreditCents
-        : r.endingNetCents,
-    });
+    /** Las cuentas complementarias (depreciación, devoluciones) restan a su grupo */
+    const toLine = (r: TrialBalanceRow, usePeriod = false): FinancialStatementLine => {
+      const signed = usePeriod
+        ? r.periodDebitCents - r.periodCreditCents
+        : r.endingDebitCents - r.endingCreditCents;
+      const isDebitGroup = r.type === 'activo' || r.type === 'costo' || r.type === 'gasto';
+      return {
+        accountCode: r.accountCode,
+        accountName: r.accountName,
+        amountCents: isDebitGroup ? signed : -signed + 0,
+      };
+    };
 
     const assets = postable.filter((r) => r.type === 'activo').map((r) => toLine(r));
     const liabilities = postable.filter((r) => r.type === 'pasivo').map((r) => toLine(r));
@@ -1841,6 +1943,10 @@ export class AccountingService {
     const revenue = postable.filter((r) => r.type === 'ingreso').map((r) => toLine(r, true));
     const costs = postable.filter((r) => r.type === 'costo').map((r) => toLine(r, true));
     const expenses = postable.filter((r) => r.type === 'gasto').map((r) => toLine(r, true));
+    // El balance lleva el resultado acumulado del año, aunque se consulte un solo mes
+    const yearResultCents = postable
+      .filter((r) => r.type === 'ingreso' || r.type === 'costo' || r.type === 'gasto')
+      .reduce((total, r) => total + r.endingCreditCents - r.endingDebitCents, 0);
 
     const sum = (items: FinancialStatementLine[]) =>
       items.reduce((s, i) => s + i.amountCents, 0);
@@ -1854,7 +1960,7 @@ export class AccountingService {
     const totalAssetsCents = sum(assets);
     const totalLiabilitiesCents = sum(liabilities);
     const totalInitialEquityCents = sum(equityInitial);
-    const totalEquityCents = totalInitialEquityCents + netIncomeCents;
+    const totalEquityCents = totalInitialEquityCents + yearResultCents;
     const totalLiabilitiesPlusEquityCents = totalLiabilitiesCents + totalEquityCents;
 
     // Flujo de efectivo sobre cuentas de Caja (101.*) y Bancos (102.*)
@@ -1886,7 +1992,7 @@ export class AccountingService {
         assets,
         liabilities,
         equityInitial,
-        currentPeriodResultCents: netIncomeCents,
+        currentPeriodResultCents: yearResultCents,
         totalAssetsCents,
         totalLiabilitiesCents,
         totalInitialEquityCents,
@@ -1912,7 +2018,7 @@ export class AccountingService {
         diffResultVsCashCents: netCashChangeCents - netIncomeCents,
       },
       equityChanges: {
-        openingEquityCents: totalInitialEquityCents,
+        openingEquityCents: totalEquityCents - netIncomeCents,
         netIncomeCents,
         endingEquityCents: totalEquityCents,
       },

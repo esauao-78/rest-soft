@@ -3,6 +3,8 @@ import {
   LEGACY_CATEGORY_ID,
   ORDER_CHANNEL_LABELS,
   OTHER_TRANSACTION_CATEGORIES,
+  addDays,
+  addMonths,
   bankAccountKind,
   isOrderSettled,
   splitIncludedTax,
@@ -15,6 +17,7 @@ import {
   type ExpenseCategoryRecord,
   type ExpenseFinancialGroup,
   type ExpenseRecord,
+  type InventoryMovement,
   type JournalEntryType,
   type PaymentMethod,
   type PersistedOrder,
@@ -43,13 +46,19 @@ export const ACCOUNT = {
   tips: '205.01',
   creditors: '205.02',
   taxCharged: '208.01',
+  payroll: '210.01',
+  payrollTaxes: '216.01',
+  equipment: '154.01',
+  depreciationReserve: '171.01',
   openingCapital: '304.01',
   sales: '401.01',
   returns: '402.01',
   cost: '501.01',
   waste: '501.02',
+  depreciation: '601.06',
   fees: '601.04',
   drawerDifference: '601.12',
+  otherExpense: '703.01',
   otherIncome: '704.01',
 } as const;
 
@@ -84,6 +93,9 @@ export interface OperationEntry {
   originType: string;
   originRef: string;
   concept: string;
+  /** Factura que ampara la operación */
+  cfdiUuid?: string | null;
+  thirdPartyRfc?: string | null;
   lines: OperationLine[];
 }
 
@@ -120,6 +132,15 @@ export function expensePaidOn(expense: ExpenseRecord, timezone: string): string 
   if (expense.status !== 'pagado') return null;
   return expense.paidOn ?? expenseDateOf(expense, timezone);
 }
+
+/** A quién se le debe un gasto pendiente */
+function creditorOf(expense: ExpenseRecord | undefined): string {
+  if (expense?.payrollPart === 'neto') return ACCOUNT.payroll;
+  if (expense?.payrollPart === 'impuestos') return ACCOUNT.payrollTaxes;
+  return ACCOUNT.creditors;
+}
+
+const lastDayOf = (month: string) => addDays(`${addMonths(month, 1)}-01`, -1);
 
 export function isTipPayout(movement: CashMovement): boolean {
   return movement.type === 'retiro' && (movement.forTips ?? /propina/i.test(movement.reason));
@@ -255,6 +276,8 @@ export function buildOperationEntries(
   };
 
   const expenseOfMovement = new Map<string, ExpenseRecord>();
+  /** Factura de cada compra, gasto o cuenta por pagar, para la póliza de su pago */
+  const evidenceOf = new Map<string, Pick<OperationEntry, 'cfdiUuid' | 'thirdPartyRfc'>>();
   const payables = branches.flatMap((b) => db.arApByBranch[b.id] ?? []);
   const payableById = new Map(payables.map((r) => [r.id, r]));
   const payableByPurchase = new Map(payables.map((r) => [r.purchaseId, r]));
@@ -265,11 +288,21 @@ export function buildOperationEntries(
   );
   const movementBySource = new Map(movements.map((m) => [m.sourceId, m]));
   const legacyMovements = movements.filter((m) => !m.sourceType);
+  const expenseById = new Map(
+    branches.flatMap((b) => db.expensesByBranch[b.id] ?? []).map((e) => [e.id, e]),
+  );
+  const supplierRfc = new Map(
+    (db.suppliersByOrg[organizationId] ?? []).map((s) => [s.id, s.rfc || null]),
+  );
+  const today = localDate(new Date().toISOString(), orgTimezone);
+  const dateOf = (m: BankMovementRecord) =>
+    m.date && m.date <= today ? m.date : localDate(m.createdAt, orgTimezone);
 
   for (const branch of branches) {
     addBranchEntries(branch);
   }
   addBankEntries();
+  addFixedAssets();
   return entries;
 
   function addBranchEntries(branch: BranchSummary) {
@@ -277,6 +310,8 @@ export function buildOperationEntries(
     const drawer = drawerId(branch.id);
     const base = { branchId: branch.id };
     const orders = new Map((db.ordersByBranch[branch.id] ?? []).map((o) => [o.id, o]));
+    // En la franja fronteriza se cobra 8 %; es la tasa con la que factura la sucursal
+    const vatRate = (db.invoicing?.issuerByBranch[branch.id]?.vatPercent ?? 16) / 100;
     const isPosted = (orderId: string) =>
       alreadyPosted.size > 0 &&
       (alreadyPosted.has(orderId) || alreadyPosted.has(orders.get(orderId)?.folio ?? orderId));
@@ -301,7 +336,7 @@ export function buildOperationEntries(
         builder.add(ACCOUNT.tips, -p.tipCents, 'Propinas por repartir', { bucket: 'propinas' });
       }
       for (const [channel, group] of groupBy(list, (p) => channelOf(p.orderId))) {
-        const tax = splitIncludedTax(group.reduce((sum, p) => sum + p.amountAppliedCents, 0));
+        const tax = splitIncludedTax(group.reduce((sum, p) => sum + p.amountAppliedCents, 0), vatRate);
         builder.add(ACCOUNT.sales, -tax.baseCents, `Ventas · ${channel}`, {
           bucket: 'ventas',
           detail: channel,
@@ -326,7 +361,7 @@ export function buildOperationEntries(
     for (const [date, list] of groupBy(refunds, (r) => day(r.createdAt))) {
       const builder = new EntryBuilder();
       for (const r of list) moneyLine(builder, r.method, -r.amountCents);
-      const tax = splitIncludedTax(list.reduce((sum, r) => sum + r.amountCents, 0));
+      const tax = splitIncludedTax(list.reduce((sum, r) => sum + r.amountCents, 0), vatRate);
       builder.add(ACCOUNT.returns, tax.baseCents, 'Devoluciones sobre ventas', {
         bucket: 'devoluciones',
       });
@@ -382,14 +417,20 @@ export function buildOperationEntries(
     const ingredients = new Map(
       (db.ingredientsByBranch[branch.id] ?? []).map((i) => [i.id, i.baseUnit]),
     );
-    const waste = (db.inventoryMovementsByBranch[branch.id] ?? []).filter(
-      (m) => m.type === 'merma_manual' && m.deltaOnHandBase < 0,
-    );
+    const stockValue = (m: InventoryMovement, quantity: number) =>
+      Math.round(
+        (quantity * m.unitCostPerMajorCents) / (ingredients.get(m.ingredientId) === 'pza' ? 1 : 1000),
+      );
+    const wasted = (m: InventoryMovement) =>
+      m.type === 'merma_manual'
+        ? Math.max(0, -m.deltaOnHandBase)
+        : m.type === 'merma_cancelacion'
+          ? (m.wastedBaseQty ?? 0)
+          : 0;
+    const stockMovements = db.inventoryMovementsByBranch[branch.id] ?? [];
+    const waste = stockMovements.filter((m) => wasted(m) > 0);
     for (const [date, list] of groupBy(waste, (m) => day(m.createdAt))) {
-      const cost = list.reduce((sum, m) => {
-        const divisor = ingredients.get(m.ingredientId) === 'pza' ? 1 : 1000;
-        return sum + Math.round((-m.deltaOnHandBase * m.unitCostPerMajorCents) / divisor);
-      }, 0);
+      const cost = list.reduce((sum, m) => sum + stockValue(m, wasted(m)), 0);
       push(
         {
           ...base,
@@ -406,6 +447,47 @@ export function buildOperationEntries(
       );
     }
 
+    // Conteos: lo que se cuenta por primera vez ya existía; lo demás es faltante o sobrante
+    const known = new Set<string>();
+    const opening = new Set<string>();
+    for (const m of [...stockMovements].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+      if (m.type === 'conteo_ajuste' && m.deltaOnHandBase > 0 && !known.has(m.ingredientId)) {
+        opening.add(m.id);
+      }
+      known.add(m.ingredientId);
+    }
+    // Eliminar una compra también ajusta existencias, pero su póliza ya se revierte sola
+    const counts = stockMovements.filter(
+      (m) => m.type === 'conteo_ajuste' && m.deltaOnHandBase !== 0 && m.reference === 'CONTEO',
+    );
+    for (const [date, list] of groupBy(counts, (m) => day(m.createdAt))) {
+      const builder = new EntryBuilder();
+      for (const m of list) {
+        const value = stockValue(m, m.deltaOnHandBase);
+        builder.add(ACCOUNT.inventory, value, 'Ajuste por conteo');
+        if (opening.has(m.id)) {
+          builder.add(ACCOUNT.openingCapital, -value, 'Existencia inicial');
+        } else {
+          builder.add(ACCOUNT.waste, -value, 'Diferencias de conteo', {
+            bucket: 'merma',
+            detail: 'Diferencias de conteo',
+          });
+        }
+      }
+      push(
+        {
+          ...base,
+          key: `conteo:${branch.id}:${date}`,
+          date,
+          type: 'ajuste',
+          originType: 'conteo_dia',
+          originRef: `${branch.id}:${date}`,
+          concept: `Conteo de inventario · ${branch.name}`,
+        },
+        builder,
+      );
+    }
+
     addCashSessions(branch, day);
 
     // Compras: el pago va aparte, con su cuenta
@@ -413,13 +495,27 @@ export function buildOperationEntries(
       if (alreadyPosted.has(purchase.id) || alreadyPosted.has(purchase.invoiceRef)) continue;
       const date = day(purchase.createdAt);
       const sign = purchase.type === 'compra' ? 1 : -1;
+      const tax = purchase.taxCents ?? 0;
       const meta = {
         ...base,
         date,
         originRef: purchase.id,
         type: 'diario' as const,
         originType: purchase.type,
+        cfdiUuid: purchase.cfdiUuid ?? null,
+        thirdPartyRfc: supplierRfc.get(purchase.supplierId) ?? null,
       };
+      const payable = payableByPurchase.get(purchase.id);
+      for (const id of [purchase.id, payable?.id]) if (id) evidenceOf.set(id, meta);
+      const paidAtPurchase = payable
+        ? purchase.totalCents - payable.amountCents
+        : purchase.type === 'compra'
+          ? purchase.paidCents
+          : 0;
+      const taxOf = (cents: number) =>
+        purchase.totalCents > 0 ? Math.round((tax * cents) / purchase.totalCents) : 0;
+      // El IVA se acredita conforme se paga
+      const taxPaid = purchase.type === 'compra' ? taxOf(paidAtPurchase) : tax;
       push(
         {
           ...meta,
@@ -427,18 +523,38 @@ export function buildOperationEntries(
           concept: `${sign > 0 ? 'Compra' : 'Devolución'} ${purchase.invoiceRef} · ${purchase.supplierName}`,
         },
         new EntryBuilder()
-          .add(ACCOUNT.inventory, sign * purchase.totalCents, 'Inventario', {
+          .add(ACCOUNT.inventory, sign * (purchase.totalCents - tax), 'Inventario', {
             bucket: 'compras',
             detail: 'Compras de inventario',
           })
+          .add(ACCOUNT.taxCredit, sign * taxPaid, 'IVA de la factura')
+          .add(ACCOUNT.taxCreditPending, sign * (tax - taxPaid), 'IVA de la factura')
           .add(ACCOUNT.suppliers, -sign * purchase.totalCents, purchase.supplierName),
       );
-      const payable = payableByPurchase.get(purchase.id);
-      const paidAtPurchase = payable
-        ? purchase.totalCents - payable.amountCents
-        : purchase.type === 'compra'
-          ? purchase.paidCents
-          : 0;
+      if (tax > 0 && payable) {
+        const payments = movements
+          .filter((m) => (m.sourceId ?? m.reference) === payable.id)
+          .map((m) => ({ id: m.id, date: dateOf(m), cents: -m.amountCents }))
+          .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+        const unmatched = payable.settledCents - payments.reduce((sum, p) => sum + p.cents, 0);
+        if (unmatched > 0) payments.push({ id: 'sin-cuenta', date: day(payable.createdAt), cents: unmatched });
+        let paid = paidAtPurchase;
+        for (const payment of payments) {
+          const credit = taxOf(paid + payment.cents) - taxOf(paid);
+          paid += payment.cents;
+          push(
+            {
+              ...meta,
+              date: payment.date,
+              key: `compra-iva:${purchase.id}:${payment.id}`,
+              concept: `IVA acreditable · ${purchase.invoiceRef} · ${purchase.supplierName}`,
+            },
+            new EntryBuilder()
+              .add(ACCOUNT.taxCredit, credit, 'IVA pagado')
+              .add(ACCOUNT.taxCreditPending, -credit, 'IVA pendiente'),
+          );
+        }
+      }
       const hasMovement =
         movementBySource.has(purchase.id) ||
         legacyMovements.some(
@@ -525,14 +641,22 @@ export function buildOperationEntries(
         ? categoryLine(expenseCategoryId(expense))
         : { accountCode: '703.01', extra: { bucket: 'no_operativos' as const, detail: 'Otros egresos' } };
       const who = expense.supplierName || expense.description;
-      const meta = { ...base, originType: 'gasto', originRef: expense.id };
+      const owed = creditorOf(expense);
+      const meta = {
+        ...base,
+        originType: 'gasto',
+        originRef: expense.id,
+        cfdiUuid: expense.cfdiUuid ?? null,
+        thirdPartyRfc: supplierRfc.get(expense.supplierId ?? '') ?? null,
+      };
+      evidenceOf.set(expense.id, meta);
       const paidSameDay = paidOn === date;
       push(
         { ...meta, key: `gasto:${expense.id}`, date, type: 'diario', concept: `Gasto · ${expense.description}` },
         new EntryBuilder()
           .add(line.accountCode, expense.amountCents - tax, expense.description, line.extra)
           .add(paidSameDay ? ACCOUNT.taxCredit : ACCOUNT.taxCreditPending, tax, 'IVA de la factura')
-          .add(ACCOUNT.creditors, -expense.amountCents, who),
+          .add(owed, -expense.amountCents, who),
       );
       if (!paidOn) continue;
       if (tax > 0 && !paidSameDay) {
@@ -551,7 +675,7 @@ export function buildOperationEntries(
         push(
           { ...meta, key: `gasto-pago:${expense.id}`, date: paidOn, type: 'egreso', concept: `Pago sin cuenta indicada · ${expense.description}` },
           new EntryBuilder()
-            .add(ACCOUNT.creditors, expense.amountCents, who)
+            .add(owed, expense.amountCents, who)
             .add(ACCOUNT.unexplained, -expense.amountCents, 'Pago sin cuenta indicada'),
         );
       }
@@ -581,7 +705,7 @@ export function buildOperationEntries(
         const signed = movement.type === 'ingreso' ? movement.amountCents : -movement.amountCents;
         const builder = new EntryBuilder().add(ACCOUNT.drawer, signed, movement.reason, money);
         if (movement.expenseId) {
-          builder.add(ACCOUNT.creditors, -signed, movement.reason);
+          builder.add(creditorOf(expenseById.get(movement.expenseId)), -signed, movement.reason);
         } else if (movement.type === 'gasto_caja') {
           const line = categoryLine(movement.categoryId ?? 'expcat-otros');
           builder.add(line.accountCode, -signed, movement.reason, line.extra);
@@ -632,10 +756,6 @@ export function buildOperationEntries(
   }
 
   function addBankEntries() {
-    const today = localDate(new Date().toISOString(), orgTimezone);
-    const dateOf = (m: BankMovementRecord) =>
-      m.date && m.date <= today ? m.date : localDate(m.createdAt, orgTimezone);
-
     for (const account of accounts) {
       const own = movements.filter((m) => m.bankAccountId === account.id);
       const opening = account.balanceCents - own.reduce((sum, m) => sum + m.amountCents, 0);
@@ -680,6 +800,7 @@ export function buildOperationEntries(
       if (isTransfer(movement)) continue;
       const builder = addMoney(new EntryBuilder(), movement);
       addCounterpart(builder, movement);
+      const evidence = evidenceOf.get(movement.sourceId ?? movement.reference);
       push(
         {
           key: `banco:${movement.id}`,
@@ -689,8 +810,67 @@ export function buildOperationEntries(
           originType: movement.sourceType ?? movement.type,
           originRef: movement.sourceId ?? movement.reference,
           concept: movement.description,
+          cfdiUuid: evidence?.cfdiUuid ?? null,
+          thirdPartyRfc: evidence?.thirdPartyRfc ?? null,
         },
         builder,
+      );
+    }
+  }
+
+  /** Equipo propio: su alta, la depreciación de cada mes y su baja */
+  function addFixedAssets() {
+    for (const asset of db.fixedAssetsByOrg?.[organizationId] ?? []) {
+      if (!asset.capitalized) continue;
+      const meta = {
+        branchId: null,
+        type: 'diario' as const,
+        originType: 'activo_fijo',
+        originRef: asset.id,
+      };
+      if (asset.acquisition === 'ya_lo_tenia') {
+        push(
+          { ...meta, key: `activo:${asset.id}`, date: asset.inServiceDate, concept: `Alta de equipo · ${asset.name}` },
+          new EntryBuilder()
+            .add(ACCOUNT.equipment, asset.costCents, asset.name)
+            .add(ACCOUNT.openingCapital, -asset.costCents, 'Equipo que ya se tenía'),
+        );
+      }
+      const disposedOn = asset.disposedAt ? localDate(asset.disposedAt, orgTimezone) : null;
+      for (const run of asset.depreciationHistory) {
+        const monthEnd = lastDayOf(run.periodLabel);
+        push(
+          {
+            ...meta,
+            key: `depreciacion:${asset.id}:${run.periodLabel}`,
+            // Un equipo vendido a medio mes se deprecia hasta ese día
+            date: disposedOn && disposedOn < monthEnd ? disposedOn : monthEnd,
+            concept: `Depreciación ${run.periodLabel} · ${asset.name}`,
+          },
+          new EntryBuilder()
+            .add(ACCOUNT.depreciation, run.accountingDepreciationCents, asset.name, {
+              bucket: 'operacionales',
+              detail: 'Depreciación',
+            })
+            .add(ACCOUNT.depreciationReserve, -run.accountingDepreciationCents, asset.name),
+        );
+      }
+      if (!disposedOn) continue;
+      const depreciated = asset.accumulatedAccountingDepCents;
+      push(
+        {
+          ...meta,
+          key: `activo-baja:${asset.id}`,
+          date: disposedOn,
+          concept: `${asset.status === 'vendido' ? 'Venta' : 'Baja'} de equipo · ${asset.name}`,
+        },
+        new EntryBuilder()
+          .add(ACCOUNT.equipment, -asset.costCents, asset.name)
+          .add(ACCOUNT.depreciationReserve, depreciated, 'Depreciación acumulada')
+          .add(ACCOUNT.otherExpense, asset.costCents - depreciated, 'Valor pendiente de depreciar', {
+            bucket: 'no_operativos',
+            detail: 'Baja de equipo',
+          }),
       );
     }
   }
@@ -751,7 +931,7 @@ export function buildOperationEntries(
     }
     const expense = expenseOfMovement.get(movement.id);
     if (expense) {
-      builder.add(ACCOUNT.creditors, signed, expense.supplierName || expense.description);
+      builder.add(creditorOf(expense), signed, expense.supplierName || expense.description);
       return;
     }
     if (movement.sourceType === 'compra' || (legacy && movement.id.startsWith('bmov-pur-'))) {

@@ -282,7 +282,12 @@ export interface PurchaseRecord {
   supplierName: string;
   invoiceRef: string;
   items: PurchaseLineItem[];
+  /** Con IVA, si se capturó */
   totalCents: number;
+  /** IVA de la factura, ya incluido en `totalCents`; los renglones van sin IVA */
+  taxCents?: number;
+  /** Folio fiscal de la factura del proveedor */
+  cfdiUuid?: string | null;
   paidCents: number;
   createdBy: string;
   createdAt: string;
@@ -344,6 +349,8 @@ export interface InventoryMovement {
   type: InventoryMovementType;
   deltaOnHandBase: number;
   deltaReservedBase: number;
+  /** Lo que se tiró al cancelar; ya se había descontado al mandarlo a cocina */
+  wastedBaseQty?: number;
   unitCostPerMajorCents: number;
   reference: string;
   reason: string;

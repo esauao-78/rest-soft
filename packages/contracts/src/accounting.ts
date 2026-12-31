@@ -1,3 +1,5 @@
+import type { InvoiceStatus } from './invoicing';
+
 export type AccountingMode = 'asistida' | 'integral';
 
 export type AccountType = 'activo' | 'pasivo' | 'capital' | 'ingreso' | 'costo' | 'gasto' | 'orden';
@@ -351,4 +353,52 @@ export interface FinancialStatementsResponse {
     netIncomeCents: number;
     endingEquityCents: number;
   };
+}
+
+// ── Facturas ligadas a la contabilidad ──────────────────────────────────────
+
+export interface IssuedInvoiceRow {
+  id: string;
+  uuid: string | null;
+  folio: string;
+  issuedOn: string; // YYYY-MM-DD
+  recipientName: string;
+  totalCents: number;
+  taxCents: number;
+  isGlobal: boolean;
+  status: InvoiceStatus;
+  /** Pólizas de los días en que se cobraron sus cuentas */
+  entryFolios: string[];
+}
+
+export interface InvoiceMatch {
+  kind: 'compra' | 'gasto';
+  id: string;
+  label: string;
+  date: string;
+  totalCents: number;
+}
+
+export interface ReceivedInvoiceRow {
+  id: string;
+  branchId: string;
+  uuid: string;
+  issuedOn: string;
+  issuerName: string;
+  issuerRfc: string;
+  totalCents: number;
+  taxCents: number;
+  cancelled: boolean;
+  linked: InvoiceMatch | null;
+  /** Compras o gastos sin factura con el mismo total, del más cercano al más lejano */
+  suggestions: InvoiceMatch[];
+}
+
+export interface AccountingInvoicesResponse {
+  month: string; // YYYY-MM
+  /** Ventas cobradas del mes menos reembolsos, con IVA */
+  salesCents: number;
+  invoicedCents: number;
+  issued: IssuedInvoiceRow[];
+  received: ReceivedInvoiceRow[];
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatMxn, type TrialBalanceResponse } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { todayIso } from '@/lib/suite';
 import { DateInputMx } from '@/components/common/DateInputMx';
 
 interface Props {
@@ -13,8 +14,8 @@ interface Props {
 
 export function TrialBalanceTab({ entityId, onNotice, onError }: Props) {
   const [data, setData] = useState<TrialBalanceResponse | null>(null);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateFrom, setDateFrom] = useState(() => `${todayIso().slice(0, 4)}-01-01`);
+  const [dateTo, setDateTo] = useState(() => todayIso());
 
   const refresh = useCallback(async () => {
     try {

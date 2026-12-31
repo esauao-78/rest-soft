@@ -6,7 +6,11 @@ import {
   type AccountingJournalsOverviewResponse,
 } from '@mesa-norte/contracts';
 import { apiClient } from '@/lib/api-client';
+import { matchesText } from '@/lib/suite';
 import { formatDateMx } from '@/components/common/DateInputMx';
+
+const STATUS = { borrador: 'Borrador', pendiente: 'Pendiente', aprobado: 'Aprobada', contabilizado: 'Registrada', revertido: 'Revertida' } as const;
+const PAGE = 50;
 
 interface Props {
   entityId: string;
@@ -17,7 +21,9 @@ interface Props {
 export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
   const [data, setData] = useState<AccountingJournalsOverviewResponse | null>(null);
   const [busy, setBusy] = useState(false);
-  const [hideReversed, setHideReversed] = useState(false);
+  const [hideReversed, setHideReversed] = useState(true);
+  const [search, setSearch] = useState('');
+  const [shown, setShown] = useState(PAGE);
 
   const refresh = useCallback(async () => {
     try {
@@ -39,16 +45,27 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
       <div className="space-y-2.5">
         {(() => {
           const reversedCount = data.entries.filter((e) => e.status === 'revertido').length;
-          const visibleEntries = hideReversed
-            ? data.entries.filter((e) => e.status !== 'revertido')
-            : data.entries;
+          // Una reversión y su original se cancelan: se ocultan juntas
+          const visibleEntries = data.entries.filter(
+            (e) =>
+              (!hideReversed || (e.status !== 'revertido' && !e.reversalOfEntryId)) &&
+              matchesText(search, e.folio, e.concept, e.cfdiUuid ?? '', formatDateMx(e.entryDate)),
+          );
           return (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-[#103D40]">
                   Pólizas ({visibleEntries.length}
-                  {hideReversed && reversedCount > 0 ? ` de ${data.entries.length}` : ''})
+                  {visibleEntries.length < data.entries.length ? ` de ${data.entries.length}` : ''})
                 </h3>
+                <input
+                  type="search"
+                  aria-label="Buscar póliza"
+                  placeholder="Buscar por folio, concepto o fecha"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="h-11 min-w-0 flex-1 basis-56 rounded-lg border border-[#C3CDD2] bg-white px-3 text-sm sm:max-w-sm"
+                />
                 {reversedCount > 0 && (
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#DFE5E8] bg-white px-2.5 py-1 text-[11px] font-medium text-[#103D40]">
                     <input
@@ -68,7 +85,7 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
                     : 'No hay pólizas visibles con el filtro actual.'}
                 </p>
               ) : (
-                visibleEntries.map((entry) => (
+                visibleEntries.slice(0, shown).map((entry) => (
                   <div
                     key={entry.id}
                     className="rounded-xl border border-[#DFE5E8] bg-white p-4 space-y-2"
@@ -78,14 +95,35 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
                         <span className="font-mono font-bold text-[#103D40]">{entry.folio}</span> ·{' '}
                         <span className="font-semibold">{entry.concept}</span>
                         <p className="text-[11px] text-[#48606A]">
-                          {formatDateMx(entry.entryDate)} · {entry.type} · Estado: <strong>{entry.status}</strong>
-                          {entry.cfdiUuid ? ` · UUID ${entry.cfdiUuid}` : ''}
+                          {formatDateMx(entry.entryDate)} · {STATUS[entry.status]}
+                          {entry.cfdiUuid ? ` · Factura ${entry.cfdiUuid}` : ''}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-bold text-[#103D40]">
                           {formatMxn(entry.totalDebitCents)}
                         </span>
+                        {entry.status === 'borrador' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await apiClient.postJournalEntry(entry.id);
+                                onNotice(`Póliza ${entry.folio} registrada.`);
+                                await refresh();
+                              } catch (err) {
+                                onError(err instanceof Error ? err.message : 'No se pudo registrar la póliza.');
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            className="min-h-[36px] rounded-lg bg-[#103D40] px-3 text-xs font-bold text-white"
+                          >
+                            Registrar
+                          </button>
+                        )}
                         {entry.status === 'borrador' && (
                           <button
                             type="button"
@@ -115,7 +153,7 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
                               setBusy(true);
                               try {
                                 await apiClient.reverseJournalEntry(entry.id, 'Corrección auditada');
-                                onNotice(`Póliza ${entry.folio} revertida con contrapartida vinculada.`);
+                                onNotice(`Póliza ${entry.folio} revertida.`);
                                 await refresh();
                               } catch (err) {
                                 onError(err instanceof Error ? err.message : 'No se pudo revertir.');
@@ -151,6 +189,15 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
                   </div>
                 ))
               )}
+              {visibleEntries.length > shown && (
+                <button
+                  type="button"
+                  onClick={() => setShown(shown + PAGE)}
+                  className="min-h-[44px] rounded-lg border border-[#C3CDD2] bg-white px-4 text-sm font-semibold"
+                >
+                  Ver más
+                </button>
+              )}
             </>
           );
         })()}
@@ -159,7 +206,7 @@ export function JournalEntriesTab({ entityId, onNotice, onError }: Props) {
       {data.exceptions.length > 0 && (
         <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4">
           <h3 className="font-bold text-amber-950">
-            Bandeja de excepciones de reglas ({data.exceptions.length})
+            Operaciones que no se pudieron registrar ({data.exceptions.length})
           </h3>
           {data.exceptions.map((ex) => (
             <p key={ex.id} className="text-[11px] text-amber-900">

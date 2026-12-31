@@ -68,13 +68,15 @@ function assertSafeXml(xml: string): void {
   }
 }
 
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const decodeXml = (value: string) =>
+  value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => XML_ENTITIES[name]!);
+
 function extractAttr(tagContent: string, attrName: string): string | null {
-  const re = new RegExp(`${attrName}\\s*=\\s*"([^"]*)"`, 'i');
-  const m = tagContent.match(re);
-  if (m?.[1] !== undefined) return m[1].trim();
-  const reSingle = new RegExp(`${attrName}\\s*=\\s*'([^']*)'`, 'i');
-  const m2 = tagContent.match(reSingle);
-  return m2?.[1] !== undefined ? m2[1].trim() : null;
+  // El nombre completo: «Total» no debe leer «SubTotal»
+  const m = tagContent.match(new RegExp(`\\s${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'));
+  const value = m?.[1] ?? m?.[2];
+  return value === undefined ? null : decodeXml(value).trim();
 }
 
 function parseCfdiXmlSafe(xml: string) {
@@ -102,9 +104,18 @@ function parseCfdiXmlSafe(xml: string) {
   const issueDate = rawDate.slice(0, 10);
   const subtotalCents = Math.round((Number.parseFloat(extractAttr(compMatch[0], 'SubTotal') ?? '0') || 0) * 100);
   const totalCents = Math.round((Number.parseFloat(extractAttr(compMatch[0], 'Total') ?? '0') || 0) * 100);
-  const ivaCents = impuestosMatch?.[1]
-    ? Math.round((Number.parseFloat(impuestosMatch[1]) || 0) * 100)
-    : Math.max(0, totalCents - subtotalCents);
+  // El resumen de impuestos puede traer IEPS además del IVA (002): solo el IVA se acredita
+  const transferred = impuestosMatch
+    ? (xml.slice(impuestosMatch.index).match(/<(?:cfdi:)?Traslado\b[^>]*>/gi) ?? [])
+    : [];
+  const vat = transferred.filter((tag) => extractAttr(tag, 'Impuesto') === '002');
+  const amountOf = (value: string | null) => Math.round((Number.parseFloat(value ?? '0') || 0) * 100);
+  const ivaCents =
+    transferred.length > 0
+      ? vat.reduce((sum, tag) => sum + amountOf(extractAttr(tag, 'Importe')), 0)
+      : impuestosMatch?.[1]
+        ? amountOf(impuestosMatch[1])
+        : Math.max(0, totalCents - subtotalCents);
 
   return {
     uuid,
@@ -149,6 +160,8 @@ export class CfdiVaultService {
     const db = this.store.getRawDatabase();
     const ent = db.fiscalEntitiesByOrg?.[session.organization.id]?.[0];
     if (ent?.rfc) return ent.rfc;
+    const issuer = db.invoicing?.issuerByBranch[branchId];
+    if (issuer?.rfc) return issuer.rfc;
     return db.cfdiTaxpayerConfigByBranch?.[branchId]?.issuerRfc || 'XAXX010101000';
   }
 
@@ -239,6 +252,14 @@ export class CfdiVaultService {
       (r) => r.entityRfc === entityRfc && r.uuid === parsed.uuid,
     );
     if (existing) {
+      // Volver a subirla corrige los importes que se leyeron mal, si aún no se usan
+      if (!existing.linkedTo) {
+        existing.subtotalCents = parsed.subtotalCents;
+        existing.ivaCents = parsed.ivaCents;
+        existing.totalCents = parsed.totalCents;
+        existing.issuerName = parsed.issuerName;
+        this.store.persistAndAudit();
+      }
       return {
         record: {
           ...existing,

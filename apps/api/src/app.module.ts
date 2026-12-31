@@ -5,6 +5,8 @@ import { BankReconciliationService } from './accounting/bank-reconciliation.serv
 import { TaxWorkpapersService } from './accounting/tax-workpapers.service';
 import { PortfolioService } from './accounting/portfolio.service';
 import { FixedAssetsService } from './accounting/fixed-assets.service';
+import { AccountingInvoicesService } from './accounting/accounting-invoices.service';
+import { AccountingInvoicesController } from './controllers/accounting-invoices.controller';
 import { AccountingSuiteV3Service } from './accounting/accounting-suite-v3.service';
 import { AiProviderService } from './ai/ai-provider.service';
 import { AiWhatsappService } from './ai/ai-whatsapp.service';
@@ -84,7 +86,7 @@ import { TenantStoreService } from './store/tenant-store.service';
 import { PostgresRedisService } from './store/postgres-redis.service';
 
 @Module({
-  controllers: [FinanceController, InvoicingController, MarketingController, FormsController, PublicFormsController, PromoPagesController, PublicPromoPagesController, EmailController, PublicEmailController, CampaignsController, PublicCampaignsController, FlowsController, CopilotController, OperationsController, ApiController],
+  controllers: [FinanceController, AccountingInvoicesController, InvoicingController, MarketingController, FormsController, PublicFormsController, PromoPagesController, PublicPromoPagesController, EmailController, PublicEmailController, CampaignsController, PublicCampaignsController, FlowsController, CopilotController, OperationsController, ApiController],
   providers: [
     { provide: APP_GUARD, useClass: SubscriptionGuard },
     TenantStoreService,
@@ -152,6 +154,7 @@ import { PostgresRedisService } from './store/postgres-redis.service';
     TaxWorkpapersService,
     PortfolioService,
     FixedAssetsService,
+    AccountingInvoicesService,
     AccountingSuiteV3Service,
     OpsService,
     BackupsService,

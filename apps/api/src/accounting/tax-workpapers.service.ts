@@ -6,16 +6,22 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
-import type {
-  SessionContext,
-  TaxObligationsOverviewResponse,
-  TaxRuleConfig,
-  TaxWorkpaperRecord,
+import {
+  addDays,
+  addMonths,
+  type SessionContext,
+  type TaxObligationsOverviewResponse,
+  type TaxRuleConfig,
+  type TaxWorkpaperRecord,
 } from '@mesa-norte/contracts';
+import { FinanceReportsService } from '../finance/finance-reports.service';
+import { ACCOUNT } from '../finance/operation-entries';
+import { TreasuryService } from '../finance/treasury.service';
 import { TenantStoreService } from '../store/tenant-store.service';
+import { AccountingService } from './accounting.service';
 
 export interface SaveTaxRuleInput {
-  entityRfc: string;
+  entityRfc?: string;
   regimenFiscal: string;
   stateCode: string;
   ivaRateDecimal: number;
@@ -26,7 +32,7 @@ export interface SaveTaxRuleInput {
 }
 
 export interface GenerateTaxWorkpaperInput {
-  entityRfc: string;
+  entityRfc?: string;
   periodLabel: string; // YYYY-MM
   ivaTransferredChargedCents?: number;
   ivaTransferredPendingCents?: number;
@@ -40,10 +46,15 @@ export interface GenerateTaxWorkpaperInput {
   creditPartialPaidCents?: number;
 }
 
+const monthEnd = (month: string) => addDays(`${addMonths(month, 1)}-01`, -1);
+
 @Injectable()
 export class TaxWorkpapersService {
   constructor(
     @Inject(TenantStoreService) private readonly store: TenantStoreService,
+    @Inject(AccountingService) private readonly accounting: AccountingService,
+    @Inject(FinanceReportsService) private readonly reports: FinanceReportsService,
+    @Inject(TreasuryService) private readonly treasury: TreasuryService,
   ) {}
 
   private assertAccess(session: SessionContext): void {
@@ -70,6 +81,17 @@ export class TaxWorkpapersService {
     };
   }
 
+  /** El RFC indicado, el de las reglas ya capturadas o el de la contabilidad */
+  private resolveRfc(session: SessionContext, requested?: string): string {
+    const { rules } = this.ensureCollections(session.organization.id);
+    return (
+      requested?.trim() ||
+      rules[0]?.entityRfc ||
+      this.accounting.getTrialBalance(session).entityRfc ||
+      'XAXX010101000'
+    ).toUpperCase();
+  }
+
   getOverview(
     session: SessionContext,
     entityRfcOverride?: string,
@@ -78,7 +100,11 @@ export class TaxWorkpapersService {
     this.assertAccess(session);
     const orgId = session.organization.id;
     const { rules, workpapers } = this.ensureCollections(orgId);
-    const entityRfc = (entityRfcOverride?.trim() || rules[0]?.entityRfc || 'XAXX010101000').toUpperCase();
+    const today = this.treasury.today(orgId);
+    const month = today.slice(0, 7);
+    const taxDue = today.slice(8) <= '17' ? `${month}-17` : `${addMonths(month, 1)}-17`;
+    const period = (dueDate: string) => addMonths(dueDate.slice(0, 7), -1);
+    const entityRfc = this.resolveRfc(session, entityRfcOverride);
 
     return {
       requestId,
@@ -87,10 +113,40 @@ export class TaxWorkpapersService {
       rules,
       workpapers,
       upcomingCalendar: [
-        { obligation: 'Pago provisional ISR / definitivo IVA', dueDate: '2027-01-17', applicable: true },
-        { obligation: 'DIOT mensual', dueDate: '2027-01-31', applicable: true },
-        { obligation: 'Impuesto Estatal sobre Nómina (ISN)', dueDate: '2027-01-17', applicable: true },
+        { obligation: `Pago provisional ISR / definitivo IVA de ${period(taxDue)}`, dueDate: taxDue, applicable: true },
+        { obligation: `Impuesto Estatal sobre Nómina (ISN) de ${period(taxDue)}`, dueDate: taxDue, applicable: true },
+        { obligation: `DIOT de ${addMonths(month, -1)}`, dueDate: monthEnd(month), applicable: true },
       ],
+    };
+  }
+
+  /** Importes del mes según las pólizas y la nómina ya pasada a Finanzas */
+  private ledgerAmounts(session: SessionContext, month: string) {
+    this.reports.syncAccounting(session);
+    const range = { from: `${month}-01`, to: monthEnd(month) };
+    const balances = this.accounting.accountBalances(session, range);
+    const pending = this.accounting
+      .getTrialBalance(session, { dateTo: range.to })
+      .rows.find((r) => r.accountCode === ACCOUNT.taxCreditPending);
+    const orgId = session.organization.id;
+    const db = this.store.getRawDatabase();
+    const periods = new Set(
+      (db.hrPayrollPeriodsByOrg?.[orgId] ?? [])
+        .filter((p) => p.reconciledToFinance && p.endDate.startsWith(month))
+        .map((p) => p.id),
+    );
+    const receipts = (db.hrPayrollReceiptsByOrg?.[orgId] ?? []).filter((r) => periods.has(r.periodId));
+    const sum = (pick: (r: (typeof receipts)[number]) => number) =>
+      receipts.reduce((total, r) => total + pick(r), 0);
+    return {
+      ivaTransferredChargedCents: -(balances.get(ACCOUNT.taxCharged) ?? 0),
+      ivaCreditablePaidCents: balances.get(ACCOUNT.taxCredit) ?? 0,
+      ivaCreditablePendingCents: pending?.endingNetCents ?? 0,
+      withholdingsCents: sum((r) => r.isrWithheldCents),
+      imssInfonavitCents: sum(
+        (r) => r.imssEmployeeCents + r.employerImssCents + r.employerInfonavitCents,
+      ),
+      payrollBaseCents: sum((r) => r.grossEarningsCents),
     };
   }
 
@@ -99,7 +155,7 @@ export class TaxWorkpapersService {
     input: SaveTaxRuleInput,
   ): { rule: TaxRuleConfig } {
     this.assertAccess(session);
-    const rfc = input.entityRfc.trim().toUpperCase();
+    const rfc = this.resolveRfc(session, input.entityRfc);
     if (!rfc || !input.validFrom || !input.sourceRef.trim()) {
       throw new BadRequestException('Captura RFC, vigencia inicial y fuente normativa.');
     }
@@ -133,12 +189,22 @@ export class TaxWorkpapersService {
 
   generateWorkpaper(
     session: SessionContext,
-    input: GenerateTaxWorkpaperInput,
+    request: GenerateTaxWorkpaperInput,
   ): { workpaper: TaxWorkpaperRecord } {
     this.assertAccess(session);
     const orgId = session.organization.id;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(request.periodLabel ?? '')) {
+      throw new BadRequestException('Elige el mes del papel de trabajo.');
+    }
     const { rules, workpapers } = this.ensureCollections(orgId);
-    const rfc = input.entityRfc.trim().toUpperCase();
+    // Sin importes capturados, se toman de la contabilidad
+    const fromLedger = !Object.entries(request).some(
+      ([key, value]) => key.endsWith('Cents') && value !== undefined,
+    );
+    const input: GenerateTaxWorkpaperInput = fromLedger
+      ? { ...request, ...this.ledgerAmounts(session, request.periodLabel) }
+      : request;
+    const rfc = this.resolveRfc(session, input.entityRfc);
     const periodDate = `${input.periodLabel}-01`;
 
     // Verificar si existe regla vigente para el periodo
@@ -180,6 +246,7 @@ export class TaxWorkpapersService {
       creditOperationTotalCents: creditTotal,
       creditPartialPaidCents: creditPaid,
       creditDifferenceCents: creditDiff,
+      fromLedger,
       ruleSource: activeRule?.sourceRef ?? 'Falta regla fiscal vigente',
       blockedReason: activeRule
         ? null
@@ -188,7 +255,11 @@ export class TaxWorkpapersService {
       approvedAt: null,
       createdAt: new Date().toISOString(),
     };
-    workpapers.unshift(workpaper);
+    // Recalcular reemplaza el borrador del mes; lo aprobado se conserva
+    const kept = workpapers.filter(
+      (w) => w.status === 'aprobado_contador' || w.entityRfc !== rfc || w.periodLabel !== input.periodLabel,
+    );
+    workpapers.splice(0, workpapers.length, workpaper, ...kept);
 
     this.store.persistAndAudit({
       organizationId: orgId,

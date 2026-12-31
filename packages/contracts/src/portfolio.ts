@@ -18,6 +18,8 @@ export interface PortfolioAccountDocument {
   creditLimitCents: number | null;
   status: PortfolioDocumentStatus;
   fiscalUuid: string | null;
+  /** Viene de Finanzas, Compras o Gastos: se cobra o paga allá */
+  source?: 'cliente' | 'compra' | 'gasto' | 'por_pagar';
   createdBy: string;
   createdAt: string;
 }

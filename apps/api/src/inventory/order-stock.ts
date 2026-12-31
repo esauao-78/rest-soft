@@ -187,6 +187,7 @@ function move(
   delta: number,
   reason: string,
   createdBy: string,
+  wastedBaseQty?: number,
 ) {
   const now = new Date().toISOString();
   ingredient.onHandBaseQty = round4(ingredient.onHandBaseQty + delta);
@@ -201,6 +202,7 @@ function move(
       type,
       deltaOnHandBase: delta,
       deltaReservedBase: 0,
+      ...(wastedBaseQty ? { wastedBaseQty } : {}),
       unitCostPerMajorCents: ingredient.avgCostPerMajorUnitCents,
       reference: order.folio,
       reason,
@@ -264,6 +266,7 @@ export function releaseLineStock(
       started ? 0 : qty,
       `Cancelado: ${line.quantity} × ${line.name}`,
       createdBy,
+      started ? qty : undefined,
     );
   }
   delete line.stockUsed;

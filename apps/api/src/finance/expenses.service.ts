@@ -197,6 +197,7 @@ export class ExpensesService {
         description: purchase.items.map((i) => i.ingredientName).join(', '),
         status: statusOf(pending, payable?.dueDate ?? date),
         amountCents: purchase.totalCents,
+        taxCents: purchase.taxCents ?? 0,
         paidCents: purchase.totalCents - pending,
         paidOn: pending > 0 ? null : date,
         paidFrom: null,
