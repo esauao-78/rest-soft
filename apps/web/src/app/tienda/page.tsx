@@ -41,11 +41,12 @@ import {
   readOrders,
   readPayingCart,
   readProfile,
+  recentOrder,
   rememberOrder,
   saveLastCart,
   savePayingCart,
   saveProfile,
-  visitingFromApp,
+  appVisit,
   type SavedLine,
 } from '@/lib/restia-app';
 import { cartSuggestions, rebuildCart } from '@/lib/store-cart';
@@ -85,6 +86,8 @@ export default function TiendaPublicaPage() {
   const [config, setConfig] = useState<StorefrontConfig | null>(null);
   const [openState, setOpenState] = useState<StoreOpenState>({ open: true, message: '' });
   const [fromApp, setFromApp] = useState(false);
+  const [inRestiaApp, setInRestiaApp] = useState(false);
+  const [recentToken, setRecentToken] = useState<string | null>(null);
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<StorefrontPaymentMethodsInfo>({
@@ -167,8 +170,12 @@ export default function TiendaPublicaPage() {
     const track = params?.get('track');
     const urlSlug = params?.get('slug')?.trim();
     const urlMesa = Number.parseInt(params?.get('mesa') ?? '', 10);
-    const inApp = visitingFromApp(params);
+    const visit = appVisit(params);
+    const inApp = visit !== null;
     setFromApp(inApp);
+    setInRestiaApp(visit === 'restia');
+    // La app del restaurante no tiene «Mis pedidos»: su pedido del día se abre aquí
+    if (visit === 'propia' && urlSlug) setRecentToken(recentOrder(urlSlug));
     if (inApp) {
       const profile = readProfile();
       setCustomerName(profile.name);
@@ -547,7 +554,7 @@ export default function TiendaPublicaPage() {
           </div>
         )}
 
-        {fromApp && (
+        {inRestiaApp && (
           <Link
             href="/restaurantes"
             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#C3CDD2] bg-white px-4 text-sm font-semibold"
@@ -555,6 +562,15 @@ export default function TiendaPublicaPage() {
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Todos los restaurantes
           </Link>
+        )}
+        {recentToken && !trackingToken && (
+          <button
+            type="button"
+            onClick={() => setTrackingToken(recentToken)}
+            className="min-h-[44px] rounded-xl bg-[#103D40] px-4 text-sm font-bold text-white"
+          >
+            Ver mi último pedido
+          </button>
         )}
         {closed && (
           <div

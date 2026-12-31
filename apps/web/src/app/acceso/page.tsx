@@ -19,6 +19,7 @@ import {
   setStoredToken,
 } from '@/lib/api-client';
 import { ClerkLoginPanel } from '@/components/auth/ClerkLoginPanel';
+import { takeLanding } from '@/lib/app-entry';
 import { useClerkEnabled } from '@/components/auth/ClerkWrapper';
 
 export default function AccesoPage() {
@@ -69,7 +70,7 @@ export default function AccesoPage() {
       const res = await apiClient.login(email);
       setStoredToken(res.token);
       setStoredBranchId(res.session.allowedBranches[0]?.id ?? null);
-      router.push('/operacion/mesas');
+      router.push(takeLanding());
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError(`${err.message} (Código: ${err.code})`);

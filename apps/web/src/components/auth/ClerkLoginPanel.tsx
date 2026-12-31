@@ -18,6 +18,7 @@ import {
   setStoredToken,
 } from '@/lib/api-client';
 import { useClerkEnabled, useClerkSignOut } from '@/components/auth/ClerkWrapper';
+import { takeLanding } from '@/lib/app-entry';
 
 function ClerkInnerPanel() {
   const router = useRouter();
@@ -42,7 +43,7 @@ function ClerkInnerPanel() {
       const res = await apiClient.exchangeClerkToken(clerkJwt);
       setStoredToken(res.token);
       setStoredBranchId(res.session.allowedBranches[0]?.id ?? null);
-      router.push('/operacion/mesas');
+      router.push(takeLanding());
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError(err.code === 'SESSION_CLOSED' ? err.message : `${err.message} (${err.code})`);

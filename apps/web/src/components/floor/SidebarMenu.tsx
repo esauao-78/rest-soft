@@ -171,6 +171,7 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     items: [
       { href: '/rh', label: 'Recursos Humanos', views: ['rh'], module: 'rh.base' },
       { href: '/configuracion/equipo', label: 'Equipo y accesos', views: ['configuracion'] },
+      { href: '/configuracion/apps', label: 'Apps para instalar', views: ['configuracion'] },
     ],
   },
   {

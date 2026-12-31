@@ -75,6 +75,13 @@ export function rememberOrder(order: Omit<AppOrder, 'createdAt'>): void {
   write(ORDERS, [{ ...order, createdAt: new Date().toISOString() }, ...orders].slice(0, MAX_ORDERS));
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Último pedido de las últimas 24 horas en una tienda, para volver a su seguimiento */
+export const recentOrder = (slug: string): string | null =>
+  readOrders().find((o) => o.slug === slug && Date.now() - Date.parse(o.createdAt) < DAY_MS)
+    ?.token ?? null;
+
 type CartByStore = Record<string, SavedLine[]>;
 
 /** Último pedido confirmado en cada tienda; sin datos personales */
@@ -104,12 +111,18 @@ export function forgetCustomer(): void {
   }
 }
 
-/** Llegó a la tienda desde la app; se conserva al ir a pagar y volver */
-export function visitingFromApp(params: URLSearchParams | null): boolean {
+/** App desde la que se abre la tienda: la de Restia o la propia del restaurante */
+export type StoreVisit = 'restia' | 'propia' | null;
+
+/** Llegó a la tienda desde una app; se conserva al ir a pagar y volver */
+export function appVisit(params: URLSearchParams | null): StoreVisit {
+  const read = (value: string | null | undefined): StoreVisit =>
+    value === '1' ? 'restia' : value === 'propia' ? 'propia' : null;
+  const now = params?.get('app');
   try {
-    if (params?.get('app') === '1') window.sessionStorage.setItem(VISIT, '1');
-    return window.sessionStorage.getItem(VISIT) === '1';
+    if (now && read(now)) window.sessionStorage.setItem(VISIT, now);
+    return read(window.sessionStorage.getItem(VISIT));
   } catch {
-    return params?.get('app') === '1';
+    return read(now);
   }
 }

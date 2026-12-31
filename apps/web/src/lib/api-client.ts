@@ -255,6 +255,7 @@ import type {
   TechnicalSheet,
   BackupFile,
 } from '@mesa-norte/contracts';
+import { rememberStaffApp } from './app-entry';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') ||
@@ -334,6 +335,7 @@ function syncSession(sentToken: string, response: Response, code: string | undef
   if (response.status === 401 && code === 'SESSION_EXPIRED') {
     setStoredToken(null);
     if (STAFF_PATHS.test(window.location.pathname)) {
+      rememberStaffApp(window.location.pathname);
       window.location.assign('/acceso?motivo=sesion');
     }
   }
