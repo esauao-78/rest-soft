@@ -6,7 +6,7 @@ import { formatMxn, type CouponCheck, type PersistedOrder } from '@mesa-norte/co
 import { apiClient } from '@/lib/api-client';
 import { BUTTON, INPUT } from '@/components/suite/kit';
 
-/** Cupones de una cuenta: los que le tocan al cliente y los que se escriben por código */
+/** Cupones de una cuenta: los que le tocan al cliente, sus premios por puntos y los que se escriben por código */
 export function CouponBox({
   order,
   customerId,
@@ -73,6 +73,9 @@ export function CouponBox({
               <span>
                 <strong>{c.label}</strong>
                 {c.reason ? <span className="block">{c.reason}</span> : ` · −${formatMxn(c.discountCents)}`}
+                {c.pointsCost && !c.reason && (
+                  <span className="block">Cuesta {c.pointsCost} puntos.</span>
+                )}
                 {c.birthday && !c.reason && (
                   <span className="block">Es su cumpleaños. Confírmalo con su identificación.</span>
                 )}
@@ -87,7 +90,7 @@ export function CouponBox({
                 }}
                 className={BUTTON.dark}
               >
-                Usar
+                {c.pointsCost ? 'Canjear' : 'Usar'}
               </button>
             )}
           </div>
@@ -97,7 +100,8 @@ export function CouponBox({
         <div className="space-y-2 rounded-lg bg-[#E8F7F0] px-3 py-2 text-sm text-[#0B6640]">
           <div className="flex items-center justify-between gap-3">
             <span>
-              <strong>{applied.code}</strong> · {applied.label} · −{formatMxn(applied.discountCents)}
+              <strong>{applied.pointsCost ? `${applied.pointsCost} puntos` : applied.code}</strong> ·{' '}
+              {applied.label} · −{formatMxn(applied.discountCents)}
             </span>
             <button
               type="button"
@@ -107,6 +111,7 @@ export function CouponBox({
               Quitar
             </button>
           </div>
+          {applied.pointsCost && <p>Sus puntos se descuentan al confirmar.</p>}
           {applied.choices.length > 1 && (
             <label className="block font-semibold">
               ¿Cuál es gratis?

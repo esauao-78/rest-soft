@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   addDays,
@@ -12,6 +13,7 @@ import {
   type CouponItemChoice,
   type CustomerRecord,
   type DemoCoupon,
+  type LoyaltyReward,
   type PersistedOrder,
 } from '@mesa-norte/contracts';
 import { localDate } from '../finance/bank-ledger';
@@ -32,7 +34,12 @@ interface CouponContext {
 interface ResolvedCoupon extends DemoCoupon {
   /** Premio por puntos: solo lo usa el cliente que lo canjeó, una vez */
   rewardOwnerId?: string;
+  /** Premio que se puede canjear en ese momento por estos puntos */
+  pointsCost?: number;
 }
+
+/** Código de un premio que todavía no se canjea; al aplicarlo se cambia por uno de un solo uso */
+const redeemCode = (reward: Pick<LoyaltyReward, 'id'>) => `CANJE-${reward.id}`.toUpperCase();
 
 const customersOf = (ctx: CouponContext) => ctx.db.customersByOrg[ctx.organizationId] ?? [];
 
@@ -58,10 +65,80 @@ function rewardCoupon(ctx: CouponContext, customer: CustomerRecord, code: string
     label: reward.name,
     description: 'Premio canjeado con puntos.',
     rewardOwnerId: customer.id,
-    ...(reward.rewardType === 'producto_gratis'
-      ? { freeItem: 'product' as const, freeProductIds: reward.productId ? [reward.productId] : [] }
-      : { fixedCents: reward.discountCents }),
+    ...rewardBenefit(reward),
   };
+}
+
+const rewardBenefit = (reward: Pick<LoyaltyReward, 'rewardType' | 'productId' | 'discountCents'>) =>
+  reward.rewardType === 'producto_gratis'
+    ? { freeItem: 'product' as const, freeProductIds: reward.productId ? [reward.productId] : [] }
+    : { fixedCents: reward.discountCents };
+
+/** Premios del programa que se pueden canjear al cobrar */
+function redeemableRewards(ctx: CouponContext): ResolvedCoupon[] {
+  const config = ctx.db.loyaltyConfigByOrg[ctx.organizationId];
+  if (!config?.enabled) return [];
+  return config.rewards
+    .filter((r) => r.active)
+    .map((r) => ({
+      code: redeemCode(r),
+      label: r.name,
+      description: 'Premio por puntos.',
+      pointsCost: r.pointsCost,
+      ...rewardBenefit(r),
+    }));
+}
+
+/** Descuenta los puntos y entrega el premio como cupón de un solo uso */
+export function redeemPoints(
+  db: PersistedTenantDatabase,
+  organizationId: string,
+  customer: CustomerRecord,
+  reward: LoyaltyReward,
+): string {
+  const code = `PREMIO-${reward.pointsCost}PTS-${randomUUID().slice(0, 6).toUpperCase()}`;
+  const now = new Date().toISOString();
+  customer.pointsBalance -= reward.pointsCost;
+  customer.updatedAt = now;
+  db.loyaltyLedgerByOrg[organizationId] = [
+    {
+      id: `loy-${randomUUID()}`,
+      organizationId,
+      customerId: customer.id,
+      type: 'canje',
+      pointsDelta: -reward.pointsCost,
+      reference: `Canje: ${reward.name} (${code})`,
+      eventKey: `redeem-${code}`,
+      createdAt: now,
+    },
+    ...(db.loyaltyLedgerByOrg[organizationId] ?? []),
+  ];
+  customer.assignedCoupons = [code, ...customer.assignedCoupons];
+  customer.rewardCoupons = [
+    {
+      code,
+      name: reward.name,
+      rewardType: reward.rewardType,
+      productId: reward.productId,
+      discountCents: reward.discountCents,
+    },
+    ...(customer.rewardCoupons ?? []),
+  ];
+  return code;
+}
+
+/**
+ * Código con el que el cupón queda en la cuenta. Un premio sin canjear se canjea aquí, cuando
+ * el cobro ya es válido; si la cuenta se cancela, el cliente conserva el premio como cupón.
+ */
+export function claimCoupon(ctx: CouponContext, coupon: CouponCheck): string {
+  if (!coupon.pointsCost) return coupon.code;
+  const customer = customersOf(ctx).find((c) => c.id === ctx.customerId);
+  const reward = ctx.db.loyaltyConfigByOrg[ctx.organizationId]?.rewards.find(
+    (r) => redeemCode(r) === coupon.code,
+  );
+  if (!customer || !reward) throw new NotFoundException('Premio no encontrado.');
+  return redeemPoints(ctx.db, ctx.organizationId, customer, reward);
 }
 
 function findCoupon(ctx: CouponContext, rawCode: string): ResolvedCoupon | null {
@@ -75,7 +152,7 @@ function findCoupon(ctx: CouponContext, rawCode: string): ResolvedCoupon | null 
     const reward = rewardCoupon(ctx, customer, code);
     if (reward) return reward;
   }
-  return null;
+  return redeemableRewards(ctx).find((r) => r.code === code) ?? null;
 }
 
 /** Fechas en que ya se usó el cupón en otra cuenta (cancelar o devolver todo lo libera) */
@@ -131,6 +208,7 @@ function check(ctx: CouponContext, coupon: ResolvedCoupon, lineId?: string | nul
     choices: [] as CouponItemChoice[],
     lineId: null as string | null,
     discountCents: 0,
+    ...(coupon.pointsCost ? { pointsCost: coupon.pointsCost } : {}),
   };
   const refuse = (reason: string, fixable = false): CouponCheck => ({ ...base, reason, fixable });
   const branch = ctx.db.branches.find((b) => b.id === ctx.branchId);
@@ -143,6 +221,14 @@ function check(ctx: CouponContext, coupon: ResolvedCoupon, lineId?: string | nul
       return refuse('Este premio es de otro cliente. Elige al cliente que lo canjeó.');
     }
     if (usesOf(ctx, coupon.code, null).length > 0) return refuse('Este premio ya se usó.');
+  }
+  if (coupon.pointsCost) {
+    if (!customer) return refuse('Elige primero al cliente para canjear este premio.');
+    if (customer.pointsBalance < coupon.pointsCost) {
+      return refuse(
+        `${customer.name} tiene ${customer.pointsBalance} puntos y este premio cuesta ${coupon.pointsCost}.`,
+      );
+    }
   }
   if ((coupon.birthdayOnly || coupon.oncePerCustomer) && !customer) {
     return refuse('Elige primero al cliente para usar este cupón.');
@@ -228,7 +314,7 @@ export function checkCoupon(
   return check(ctx, coupon, lineId);
 }
 
-/** Cupones que le tocan a este cliente: sus premios y, si es su día, los de cumpleaños */
+/** Cupones que le tocan a este cliente: sus premios, los que le alcanzan por puntos y, si es su día, los de cumpleaños */
 export function customerCoupons(ctx: CouponContext): CouponCheck[] {
   const customer = customersOf(ctx).find((c) => c.id === ctx.customerId);
   if (!customer) return [];
@@ -242,7 +328,10 @@ export function customerCoupons(ctx: CouponContext): CouponCheck[] {
     .filter((c): c is ResolvedCoupon => c !== null && !c.birthdayOnly)
     .map((c) => check(ctx, c))
     .filter((c) => c.reason !== 'Este premio ya se usó.');
-  return [...birthday, ...assigned];
+  const redeemable = redeemableRewards(ctx)
+    .filter((r) => (r.pointsCost ?? 0) <= customer.pointsBalance)
+    .map((r) => check(ctx, r));
+  return [...birthday, ...assigned, ...redeemable];
 }
 
 const cents = (value: unknown) => {

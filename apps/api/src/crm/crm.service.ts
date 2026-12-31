@@ -26,7 +26,7 @@ import { randomUUID } from 'node:crypto';
 import { localDate } from '../finance/bank-ledger';
 import { OrdersService } from '../orders/orders.service';
 import { TenantStoreService } from '../store/tenant-store.service';
-import { parseBirthday } from '../cash/coupons';
+import { parseBirthday, redeemPoints } from '../cash/coupons';
 import { campaignOf } from './campaign-links';
 import { phoneKey } from './customer-insights.service';
 
@@ -198,30 +198,17 @@ export class CrmService {
       );
     }
 
-    const couponCode = `PREMIO-${reward.pointsCost}PTS-${randomUUID().slice(0, 6).toUpperCase()}`;
-    this.applyLoyaltyEvent(
+    const couponCode = redeemPoints(db, organizationId, customer, reward);
+    this.store.persistAndAudit({
       organizationId,
-      {
-        customerId: customer.id,
-        type: 'canje',
-        points: reward.pointsCost,
-        reference: `Canje: ${reward.name} (${couponCode})`,
-        eventKey: `redeem-${customer.id}-${reward.id}-${Date.now()}`,
-      },
-      actor,
-    );
-    customer.assignedCoupons = [couponCode, ...customer.assignedCoupons];
-    customer.rewardCoupons = [
-      {
-        code: couponCode,
-        name: reward.name,
-        rewardType: reward.rewardType,
-        productId: reward.productId,
-        discountCents: reward.discountCents,
-      },
-      ...(customer.rewardCoupons ?? []),
-    ];
-    this.store.persistAndAudit();
+      branchId: null,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
+      action: 'crm.loyalty_canje',
+      targetType: 'customer',
+      targetId: customer.id,
+      reason: `canje: -${reward.pointsCost} pts (Canje: ${reward.name} (${couponCode}))`,
+    });
     return { customer, reward, couponCode };
   }
 

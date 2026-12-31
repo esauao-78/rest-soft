@@ -74,7 +74,6 @@ const MENU: { key: string; label: string; icon: LucideIcon; items: MenuItem[] }[
     icon: ShoppingBag,
     items: [
       { href: '/operacion/clientes', label: 'Clientes', views: ['clientes'] },
-      { href: '/operacion/escanear-qr', label: 'Escáner QR Club', views: ['clientes'] },
       { href: '/operacion/qr-mesas', label: 'QR de mesas', views: ['clientes', 'tienda'] },
       { href: '/operacion/reparto', label: 'Tienda y reparto', views: ['tienda'] },
       { href: '/administracion/diseno-tienda', label: 'Diseño de tu tienda', views: ['configuracion'] },

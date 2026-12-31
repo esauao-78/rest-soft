@@ -787,7 +787,7 @@ export function CheckoutPanel({
         </div>
 
         <fieldset>
-          <legend className="mb-2 text-sm font-semibold text-[#162A32]">Cupón</legend>
+          <legend className="mb-2 text-sm font-semibold text-[#162A32]">Cupones y premios</legend>
           <CouponBox
             order={order}
             customerId={customerId}

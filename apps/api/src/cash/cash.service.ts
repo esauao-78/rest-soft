@@ -41,7 +41,7 @@ import { expenseCategories } from '../finance/operation-entries';
 import { printableInvoiceCode } from '../invoicing/invoicing-state';
 import { TenantStoreService } from '../store/tenant-store.service';
 import { consumeOrderStock } from '../inventory/order-stock';
-import { checkCoupon, customerCoupons } from './coupons';
+import { checkCoupon, claimCoupon, customerCoupons } from './coupons';
 
 export interface OpenCashSessionInput {
   registerId: string;
@@ -698,6 +698,11 @@ export class CashService {
         // Al cobrar, el descuento queda fijo en pesos para reportes, ticket y factura
         order.discountCents = discountCents;
         if (coupon) {
+          // Aquí el cobro ya es válido: si es un premio sin canjear, se descuentan sus puntos
+          coupon.code = claimCoupon(
+            { db, organizationId, branchId, order, customerId: input.customerId },
+            coupon,
+          );
           order.coupon = {
             code: coupon.code,
             label: coupon.label,
@@ -919,6 +924,18 @@ export class CashService {
         })
     ) {
       authorizedBy = authorizeDiscount();
+    }
+    if (coupon) {
+      coupon.code = claimCoupon(
+        {
+          db: this.store.getRawDatabase(),
+          organizationId,
+          branchId,
+          order,
+          customerId: input.customerId,
+        },
+        coupon,
+      );
     }
     order.discountCents = discountCents;
     order.appliedBenefit = null;

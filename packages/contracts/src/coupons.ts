@@ -79,6 +79,8 @@ export interface CouponCheck {
   reason: string | null;
   /** Se resuelve cambiando la cuenta (agregar el producto, llegar al mínimo) */
   fixable: boolean;
+  /** Premio sin canjear: cuesta estos puntos, que se descuentan al aplicarlo */
+  pointsCost?: number;
 }
 
 /** Cupón usado en una cuenta */

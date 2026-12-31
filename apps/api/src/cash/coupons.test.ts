@@ -169,6 +169,57 @@ describe('Cupones y cumpleaños en Caja', () => {
     await pay(second, 18_000, { couponCode, customerId: owner.id }).expect(400);
   });
 
+  it('canjea el premio al cobrar: descuenta los puntos solo si se cobra y suma los de la venta', async () => {
+    const who = await customer('Renata');
+    const other = await customer('Sin puntos');
+    const patch = (body: object) =>
+      request(app.getHttpServer())
+        .patch(`${BRANCH}/crm/loyalty/config`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body)
+        .expect(200);
+    await patch({
+      enabled: true,
+      pesosPerPoint: 10,
+      rewards: [
+        { id: 'r1', name: 'Limonada gratis', pointsCost: 50, rewardType: 'producto_gratis', productId: drinkId, discountCents: 0, active: true },
+        { id: 'r2', name: '$500 de descuento', pointsCost: 900, rewardType: 'descuento_fijo', productId: null, discountCents: 50_000, active: true },
+      ],
+    });
+    await send('post', '/crm/loyalty/events', {
+      customerId: who.id,
+      type: 'acumulacion',
+      points: 60,
+      reference: 'Prueba',
+      eventKey: 'puntos-canje',
+    }).expect(201);
+    const balance = () =>
+      Object.values(store.getRawDatabase().customersByOrg)
+        .flat()
+        .find((c) => c.id === who.id)!.pointsBalance;
+
+    const account = await order([drinkId, 1], [dishId, 1]);
+    const offers = (await send('get', `/orders/${account.id}/coupons?customerId=${who.id}`).expect(200))
+      .body.coupons as CouponCheck[];
+    // Solo el que le alcanza
+    expect(offers.map((c) => [c.code, c.pointsCost, c.reason])).toEqual([['CANJE-R1', 50, null]]);
+
+    const couponCode = 'CANJE-R1';
+    await pay(account, 18_000, { couponCode, customerId: other.id }).expect(400);
+    await pay(account, 99_000, { couponCode, customerId: who.id }).expect(409);
+    expect(balance()).toBe(60);
+    await pay(account, 18_000, { couponCode, customerId: who.id }).expect(201);
+    expect(balance()).toBe(60 - 50 + 18);
+
+    const paid = store.getRawDatabase().ordersByBranch[BRANCH_ID]!.find((o) => o.id === account.id)!;
+    expect(paid.coupon?.code).toMatch(/^PREMIO-50PTS-/);
+    // Ya no le alcanza y el premio usado no se vuelve a ofrecer
+    const second = await order([drinkId, 1], [dishId, 1]);
+    await pay(second, 18_000, { couponCode, customerId: who.id }).expect(400);
+    const again = await send('get', `/orders/${second.id}/coupons?customerId=${who.id}`).expect(200);
+    expect(again.body.coupons).toEqual([]);
+  });
+
   it('el cajero usa cupones sin PIN, salvo los que lo piden, y no puede crearlos', async () => {
     await saveCoupons(
       { code: 'LIBRE', percent: 10 },

@@ -31,7 +31,7 @@
 | Fase | Módulo / Alcance | Estado real previo en código | Dependencias | Estado V4 |
 |---|---|---|---|---|
 | **58** | Auditoría general y diagnóstico | — | V1–V3 | **Aprobada** |
-| **59** | Fidelización avanzada (sellos, niveles, vencimiento, devoluciones) | **Parcial** (`crm.service`, `cash.service`, `/mi-club`, `/operacion/escanear-qr`) | 58, POS, Caja, CRM | Pendiente |
+| **59** | Fidelización avanzada (sellos, niveles, vencimiento, devoluciones) | **Parcial** (`crm.service`, `cash.service`, `/mi-club`) | 58, POS, Caja, CRM | Pendiente |
 | **60** | Apple Wallet y Google Wallet | **Parcial** (tarjeta web PWA + QR estándar en `/mi-club`; sin `.pkpass`/Google API) | 59 + credenciales Apple/Google | Pendiente |
 | **61** | Pronóstico de demanda con IA | **Ausente** (solo histórico básico en `costing.service.ts`) | 58, Ventas, Inventario | Pendiente |
 | **62** | Planificación inteligente (compras, producción, turnos, caja) | **Ausente** (existen recetas, inventario, compras V2 y horarios RH) | 61, RH, Inventario | Pendiente |
