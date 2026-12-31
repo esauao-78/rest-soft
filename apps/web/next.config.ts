@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // No se usa next/image: sin esto queda expuesto un optimizador de imágenes que nadie necesita
   images: { unoptimized: true },
+  // Next manda los metadatos en el <body> cuando la página es dinámica, y Chrome solo reconoce
+  // el manifiesto en el <head>: sin esto ninguna app se puede instalar
+  htmlLimitedBots: /.*/,
   ...(lowMemoryBuild
     ? {
         typescript: { ignoreBuildErrors: true },
